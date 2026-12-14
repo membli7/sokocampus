@@ -5,7 +5,5 @@
     "rootDir": ".",
     "composite": true
   },
-  "include": [
-    "index.ts"
-  ]
+  "include": ["index.ts"]
 }

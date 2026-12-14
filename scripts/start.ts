@@ -1,26 +1,44 @@
-import {spawn,type ChildProcess} from 'node:child_process'
-import {config} from './config.ts'
-const target=process.argv[2]
-const {DATABASE_URL,API_PORT,WEB_PORT}=config(target)
-const children:ChildProcess[]=[]
-let closing=false
-function stop(code:number){
- if(closing)return
- closing=true
- process.exitCode=code
- for(const child of children)child.kill()
+import { spawn, type ChildProcess } from "node:child_process";
+import { config } from "./config.ts";
+const target = process.argv[2];
+const { DATABASE_URL, API_PORT, WEB_PORT } = config(target);
+const children: ChildProcess[] = [];
+let closing = false;
+function stop(code: number) {
+  if (closing) return;
+  closing = true;
+  process.exitCode = code;
+  for (const child of children) child.kill();
 }
-function start(args:string[],web=false){
- const env:NodeJS.ProcessEnv={...process.env,API_PORT}
- if(web){Reflect.deleteProperty(env,'DATABASE_URL');Reflect.deleteProperty(env,'MYSQL_PASSWORD');Reflect.deleteProperty(env,'MYSQL_ROOT_PASSWORD')}
- else Object.assign(env,{DATABASE_URL})
- const child=spawn(process.execPath,args,{stdio:'inherit',env,cwd:web?'apps/web':'.'})
- children.push(child)
- child.once('error',()=>stop(1))
- child.once('exit',code=>stop(code||1))
+function start(args: string[], web = false) {
+  const env: NodeJS.ProcessEnv = { ...process.env, API_PORT };
+  if (web) {
+    Reflect.deleteProperty(env, "DATABASE_URL");
+    Reflect.deleteProperty(env, "MYSQL_PASSWORD");
+    Reflect.deleteProperty(env, "MYSQL_ROOT_PASSWORD");
+  } else Object.assign(env, { DATABASE_URL });
+  const child = spawn(process.execPath, args, {
+    stdio: "inherit",
+    env,
+    cwd: web ? "apps/web" : ".",
+  });
+  children.push(child);
+  child.once("error", () => stop(1));
+  child.once("exit", (code) => stop(code || 1));
 }
-process.once('SIGINT',()=>stop(0))
-process.once('SIGTERM',()=>stop(0))
-start(['dist/apps/api/main.js'])
-start(['dist/apps/worker/main.js'])
-start(['node_modules/next/dist/bin/next',target==='demo'?'dev':'start',...(target==='demo'?['--webpack']:[]),'-H','127.0.0.1','-p',WEB_PORT],true)
+process.once("SIGINT", () => stop(0));
+process.once("SIGTERM", () => stop(0));
+start(["dist/apps/api/main.js"]);
+start(["dist/apps/worker/main.js"]);
+start(
+  [
+    "node_modules/next/dist/bin/next",
+    target === "demo" ? "dev" : "start",
+    ...(target === "demo" ? ["--webpack"] : []),
+    "-H",
+    "127.0.0.1",
+    "-p",
+    WEB_PORT,
+  ],
+  true,
+);

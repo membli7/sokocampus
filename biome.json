@@ -9,7 +9,9 @@
       "!!**/next-env.d.ts",
       "!!packages/client/schema.ts",
       "!!packages/client/openapi.json",
-      "!!test-results"
+      "!!test-results",
+      "!!.vscode",
+      "!!.git"
     ]
   },
   "javascript": {
@@ -20,5 +22,10 @@
   "formatter": {
     "indentStyle": "space",
     "lineWidth": 100
+  },
+  "css": {
+    "parser": {
+      "tailwindDirectives": true
+    }
   }
 }

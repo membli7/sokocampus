@@ -1,9 +1,5 @@
 {
   "testEnvironment": "node",
-  "roots": [
-    "<rootDir>/dist/tests"
-  ],
-  "testMatch": [
-    "**/*.test.js"
-  ]
+  "roots": ["<rootDir>/dist/tests"],
+  "testMatch": ["**/*.test.js"]
 }
