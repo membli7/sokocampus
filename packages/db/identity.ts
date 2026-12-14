@@ -54,11 +54,8 @@ export async function resolveSession(raw: string, tx: Prisma.TransactionClient =
 }
 export const fixtures: Record<string, Role[]> = {
   buyer: ["BUYER"],
-  farmer1: ["FARMER"],
-  farmer2: ["FARMER"],
   treasurer: ["TREASURER"],
   staff: ["STAFF"],
-  ...Object.fromEntries(Array.from({ length: 8 }, (_, i) => ["member" + (i + 1), ["MEMBER"]])),
 };
 export async function seed(actor: string, password: string) {
   let added = 0;

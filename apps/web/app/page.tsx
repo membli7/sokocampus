@@ -4,9 +4,7 @@ import { api } from "@soko/client";
 import { Header, Heading, Button, Field, Alert, Status, Empty } from "@soko/ui";
 const areas = {
   BUYER: "My orders",
-  FARMER: "My supply",
-  MEMBER: "My chama",
-  TREASURER: "My chama",
+  TREASURER: "Shop overview",
   STAFF: "Shop overview",
 };
 const labels = {
@@ -18,12 +16,10 @@ const labels = {
 };
 const emptyStates: Record<string, string> = {
   "My orders": "No orders to show. Order history is not available yet.",
-  "My supply": "Supply quotes and delivery orders are not available yet.",
-  "My chama": "Contributions, farmer quotes and voting are not available yet.",
   "Shop overview": "Receiving, pickup and sales reports are not available yet.",
 };
 const market = "Campus market";
-type Profile = { username?: string; csrf: string; roles: (keyof typeof areas)[] };
+type Profile = { username?: string; csrf: string; roles: (keyof typeof labels)[] };
 const messages: Record<string, string> = {
   INVALID_LOGIN: "Check your username and password, or ask the demo operator for help.",
   REFRESH: "Your session changed. Refresh the page to continue.",
@@ -59,7 +55,10 @@ export default function Page() {
       active = false;
     };
   }, []);
-  const links = [...new Set([market, ...(user?.roles ?? []).map((r) => areas[r])])];
+  function destinationsFor(roles: Profile["roles"]) {
+    return roles.flatMap((role) => (role === "FARMER" || role === "MEMBER" ? [] : [areas[role]]));
+  }
+  const links = [...new Set([market, ...destinationsFor(user?.roles ?? [])])];
   async function submit(action: "login" | "logout" | "password", form?: HTMLFormElement) {
     if (!user || pending) return;
     busy(true);
@@ -86,7 +85,7 @@ export default function Page() {
       set(undefined);
       const updated = await profile();
       set(updated);
-      const destinations = updated.roles.map((role) => areas[role]);
+      const destinations = destinationsFor(updated.roles);
       const destination =
         action === "login"
           ? destinations.includes(view)

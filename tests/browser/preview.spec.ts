@@ -9,7 +9,7 @@ test("shared interface", async ({ page, baseURL }, info) => {
     await page.setViewportSize({ width, height: width === 390 ? 844 : 1024 });
     if (width === 390) {
       await page.getByText("Menu", { exact: true }).click();
-      await expect(page.getByText("My chama").last()).toBeVisible();
+      await expect(page.getByText("Shop overview").last()).toBeVisible();
       await page.getByText("Menu", { exact: true }).click();
     }
     const button = page.getByRole("button", { name: "Check availability" });

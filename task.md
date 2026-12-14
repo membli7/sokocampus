@@ -9,7 +9,7 @@ Build one Next.js and NestJS application with shared accounts, one MySQL/InnoDB 
 
 Visitors can browse. Buyers see only their own orders, receipts and codes. Staff manage deliveries, inventory, slots and handovers. Treasurers set prices, record supplier refunds and expenses, and approve losses. Keep these permissions separate within Shop Overview.
 
-**Scope boundary** — My Chama, contributions, farmer quotes, proposals, voting and investment management are outside this release. Start with fictional paid supply orders prepared by demo setup. Neither module initiates supplier purchases. Preserve existing records and access controls. The wider three-view plans in README.md and AGENTS.md remain background for this checklist.
+**Scope boundary** — My Chama, contributions, farmer quotes, proposals, voting and investment management are outside this release. Start with fictional paid supply orders prepared by demo setup. Neither module initiates supplier purchases. Preserve existing records and access controls. Keep earlier schema and test evidence for reference.
 
 ## How to use this checklist
 
@@ -59,7 +59,7 @@ Verified 14 December 2026. Reviewed `packages/ui/{components.tsx,index.tsx,style
 
 **Acceptance checks** — Verify that seeding twice leaves counts unchanged. Test the [access matrix](AGENTS.md#access-and-ownership) for every role and anonymous visitors. Check expired sessions, password recovery, suspension and session revocation. Use a second fictional cooperative for isolation. Repeat direct URL, forged ID, mutation and CSV checks as features become available.
 
-Verified 14 December 2026. Two `node scripts/demo.ts soko_demo seed` runs each added zero and retained 13 accounts, memberships and grants apiece. `tests/integration/identity.test.ts` passed for anonymous access, all five roles, forged requests, second cooperative isolation, password changes, recovery, revocation, expiry, throttling and suspension. Existing phone and desktop account journeys passed in the earlier E2E run. See [role switching, local management and disposable reset](docs/identity.md). No destructive reset of existing data was performed. Repeat ownership and export tests as each business route is added.
+Historical verification before the two-module reset, 14 December 2026. Two `node scripts/demo.ts soko_demo seed` runs each added zero and retained 13 accounts, memberships and grants apiece. `tests/integration/identity.test.ts` passed for anonymous access, all five roles, forged requests, second cooperative isolation, password changes, recovery, revocation, expiry, throttling and suspension. Existing phone and desktop account journeys passed in the earlier E2E run. See [role switching, local management and disposable reset](docs/identity.md). No destructive reset of existing data was performed. Repeat ownership and export tests as each business route is added.
 
 ## Stage 2 - From shop receiving to market listings
 

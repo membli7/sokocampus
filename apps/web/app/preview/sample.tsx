@@ -6,7 +6,7 @@ export default function Sample() {
   return (
     <>
       <Header
-        links={["Campus market", "My chama", "Shop overview"]}
+        links={["Campus market", "Shop overview"]}
         current="Campus market"
         account={<a href="/">Account</a>}
       />

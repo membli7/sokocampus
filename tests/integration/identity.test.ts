@@ -1,7 +1,7 @@
 import "./environment";
 import request from "supertest";
 import { createApi } from "@soko/api";
-import { Role, database, manage, token, hashPassword } from "@soko/db";
+import { fixtures, Role, database, manage, token, hashPassword } from "@soko/db";
 jest.setTimeout(60000);
 const password = token(),
   prefix = "test-" + token().slice(0, 8);
@@ -119,4 +119,8 @@ test("expired sessions and throttling", async () => {
   await actor.http.get(path + "/campus/STAFF").expect(401);
   for (let i = 0; i < 5; i++) await actor.login(name, token(), 401);
   await actor.login(name, password, 429);
+});
+
+test("demo includes only market and shop accounts", () => {
+  expect(fixtures).toEqual({ buyer: ["BUYER"], staff: ["STAFF"], treasurer: ["TREASURER"] });
 });

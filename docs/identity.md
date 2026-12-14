@@ -1,15 +1,13 @@
 # Fictional accounts
 
-Follow [setup](foundation.md), apply both migrations and run `pnpm db:seed:demo`. The seed adds missing accounts without replacing passwords or grants. Only the authorised local operator should have access to the workspace, demo database and generated password in `.local/demo-password`. Keep this password out of screenshots and logs.
+Follow [setup](foundation.md), apply all migrations and run `pnpm db:seed:demo`. The seed adds missing accounts without replacing passwords or grants. Only the authorised local operator should have access to the workspace, demo database and generated password in `.local/demo-password`. Keep this password out of screenshots and logs.
 
 Run `pnpm dev`, open http://127.0.0.1:3100 and sign in with one username below. Sign out before changing users. Use Menu on a phone. To change your password, enter the current and new passwords and sign back in.
 
 | Username | Destination |
 | --- | --- |
 | buyer | My orders |
-| farmer1, farmer2 | My supply |
-| member1 through member8 | My chama |
-| treasurer | My chama |
+| treasurer | Shop overview |
 | staff | Shop overview |
 
 These are access checks. Each business workflow is added in its own milestone.
@@ -28,6 +26,6 @@ try {
 }
 ```
 
-Replace grants with `pnpm demo soko_demo roles helper MEMBER,BUYER`. Suspend with `pnpm demo soko_demo suspend helper` and restore with `pnpm demo soko_demo resume helper`. Changes revoke sessions. The database records the local operator and action in IdentityAudit.
+Replace grants with `pnpm demo soko_demo roles helper STAFF,BUYER`. Suspend with `pnpm demo soko_demo suspend helper` and restore with `pnpm demo soko_demo resume helper`. Changes revoke sessions. The database records the local operator and action in IdentityAudit.
 
 Only on a disposable demo with no records to preserve, run `pnpm demo soko_demo reset --erase-disposable-identities`. This removes sessions, grants, memberships, accounts, empty funds and cooperatives in one transaction. It retains the operator audit trail and refuses to erase journal entries or nonzero balances. After commit it removes the generated seed password and reports the remaining identity counts. Check that all five counts are zero. Leave the database empty unless you explicitly want to recreate fictional users.
