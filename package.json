@@ -15,14 +15,15 @@
     "format:check": "biome format .",
     "lint": "biome lint .",
     "typecheck": "tsc --noEmit && tsc -p apps/web --noEmit",
-    "compile": "tsc -p tsconfig.build.json",
+    "compile": "tsc -b tsconfig.build.json",
     "contract:generate": "pnpm compile && node dist/scripts/contract.js",
     "contract:check": "pnpm compile && node dist/scripts/contract.js --check",
     "test:unit": "pnpm compile && jest --runInBand dist/tests/unit",
     "test:integration": "node scripts/database.ts integration check && pnpm compile && jest --runInBand dist/tests/integration",
     "build": "pnpm compile && pnpm --filter @soko/web build",
     "dev": "pnpm compile && node scripts/start.ts demo",
-    "test:e2e": "node scripts/database.ts e2e check && playwright test"
+    "test:e2e": "node scripts/database.ts e2e check && playwright test",
+    "env:init": "node scripts/setup.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "2.3.11",
@@ -35,6 +36,8 @@
     "typescript": "5.9.3",
     "prisma": "6.19.2",
     "@prisma/client": "6.19.2",
-    "openapi-typescript": "7.10.1"
+    "openapi-typescript": "7.10.1",
+    "@soko/api": "workspace:*",
+    "@soko/db": "workspace:*"
   }
 }

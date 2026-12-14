@@ -7,11 +7,20 @@
     "rootDir": "."
   },
   "include": [
-    "apps/api/**/*.ts",
-    "apps/worker/**/*.ts",
-    "packages/db/**/*.ts",
     "scripts/contract.ts",
+    "scripts/config.ts",
     "tests/unit/**/*.ts",
     "tests/integration/**/*.ts"
+  ],
+  "references": [
+    {
+      "path": "apps/api"
+    },
+    {
+      "path": "apps/worker"
+    },
+    {
+      "path": "packages/db"
+    }
   ]
 }
