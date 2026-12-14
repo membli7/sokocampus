@@ -11,6 +11,8 @@ SokoCampus connects one campus shop and its buyers through two views. Both use t
 
 Follow the [local setup guide](docs/foundation.md) and [account guide](docs/identity.md). Sign in as `buyer` for My orders or as `staff` or `treasurer` for Shop overview. The two shop roles retain separate permissions. Use fictional identities and simulated payments only.
 
+Buyers can [sign up](http://127.0.0.1:3100/signup) with a username and password. [Google setup](docs/identity.md#optional-google-sign-up-and-sign-in) is optional. Use the header to switch between Campus market and Shop overview. Only staff and treasurers can access shop operations.
+
 Sign-in, connection checks, the internal ledger and the [database schema](docs/workflow-schema.md) are implemented. After a reset, the demo contains three accounts and no products, orders or financial entries. Receiving, checkout, collection and reports are [planned milestones](task.md). Docker startup still needs verification.
 
 ## Planned demonstration

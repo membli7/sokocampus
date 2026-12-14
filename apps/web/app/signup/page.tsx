@@ -76,7 +76,7 @@ export default function Signup() {
         <div className="join-form">
           <Heading title="Create a buyer account" detail="Sign up for SokoCampus" />
           {created ? (
-            <section className="panel stack" role="status">
+            <section className="panel stack" aria-live="polite">
               <h2>Account created</h2>
               <p>
                 Sign in with your username <strong>{created}</strong> and the password you just

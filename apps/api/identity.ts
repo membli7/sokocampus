@@ -205,7 +205,7 @@ export class IdentityController {
       return { ok: true };
     }
     if (action === "login" || action === "google") {
-      let account;
+      let account: Awaited<ReturnType<typeof googleBuyer>>;
       if (action === "google") {
         this.limit(req, "google:" + req.socket.remoteAddress, 6);
         const clientId = process.env.GOOGLE_CLIENT_ID;

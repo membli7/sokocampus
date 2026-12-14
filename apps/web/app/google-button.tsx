@@ -100,7 +100,7 @@ export function GoogleButton({ session }: { session?: Identity }) {
           Continue with Google
         </button>
       )}
-      <p role="status">{message}</p>
+      <p aria-live="polite">{message}</p>
     </div>
   );
 }

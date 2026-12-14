@@ -14,9 +14,21 @@ These are access checks. Each business workflow is added in its own milestone.
 
 ## Buyer registration
 
-Open Sign up below the sign-in form or visit /signup. Use a fictional username and a unique demo password. After confirmation, sign in from Campus market. Registered accounts persist across restarts and are removed by the disposable reset below.
+Open Sign up in the sign-in panel or visit /signup. Use a fictional username and a unique demo password. After confirmation, sign in from Campus market. Registered accounts persist across restarts and are removed by the disposable reset below.
 
 The identity POST accepts `signup`, username and password with the same origin and CSRF checks as login. Only signed-out visitors may register. The server creates one buyer membership and an audit entry together. Reserved or duplicate names return 409, invalid fields return 400 and excessive attempts return 429. Shop access remains operator-managed.
+
+## Optional Google sign-up and sign-in
+
+Leave `GOOGLE_CLIENT_ID` empty to keep the demo offline. The Google button stays disabled and the page makes no requests to Google. Password registration works independently.
+
+1. In [Google Identity Services setup](https://developers.google.com/identity/gsi/web/guides/get-google-api-clientid), configure a web client with the exact authorised JavaScript origin `http://127.0.0.1:3100` for the default local port. Use test accounts only.
+2. Put the public web client ID ending in `.apps.googleusercontent.com` in the root `.env` as `GOOGLE_CLIENT_ID`. No client secret is used. Restart the web and API processes with `pnpm dev`. The browser needs access to Google Identity Services and the API needs access to Google's signing keys.
+3. Open /signup and choose Continue with Google. The first successful sign-in creates a buyer. Sign out and return through Campus market to access the same account.
+
+The identity GET supplies the public ID and a browser-bound nonce when configured. POST `action=google` with the Google credential, CSRF header and same-origin cookies. The API checks the signature, issuer, audience, time and nonce before issuing a session. Invalid tokens return 401, disabled configuration returns 503 and throttled attempts return 429. See [Google verification guidance](https://developers.google.com/identity/gsi/web/guides/verify-google-id-token).
+
+Google accounts use a reserved `google-` username derived from the verified subject. A provider marker and full subject digest occupy the existing password hash field. Local password login, password recovery and self-registration cannot claim these identities. Email addresses are neither stored nor used to link accounts. Operators can suspend access. Demo reset also removes these accounts.
 
 ## Local operator
 

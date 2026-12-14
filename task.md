@@ -11,6 +11,30 @@ Visitors can browse. Buyers see only their own orders, receipts and codes. Staff
 
 **Scope boundary** — My Chama, contributions, farmer quotes, proposals, voting and investment management are outside this release. Start with fictional paid supply orders prepared by demo setup. Neither module initiates supplier purchases. Preserve existing records and access controls. Keep earlier schema and test evidence for reference.
 
+## Delivery sequence after the account walkthrough
+
+The local walkthrough on 14 December 2026 confirmed buyer registration, sign-in, account settings, buyer denial of shop access, staff and treasurer access, sign-out and database readiness. Order history and shop operations were placeholders. Google remains optional until a client ID is configured. Continue with T03 while live Google verification stays open.
+
+| Order | Where to work | What must be demonstrated before moving on |
+| --- | --- | --- |
+| T03 | Shop Overview · Incoming deliveries | Seed A and B twice safely. Open a paid line, verify outstanding units, deny out-of-scope reads and keep the market empty. |
+| T04.1 | Shop Overview · Receive goods | Select that line, enter accepted and rejected quantities and record a unique receipt. Reconcile partial deliveries, replacements, refunds and batch cost. |
+| T04.2 | Shop Overview · Product and price | Staff maintain farm, product, grade, unit and photo. A treasurer sets the selling price. Unpriced or unavailable stock stays off sale. |
+| T04.3 | Campus Market · Browse | Show received stock with photos, KSh prices, pickup point, search, filters and sold-out states. Verify price updates and case C. |
+| T04.4 | Shop Overview · Counts | Freeze disputed batches, reconcile counts and verify approved losses. Repeat with paid holds after T06. |
+| T05.1 | Shop Overview · Pickup times | Set future slots and capacity. Run the outbox worker and test expiry, retries and recovery. |
+| T05.2 | Campus Market · Basket | Edit items and reserve stock and a slot together. Check simultaneous buyers, price changes and timeouts. |
+| T05.3 | Campus Market · Checkout and My orders | Simulate M-Pesa, issue private receipts and codes, support retries, cancellation and refunds. Verify the deposit stage of D. |
+| T06 | Both modules · Collection | Pack, mark ready, record arrival and verify handover once. Show buyer status changes. Resolve missed orders and complete D. |
+| T07 | Shop Overview · Reports | Record and correct expenses. Reconcile filtered sales, batch costs, deposits, stock, profit and CSV against E. |
+| T07a | Finance and worker | Detect discrepancies by source, verify rollback and replay interrupted jobs safely. |
+| T08 | End-to-end tests | Run A–E on fresh data. Test every permission boundary and concurrent last-unit and last-slot races. |
+| T08a | Both modules · Accessibility | Check keyboard use, zoom, small screens, desktop and error recovery with fictional records. |
+| T08b | Operations | Run CI checks, migration upgrades, isolated load and restore drills. Record reproducible results and gaps. |
+| T09 | Handoff | Reproduce the demo from a clean checkout. Finish documentation, diagrams and the BBIT evidence worksheet. Keep human trials and academic approval separate. |
+
+T04 and T05 substeps share their parent acceptance checks below. Record evidence against each substep as it lands. A planning row never counts as a completed feature.
+
 ## How to use this checklist
 
 1. Read [AGENTS.md](AGENTS.md), check local changes and inspect the existing implementation. Preserve unrelated work. For a specific assignment, work only on that outcome and its prerequisites.
@@ -63,7 +87,9 @@ Historical verification before the two-module reset, 14 December 2026. Two `node
 
 **Two-module reset, 14 December 2026** - The disposable demo reset returned zero accounts, memberships, sessions, grants and cooperatives. Seeding added buyer, staff and treasurer. Repeating it added zero accounts. The operator audit remains intact. See [demo setup](docs/identity.md).
 
-- [ ] Verify buyer sign-up at /signup on phone and desktop. Check password confirmation, duplicate names, sign-in and denial of shop access. Keep staff and treasurer provisioning local.
+- [ ] Complete the phone and desktop sign-up journeys and check Google sign-in with a configured test client. Keep staff and treasurer grants operator-managed.
+
+Inspected /signup at 360 x 800 and 1440 x 1024. The isolated browser walkthrough covered password mismatch, registration, login, buyer restriction on Shop overview and logout. API tests covered duplicate usernames, role injection and signed Google test tokens. Live Google sign-in remains unverified. See [setup](docs/identity.md#optional-google-sign-up-and-sign-in).
 
 ## Stage 2 - From shop receiving to market listings
 
