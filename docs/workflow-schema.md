@@ -29,3 +29,9 @@ MySQL EXPLAIN on the small integration fixture selected these indexes without a 
 - Buyer history uses `CustomerOrder_cooperativeId_buyerId_createdAt_id_idx`.
 - The queue filtered by slot and status uses `CustomerOrder_cooperativeId_slotId_state_createdAt_idx`.
 - Unblocked batches ordered by receipt time and ID use `Batch_cooperativeId_blocked_createdAt_id_idx`.
+
+## Incoming deliveries
+
+The local command `pnpm demo soko_demo supply` checks the selected database and resolves an active treasurer. The fixture locks the cooperative before checking for the existing line. It posts opening capital and the advance through the shared ledger and writes source records and the operator audit in one READ COMMITTED transaction. A replay returns the existing line even after later receipts. An unrelated non-empty ledger blocks initial setup. No new migration is needed.
+
+`GET /api/v1/shop/incoming` reads the active session. Missing or revoked access returns 401 and a signed-in non-shop role returns 403. The query uses the server's cooperative ID and only paid purchase lines. Outstanding units equal ordered minus received minus refunded. Closed lines are omitted. The response exposes supplier, product, unit, grade, source reference, line ID and quantities. It excludes costs, votes and member records. No HTTP write operation is available for these lines.

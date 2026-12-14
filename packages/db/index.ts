@@ -17,3 +17,4 @@ export async function heartbeat() {
 export * from "./identity";
 export * from "./posting";
 export * from "./ledger";
+export * from "./supply";

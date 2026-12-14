@@ -13,7 +13,15 @@ Follow the [local setup guide](docs/foundation.md) and [account guide](docs/iden
 
 Buyers can [sign up](http://127.0.0.1:3100/signup) with a username and password. [Google setup](docs/identity.md#optional-google-sign-up-and-sign-in) is optional. Use the header to switch between Campus market and Shop overview. Only staff and treasurers can access shop operations.
 
-Sign-in, connection checks, the internal ledger and the [database schema](docs/workflow-schema.md) are implemented. After a reset, the demo contains three accounts and no products, orders or financial entries. Receiving, checkout, collection and reports are [planned milestones](task.md). Docker startup still needs verification.
+### Review incoming deliveries
+
+After setup and identity seeding, run `pnpm demo soko_demo supply` only on the disposable local demo. This creates fictional opening funds and a prepaid supply order. It requires the active treasurer and an unused ledger on first run. Repeating it returns the same line without posting again. The identity-only reset refuses to erase financial history after this step. Use a fresh disposable database for an empty-ledger trial.
+
+1. Sign in as `staff` or `treasurer` and select **Shop overview**.
+2. Under **Incoming deliveries**, expand **Tomatoes** by clicking or pressing Enter. Mwangaza Farm has 40 Grade A boxes outstanding on supply-001.
+3. Switch to **Campus market**. Prepayment creates no saleable stock. Sign out and try Shop overview as a buyer to check restricted access.
+
+The delivery screen is read-only. Recording receipts, setting prices, checkout, pickup and reports remain [planned work](task.md). Docker startup still needs verification.
 
 ## Planned demonstration
 

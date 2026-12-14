@@ -10,7 +10,7 @@ Run `pnpm dev`, open http://127.0.0.1:3100 and sign in with one username below. 
 | treasurer | Shop overview |
 | staff | Shop overview |
 
-These are access checks. Each business workflow is added in its own milestone.
+The optional [incoming delivery demo](../README.md#review-incoming-deliveries) adds two inactive source identities without grants for the opening balance and supplier. Neither is a login. The fixture keeps historical procurement links internal. The staff and treasurer accounts may read incoming deliveries. Buyer registration does not grant this access.
 
 ## Buyer registration
 

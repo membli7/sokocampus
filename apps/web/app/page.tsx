@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState, type FormEvent } from "react";
+import { Incoming } from "./incoming";
 import { ProduceBasket } from "./basket";
 import { GoogleButton } from "./google-button";
 import { api } from "@soko/client";
@@ -18,7 +19,6 @@ const labels = {
 };
 const emptyStates: Record<string, string> = {
   "My orders": "No orders to show. Order history is not available yet.",
-  "Shop overview": "Receiving, pickup and sales reports are not available yet.",
 };
 const market = "Campus market";
 type Profile = { username?: string; csrf: string; roles: (keyof typeof labels)[] };
@@ -243,15 +243,11 @@ export default function Page() {
                   </div>
                 </div>
               </>
+            ) : shop && links.includes(view) ? (
+              <Incoming key={user?.username} />
             ) : (
               <div className="panel stack">
-                <h2 id="workspace-title">
-                  {shop
-                    ? links.includes(view)
-                      ? "Shop activity"
-                      : "Shop overview"
-                    : "Order history"}
-                </h2>
+                <h2 id="workspace-title">{shop ? "Shop overview" : "Order history"}</h2>
                 <Empty>
                   {links.includes(view)
                     ? emptyStates[view]

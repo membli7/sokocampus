@@ -27,8 +27,8 @@ import {
   validName,
   validPassword,
 } from "@soko/db";
-type Request = IncomingMessage & { requestId: string };
-function fail(
+export type Request = IncomingMessage & { requestId: string };
+export function fail(
   req: Request,
   status: number,
   code: string,
@@ -44,7 +44,7 @@ function cookie(req: Request, name: string) {
       ?.slice(name.length + 1) ?? ""
   );
 }
-const session = (req: Request) => cookie(req, "soko");
+export const session = (req: Request) => cookie(req, "soko");
 function write(res: ServerResponse, name: string, value: string) {
   res.setHeader(
     "Set-Cookie",

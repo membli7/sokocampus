@@ -265,6 +265,30 @@
           "Identity"
         ]
       }
+    },
+    "/api/v1/shop/incoming": {
+      "get": {
+        "operationId": "ShopController_incoming",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/IncomingLine"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Shop"
+        ]
+      }
     }
   },
   "info": {
@@ -276,6 +300,54 @@
   "tags": [],
   "servers": [],
   "components": {
-    "schemas": {}
+    "schemas": {
+      "IncomingLine": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "reference": {
+            "type": "string"
+          },
+          "supplier": {
+            "type": "string"
+          },
+          "product": {
+            "type": "string"
+          },
+          "grade": {
+            "type": "string"
+          },
+          "unit": {
+            "type": "string"
+          },
+          "ordered": {
+            "type": "number"
+          },
+          "received": {
+            "type": "number"
+          },
+          "refunded": {
+            "type": "number"
+          },
+          "outstanding": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "reference",
+          "supplier",
+          "product",
+          "grade",
+          "unit",
+          "ordered",
+          "received",
+          "refunded",
+          "outstanding"
+        ]
+      }
+    }
   }
 }

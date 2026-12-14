@@ -3,11 +3,14 @@ import { config } from "../../scripts/config";
 test("sign in, change password and switch out", async ({ page }, info) => {
   test.setTimeout(60000);
   process.env.DATABASE_URL = config("e2e").DATABASE_URL;
-  const { manage, token, database } = await import("@soko/db");
+  const { manage, token, database, supplyFixture, campus } = await import("@soko/db");
   const username = "demo-" + token().slice(0, 6),
     password = token(),
     next = token();
   await manage("browser", "create", username, ["STAFF"], password);
+  const finance = "finance-" + token().slice(0, 8);
+  await manage("browser", "create", finance, ["TREASURER"], token());
+  await supplyFixture(campus, finance, "browser");
   await database.$disconnect();
   await page.goto("/?view=Shop%20overview");
   await expect(page.getByRole("heading", { name: "Access restricted" })).toBeVisible();
@@ -21,6 +24,9 @@ test("sign in, change password and switch out", async ({ page }, info) => {
   await expect(page.getByRole("heading", { name: "Shop overview" })).toBeVisible();
   await page.getByRole("link", { name: "Shop overview" }).click();
   await expect(page.getByRole("heading", { name: "Shop overview" })).toBeVisible();
+  await page.getByText("Tomatoes", { exact: true }).click();
+  await expect(page.getByText("Outstanding", { exact: true })).toBeVisible();
+  await expect(page.getByText("40 of 40", { exact: true })).toBeVisible();
   await page.screenshot({ path: info.outputPath("account.png"), fullPage: true });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.getByText("Account", { exact: true }).click();
