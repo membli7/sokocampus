@@ -1,7 +1,7 @@
 import 'reflect-metadata'
 import {randomUUID} from 'node:crypto'
 import type {IncomingMessage,ServerResponse} from 'node:http'
-import {Controller,Get,Module,ServiceUnavailableException} from '@nestjs/common'
+import {Controller,Get,Module,ServiceUnavailableException,Req} from '@nestjs/common'
 import {NestFactory} from '@nestjs/core'
 import {ApiOkResponse,ApiServiceUnavailableResponse,DocumentBuilder,SwaggerModule} from '@nestjs/swagger'
 import {ready} from '@soko/db'
@@ -17,8 +17,8 @@ class HealthController {
  @Get('ready')
  @ApiOkResponse({schema:statusSchema('ready')})
  @ApiServiceUnavailableResponse({schema:{type:'object',required:['code','fieldErrors','requestId'],properties:{code:{type:'string',enum:['NOT_READY']},fieldErrors:{type:'object'},requestId:{type:'string'}}}})
- async readiness(){
- if(!await ready()) throw new ServiceUnavailableException({code:'NOT_READY',fieldErrors:{},requestId:randomUUID()})
+ async readiness(@Req() request:IncomingMessage & {requestId:string}){
+ if(!await ready()) throw new ServiceUnavailableException({code:'NOT_READY',fieldErrors:{},requestId:request.requestId})
  return {status:'ready'}
  }
 }
@@ -32,6 +32,7 @@ export async function createApi(){
  app.use((req:IncomingMessage,res:ServerResponse,next:()=>void)=>{
  const start=performance.now()
  const requestId=randomUUID()
+ Object.assign(req,{requestId})
  res.setHeader('X-Request-Id',requestId)
  res.setHeader('Cache-Control','no-store')
  res.on('finish',()=>console.log(JSON.stringify({requestId,operation:req.method,outcome:res.statusCode,durationMs:Math.round(performance.now()-start)})))

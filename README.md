@@ -2,7 +2,7 @@
 
 SokoCampus is a proposed BBIT project for one student cooperative, several farmers and one campus pickup point. It follows a purchase from a member vote to the last box collected and shows where the cooperative’s money went.
 
-**Project status** — Planning only. The application, database, scripts and automated tests have yet to be built. Start with [T01 in the delivery checklist](task.md#t01--runnable-foundation). The [engineering standards](AGENTS.md) define permissions, accounting and interface requirements.
+**Project status** - T01 is in progress. See the [local setup and verification guide](docs/foundation.md) and [delivery checklist](task.md#t01--runnable-foundation). The [engineering standards](AGENTS.md) define permissions, accounting and interface requirements.
 
 ## What the project will demonstrate
 
@@ -35,6 +35,6 @@ The expected closing position is **KSh 15,000 cash and KSh 2,500 in stock**. Cas
 
 ## Implementation and evaluation
 
-The planned workspace uses strict TypeScript, pnpm, Next.js, NestJS, a background worker and MySQL/InnoDB through Prisma. [Verification commands](task.md#verification-commands) describe the intended setup and checks. Add verified installation instructions here as the application is built.
+The workspace uses strict TypeScript, pnpm, Next.js, NestJS, a background worker and MySQL/InnoDB through Prisma. The first screen checks the connection from the browser to the database. The purchasing and pickup workflows above are planned milestones.
 
 The [handoff checklist](task.md#t09--reproducible-handoff-and-bbit-evidence) covers the report, diagrams, test evidence and trial worksheet. Compare pickup waiting time, stock discrepancies and report preparation time with the paper process. Record sample sizes, methods and limitations. The figures above are test expectations. No trial results are claimed.

@@ -1,7 +1,7 @@
 import {readFileSync} from 'node:fs'
 import {parseEnv} from 'node:util'
 
-export function config(target:string|undefined, env=parseEnv(readFileSync('.env','utf8'))){
+export function config(target:string|undefined, env:NodeJS.ProcessEnv=parseEnv(readFileSync('.env','utf8'))){
  if(target!=='demo' && target!=='integration' && target!=='e2e') throw Error('Select demo, integration or e2e')
  function port(key:string){
  const value=env[key]

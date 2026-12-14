@@ -17,7 +17,7 @@ test('uses a migrated InnoDB fixture and one heartbeat row',async()=>{
  expect(await database.workerHeartbeat.count({where:{name:'worker'}})).toBe(1)
  const http=request(api.app.getHttpServer())
  await http.get('/api/v1/health/ready').expect(200,{status:'ready'}).expect('Cache-Control','no-store')
- await http.get('/api/v1/openapi.json').expect(200,api.schema)
+ await http.get('/api/v1/openapi.json').expect(200,JSON.parse(JSON.stringify(api.schema)))
  await http.get('/health/live').expect(404)
 })
 test('a missing table fails readiness without exposing diagnostics or breaking liveness',async()=>{
@@ -25,7 +25,7 @@ test('a missing table fails readiness without exposing diagnostics or breaking l
  await database.$executeRaw`RENAME TABLE WorkerHeartbeat TO OfflineHeartbeat`
  try{
  const response=await http.get('/api/v1/health/ready').expect(503)
- expect(response.body).toEqual({code:'NOT_READY',fieldErrors:{},requestId:expect.any(String)})
+ expect(response.body).toEqual({code:'NOT_READY',fieldErrors:{},requestId:response.headers['x-request-id']})
  await http.get('/api/v1/health/live').expect(200,{status:'alive'})
  }finally{await database.$executeRaw`RENAME TABLE OfflineHeartbeat TO WorkerHeartbeat`}
 })

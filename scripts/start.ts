@@ -11,7 +11,7 @@ function stop(code:number){
  for(const child of children)child.kill()
 }
 function start(args:string[],web=false){
- const env={...process.env,API_PORT}
+ const env:NodeJS.ProcessEnv={...process.env,API_PORT}
  if(web){Reflect.deleteProperty(env,'DATABASE_URL');Reflect.deleteProperty(env,'MYSQL_PASSWORD');Reflect.deleteProperty(env,'MYSQL_ROOT_PASSWORD')}
  else Object.assign(env,{DATABASE_URL})
  const child=spawn(process.execPath,args,{stdio:'inherit',env,cwd:web?'apps/web':'.'})

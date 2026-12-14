@@ -23,5 +23,9 @@
     "scripts/**/*.ts",
     "tests/**/*.ts",
     "playwright.config.ts"
+  ],
+  "exclude": [
+    "**/dist",
+    "**/node_modules"
   ]
 }
