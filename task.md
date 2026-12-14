@@ -1,91 +1,152 @@
-SokoCampus | AI coding agent execution plan
+# SokoCampus delivery checklist
+
 Build and verify a runnable Next.js and NestJS application backed by MySQL/InnoDB for a student cooperative. Connect My chama, Campus market and Shop overview to the same persistent data. A purchase approved by members must be traceable through stock receipt, student checkout, collection and the financial report.
-Start or resume here
-1. Read AGENTS.md and any instructions covering the files you will change. Inspect the repository, existing tests and working tree. Preserve user edits. If the repository contains only planning files, begin at T01.
-2. If the user assigned a specific task, limit work to that task and its necessary prerequisites. Otherwise implement all core tasks T01–T09, including T01a, T07a, T08a and T08b. Start with the first unchecked task whose dependencies are satisfied. Write and test the code in this run. A plan, mock screen or progress report alone does not complete a task.
-3. Check existing behaviour before adding code. Reuse working implementations. For each task, add or update tests, implement the smallest complete workflow, run the checks and fix failures. Reopen a checked task if verification reveals a regression.
-4. Change [ ] to [x] only after its acceptance checks pass. Immediately beneath that task record the command or manual steps, observed result and relevant files. Keep test output concise and omit secrets. Continue to the next ready task without waiting for approval between tasks.
-5. If blocked, try a safe alternative, leave the box open and record the failed check, cause and next action under the task. Continue independent work. Ask the user only for a genuinely missing decision, access or data. On resumption, retry blocked checks and update stale notes.
-6. Finish with completed IDs, changed files, setup and demo commands, checks actually run, failures and remaining work. Distinguish implemented code from verified behaviour.
-Implementation boundaries
-- Use one campus, one cooperative, multiple farmers and one pickup point. Use the strict TypeScript workspace and module boundaries in AGENTS.md, decimal KSh amounts and Africa/Nairobi display time. Follow existing repository conventions where compatible.
-- Use fictional accounts and a local M-Pesa simulator. Keep real funds, live credentials and external deployment outside this assignment. Never reset existing user data.
-- Apply the access, transaction and accounting rules in AGENTS.md. Enforce them on the server. Use the figures below as test fixtures only. Derive all displayed totals from stored transactions.
-- Keep the vote threshold, pickup capacity and reservation expiry configurable. For the demo require eight approvals, include a slot with one place and use a 15-minute reservation timeout. Document assumptions in the README.
-Core backlog
-T01 — Runnable foundation
-- [ ] Create the pnpm workspace with Next.js web, NestJS API, a worker entry point, shared React UI and generated API client packages. Add Docker Compose for MySQL/InnoDB, Prisma schema and migrations, sample environment settings, lockfile, README and root scripts listed below. Implement liveness and readiness endpoints, a versioned OpenAPI contract and a browser-to-API smoke test.
-Verify — In a clean local environment, install the declared dependencies, migrate a disposable MySQL database and run the smoke test. Confirm the entry page loads using only local dependencies. Record the exact commands so another agent can repeat them.
-T01a — Establish the visual system before building feature screens
-- [ ] After T01, implement the shared SokoCampus header, basket mark, typography, palette, spacing and responsive layout specified in AGENTS.md. Build reusable React components for buttons, fields, status labels, alerts, price summaries, product tiles and tables. Render them in a development-only component preview or test fixture.
-Verify — Render the preview at 390px and 1440px. Test default, hover, keyboard focus, pending, disabled, error and success states. Check a long product name, a missing image, KSh 1,250,000.00 and an empty list. Record the component paths and screenshot locations. Reuse these components in T02–T07.
-T02 — Accounts, records and demo data
-- [ ] After T01a, implement authentication, role and ownership checks, and the relationships needed for members, farmers, contributions, quotes, proposals, votes, purchases, batches, stock movements, orders, lines, payments, slots, handovers and expenses. Add migrations and a repeatable demo seed command. Limit any reset to explicitly identified demo data.
-Verify — Seed twice without duplicating records. Test direct requests as a farmer, member, treasurer, shop worker, buyer and anonymous visitor. Reject cross-account reads and writes, including forged IDs and unauthorised exports. Provide a role-by-role demo login procedure using fictional accounts.
-T03 — Contributions and purchase approval
-- [ ] After T02, build My chama. Record contributions, allow farmers to manage their own quotes and compare delivered unit costs. Let members inspect projected profit and vote once per proposal. Authorise spending only after checking votes and available cash in the same database transaction.
-Design My chama — Open proposals from a list showing supplier, requested amount and voting status. On desktop, put the supplier image, quantity, delivered unit cost and projected return on the left. Put available funds, requested amount, balance after purchase, vote progress and the decision on the right. At phone width show the amount and remaining balance first, then terms and voting controls. After voting, display the recorded decision and next step. Distinguish an individual vote from final approval.
 
-Verify — Test duplicate and ineligible votes, insufficient funds, two simultaneous purchase requests and a repeated approval. A successful purchase debits cash once. It creates no sellable stock before receipt. Run cases A and B below.
-T04 — Stock receipt and market listings
-- [ ] After T03, record actual deliveries against purchase lines. Flag shortages, create batch-linked movements and publish received products with farm, image, unit, price, pickup point and availability. Build the student market view.
-Design Campus market — Lead with the campus location and a featured weekly box. Pair an editorial produce photo with the seller, price, pickup location and “Choose pickup time”. Below it, provide search, availability filtering and a product grid using consistent 4:3 photos. Use three columns on wide screens, two where they fit and one on small phones. Stack the feature on mobile. Keep a sold-out listing informative and offer a way back to available products.
+## How to use this checklist
 
-Verify — Order 40 boxes and receive 38 in a separate shortage test. Show 38 available and two outstanding. A replay of the same receipt adds zero units. Verify a later delivery of two closes the shortage. Run case C with a fully received batch.
-T05 — Checkout, slots and simulated payment
-- [ ] After T04, reserve units and slot capacity atomically. Implement simulated success, failure, expiry, cancellation, refund and receipt retrieval. Store unique event references. Add a documented way to release expired holds and test it with a controlled clock.
-Design checkout — Keep quantity, line totals and pickup details visible while the buyer chooses a slot. Show remaining time on a hold. Mark full slots with text. Before payment show the final amount and simulation label. On success display a receipt with order reference, pickup instructions and “View my order”. If a slot expires, keep the basket and let the buyer select another time.
+1. Read [AGENTS.md](AGENTS.md), check local changes and inspect the existing implementation. Preserve unrelated work. For a specific assignment, work only on that outcome and its prerequisites.
+2. For an open implementation request, start at the earliest unchecked milestone whose dependencies are satisfied. Continue through the core deliverables. Each milestone includes the smallest usable screen or command, the server rules behind it and tests.
+3. Check a box only after its verification passes. Record commands, results, relevant paths and any unverified behaviour below the milestone. Reopen a milestone if a regression invalidates its evidence.
+4. If blocked, try a safe alternative, document the cause and next action, then continue independent work. Keep actual deployments, live credentials, real payments and user data out of this project.
+5. At handoff list completed milestones, changed files, setup and demonstration steps, test results and remaining gaps. Keep academic fieldwork separate from software acceptance.
 
-Verify — Race two independent requests for the final unit and then for the final slot. Exactly one succeeds in each test and the loser retains no partial hold. Replay a payment and a cancellation. Verify one receipt, one refund and one release. Reject late payment on expired holds. Paid, uncollected orders remain outside recognised sales.
-T06 — Pickup and handover
-- [ ] After T05, build the staff queue ordered by slot. Track paid, packing, ready and collected states. Record arrival and handover times. Require a valid single-use collection code and a paid, ready order. Keep codes out of logs and public displays.
-Design pickup — Give staff a time-ordered queue with order search, a status filter and a clear next action per row. On mobile use labelled rows showing time, reference, quantity and state. After handover show confirmation and return to the same queue position. Never expose a valid collection code in shared screenshots.
+Use the [business rules](AGENTS.md#business-rules) throughout. Keep quantities, prices, approval threshold, deadlines, slot capacity and hold timeout configurable. Seed the main example with eight required approvals, at least eight eligible members, a 15-minute hold and a future slot with one place. Use fictional identities and a local M-Pesa simulator.
 
-Verify — Reject invalid codes, premature collection, repeated handover and cancellation after pickup. Confirm one successful handover converts reserved stock to collected stock exactly once. Verify the buyer sees the new status and staff can measure waiting time.
-T07 — Financial reporting
-- [ ] After T06, build Shop overview. Show cash, available and reserved units, prepaid orders, collected sales, cost of goods sold, gross profit, expenses and operating result. Add batch filters and CSV export using the same calculation code. Link each total back to its source records.
-Design Shop overview — Put batch and date filters beside the heading. Lead with gross profit and its period. Group sales, cost and remaining stock in one aligned summary. Place upcoming pickups below, with a route to the full queue. Let staff drill into the calculation and export the filtered records. Show projected returns separately from realised results. Make zero activity distinct from a failed report request.
+## Stage 1 — A working local application
 
-Verify — Run cases D and E. Compare the filtered page and CSV against independently calculated expected values. Verify unsold inventory and member contributions do not inflate profit. Repeat with different quantities and prices to detect hard-coded results.
-T07a — Prove accounting integrity and recovery from retries
+### T01 — Runnable foundation
+
+- [ ] Set up the strict TypeScript pnpm workspace, pinned runtimes, lockfile, Next.js web app, NestJS API, worker, shared UI and generated OpenAPI client. Add Docker Compose for MySQL/InnoDB, Prisma migrations, sample configuration and local startup instructions. Provide versioned routes, health checks and a browser-to-API smoke test.
+
+**Acceptance checks** — Verify a clean install, configuration validation, database readiness, migrations and the smoke test. Record exact commands. Add each [root command](#verification-commands) with its implementation. A placeholder that always succeeds cannot satisfy a check.
+
+### T01a — Shared interface
+
+- [ ] After T01, implement the shared design in AGENTS.md. Include the basket mark, responsive navigation, type, spacing, buttons, fields, alerts, status labels, price summaries, product tiles and tables. Use a development-only preview.
+
+**Acceptance checks** — Inspect the preview at 390px and 1440px. Exercise hover, keyboard focus, pending, disabled, error and success states. Include a long name, missing photo, KSh 1,250,000.00 and empty list. Record component paths and screenshots. Reuse these components in feature screens.
+
+### T02 — Identity and demo records
+
+- [ ] After T01a, build sign-in, sign-out, password change, role checks, cooperative membership and local demo account management. Provide repeatable fictional seeding, an explicit disposable-data reset and a role-switching guide. Add each business table with the milestone that first uses it.
+
+**Acceptance checks** — Verify that seeding twice leaves counts unchanged. Test the [access matrix](AGENTS.md#access-and-ownership) for every role and anonymous visitors. Check expired sessions, password recovery, suspension and session revocation. Use a second fictional cooperative for isolation. Repeat direct URL, forged ID, mutation and CSV checks as features become available.
+
+## Stage 2 — From member capital to received stock
+
+### T03 — My chama and purchasing
+
+- [ ] After T02, implement the shared double-entry posting service, protected balances and retry handling before accepting money. Add contribution entry and history, farmer quote management, delivered-cost comparison, proposal creation, voting and treasurer payment.
+
+**Screen** — Open proposals from a list showing supplier, requested amount and voting status. On desktop, put the supplier image, quantity, delivered unit cost and projected return on the left. Put available funds, requested amount, balance after purchase, vote progress and the decision on the right. At phone width show the amount and remaining balance first, then terms and voting controls. After voting, display the recorded decision and next step. Distinguish an individual vote from final approval.
+
+**Acceptance checks** — Verify [cases A and B](#financial-acceptance-fixture). Confirm a replayed contribution posts once. Reject unbalanced postings, ineligible or repeated votes, late votes and spending against rejected, expired or superseded terms. Change a quote and suspend a voter in separate tests. Require fresh approval. Race two payments for one proposal and two approved proposals competing for the same cash. Only affordable purchases may succeed. Payment credits cash once and creates no stock.
+
+### T04 — Receiving, inventory and Campus market
+
+- [ ] After T03, record accepted and rejected deliveries, outstanding advances, replacements and supplier refunds. Add batch movements, selling price management, stock counts, discrepancy review and approved write-offs. Publish received, priced stock only.
+
+**Screen** — Lead with the campus location and a featured weekly box. Pair an editorial produce photo with the seller, price, pickup location and “Choose pickup time”. Below it, provide search, availability filtering and a product grid using consistent 4:3 photos. Use three columns on wide screens, two where they fit and one on small phones. Stack the feature on mobile. Keep a sold-out listing informative and offer a way back to available products.
+
+**Acceptance checks** — Verify case C. Separately receive 38 of 40 boxes at KSh 250. Confirm 38 available, KSh 9,500 inventory and KSh 500 outstanding. Replay the receipt, then accept two replacements. In another run refund the outstanding KSh 500 instead. Check over-receipt rejection, duplicate refunds, rounding with delivery charges, unexplained surplus and an authorised one-box loss. Verify the loss reduces inventory and operating profit by KSh 250 once.
+
+## Stage 3 — From checkout to handover
+
+### T05 — Slots, checkout and simulated payment
+
+- [ ] After T04, build slot management and the transactional outbox with leased worker processing before taking reservations. Implement stock and slot holds, simulated success and failure, expiry, buyer order history, private receipt retrieval, cancellation and refund. Provide a controlled test clock and a documented way to process due jobs.
+
+**Screen** — Keep quantity, line totals and pickup details visible while the buyer chooses a slot. Show remaining time on a hold. Mark full slots with text. Before payment show the final amount and simulation label. On success display a receipt with order reference, pickup instructions and “View my order”. If a hold expires, keep the basket and let the buyer select another time.
+
+**Acceptance checks** — Race two independent requests for the final unit and then for the final slot. Exactly one succeeds in each test and the loser retains no partial hold. Replay a payment and a cancellation. Verify one receipt, one refund and one release. Reject late payment on expired holds. Paid, uncollected orders remain outside recognised sales.
+
+Also test a stopped worker, a confirmation exactly at expiry, payment racing expiry, a retry after payment failure, a price change during a hold, mixed-cost batches and a slot reduction below committed capacity. With KSh 5,000 cash before a KSh 10,500 prepayment, confirm KSh 15,500 cash, KSh 10,500 customer deposits and KSh 5,000 spendable. Block a KSh 5,001 purchase despite enough total cash.
+
+### T06 — Pickup and handover
+
+- [ ] After T05, build the staff queue ordered by slot. Track paid, packing, ready and collected states. Record arrival and handover separately. Support missed pickup review and cancellation of orders affected by confirmed stock loss. Keep codes out of logs and shared displays.
+
+**Screen** — Give staff a time-ordered queue with order search, a status filter and a clear next action per row. On mobile use labelled rows showing time, reference, quantity and state. After handover show confirmation and return to the same queue position. Never expose a valid collection code in shared screenshots.
+
+**Acceptance checks** — Reject invalid codes, premature collection, repeated handover and cancellation after pickup. Confirm one successful handover converts reserved stock to collected stock exactly once. Verify the buyer sees the new status and staff can measure waiting time. Race cancellation against handover. Exactly one outcome may commit. Test a missed pickup and damaged reserved stock. Confirm each refund, release and code invalidation occurs once. Reconcile the affected batch before reopening sales.
+
+## Stage 4 — Reports and evidence
+
+### T07 — Expenses and Shop overview
+
+- [ ] After T06, let the treasurer enter an expense dated by the server with category, amount, reference and reason, review the resulting cash balance and reverse a mistake with a linked correction. Build the dashboard, source links and CSV from one reporting service.
+
+**Screen** — Put batch and date filters beside the heading. Lead with gross profit and its period. Group sales, cost and remaining stock in one aligned summary. Place upcoming pickups below, with a route to the full queue. Let staff drill into the calculation and export the filtered records. Show projected returns separately from realised results. Make zero activity distinct from a failed report request.
+
+Show period sales, cost of goods sold, gross profit, stock losses, operating expenses and operating profit. Show closing cash, spendable cash, advances, prepaid orders, available and reserved units and inventory value at the period end. Use Nairobi dates with an exclusive next-day cutoff. A batch filter limits sales, costs and stock to that batch. Label cooperative-wide balances and unallocated expenses separately. Never present a batch gross margin as cooperative operating profit.
+
+**Acceptance checks** — Verify cases D and E. Compare filtered screen and CSV against independent calculations, including a local midnight boundary, a different price and quantity and two batches. Reject unauthorised and unaffordable expenses. Confirm an expense replay posts once. Test a reversal and the protected deposit rule. Check retained profit and trace each total to permitted records.
+
+### T07a — Reconciliation and retry recovery
+
 - [ ] After T07, verify all operations against the double-entry rules in AGENTS.md. Build a reconciliation command that compares independent source records to the journal, explains discrepancies by event ID and exits nonzero on imbalance. Test outbox replay, expiring worker leases and recovery after a crash.
-Verify — Run A–E with a balance check after every step. Inject a failure between stock consumption and journal posting and verify full rollback. Replay the same request concurrently and confirm a single economic effect. Reuse the key with changed input and verify rejection. In disposable test data introduce a mismatch and verify the command identifies it without modifying the records.
-T08 — Integrated acceptance and usability
+
+**Acceptance checks** — Run A–E with a balance check after every step. Inject a failure between stock consumption and journal posting and verify full rollback. Replay the same request concurrently and confirm a single economic effect. Reuse the key with changed input and verify rejection. In disposable test data introduce a mismatch and verify the command identifies it without modifying the records.
+
+### T08 — Integrated acceptance
+
 - [ ] After T07a, automate the full A–E sequence below against a fresh fixture. Add regression tests for each failure path above. Use MySQL transaction tests with independent connections for races. Run the complete suite and check all three views on phone and desktop.
-Verify — Navigate from proposal through purchase, listing, checkout, pickup and report using the correct roles. Check keyboard navigation, visible focus, validation messages, empty states and narrow layouts. Record tested viewport sizes and any unverified checks. Fix regressions before closing this task.
-T08a — Review the rendered product and fix visual defects
+
+**Acceptance checks** — Navigate from proposal through purchase, listing, checkout, pickup and report using the correct roles. Check keyboard navigation, visible focus, validation messages, empty states and narrow layouts. Record tested viewport sizes and any unverified checks. Fix regressions before closing this task.
+
+### T08a — Visual and accessibility review
+
 - [ ] After T08, run a browser walkthrough with seeded records. Save a repeatable browser test and capture the views below at 390 × 844 and 1440 × 1024. Also check the layout at 360px, 768px and 200% browser zoom. Store review evidence under docs/ui-review/ or link to equivalent test artifacts.
-View	Required evidence
-Market	In-stock feature, photo fallback, no search results and a clear reset action
-Checkout	Full slot, expired hold, failed payment recovery and successful simulated receipt
-My chama	Six of eight approvals, recorded vote and fully approved proposal
-Staff queue	Ready order, invalid code feedback and successful collection
-Shop overview	A–E fixture totals, filtered details and empty period
 
+| View | Required evidence |
+| --- | --- |
+| Market | In-stock feature, photo fallback, no search results and a clear reset action |
+| Checkout | Full slot, expired hold, failed payment recovery and successful simulated receipt |
+| My chama | Six of eight approvals, recorded vote and fully approved proposal |
+| Staff queue | Ready order, invalid code feedback and successful collection |
+| Shop overview | A–E fixture totals, filtered details and empty period |
 
-Verify — Complete the buyer journey using only the keyboard. Check reading order, focus recovery, contrast, touch targets and status announcements. Confirm no clipped prices, hidden controls, unintended page scrolling or broken images. Compare the header, colours, spacing and labels across all five views. Record defects, fixes and repeat checks. Leave this task open if the browser review is incomplete.
-T08b — Automate delivery and rehearse recovery
+**Acceptance checks** — Complete the buyer journey using only the keyboard. Check reading order, focus recovery, contrast, touch targets and status announcements. Confirm no clipped prices, hidden controls, unintended page scrolling or broken images. Compare the header, colours, spacing and labels across all five screens. Record defects, fixes and repeat checks. Leave this task open if the browser review is incomplete.
+
+### T08b — Automated checks and local recovery
+
 - [ ] After T08, create GitHub Actions checks for pull requests using isolated MySQL, the root verification scripts, dependency audit and container builds. Add structured logs, OpenTelemetry traces and health checks across the API and worker. Document migration compatibility, rollback, backup, restore and failed-job replay.
-Verify — Run the pipeline locally where possible. On disposable infrastructure upgrade a prior schema, run the smoke test, restore a backup into a separate database and compare record counts and A–E balances. Stop the worker, enqueue an expiry, restart and verify one release. Exercise simultaneous checkouts with a reproducible load script. Record concurrency, duration, p95 latency, errors and inventory invariants. Distinguish local results from observed remote CI. Do not deploy or connect to live accounts.
-T09 — Reproducible handoff
-- [ ] After T08a and T08b, verify the README from a clean installation. Document setup, demo seeding, local startup, testing, safe demo reset and the role-switching walkthrough. Provide a data model diagram, workflow diagram, acceptance results and a short product walkthrough suitable for a stakeholder demo or BBIT defence explaining cash, inventory and profit.
-Verify — Recreate the demo without undocumented manual database edits. Confirm the walkthrough reproduces A–E. Identify the simulated payment boundary and any remaining limitations. Include an evaluation worksheet for human-led trials.
-Financial acceptance fixture (A–E)
+
+**Acceptance checks** — Run the pipeline locally where possible. On disposable infrastructure upgrade a prior schema, run the smoke test, restore a backup into a separate database and compare record counts and A–E balances. Stop the worker, enqueue an expiry, restart and verify one release. Exercise simultaneous checkouts with a reproducible load script. Record concurrency, duration, p95 latency, errors and inventory invariants. Distinguish local results from observed remote CI. Do not deploy or connect to live accounts.
+
+Use a repeatable local baseline of 10 concurrent buyers making 100 reservation requests against ample stock and capacity. Target p95 below 2 seconds with zero unexpected errors. Record hardware, versions, dataset and actual results. This is a proposed local target. Run the final-unit and final-slot contention checks separately. Double allocations, unbalanced entries or leaked reservations always fail acceptance.
+
+### T09 — Reproducible handoff and BBIT evidence
+
+- [ ] After T08a and T08b, repeat setup from a clean checkout and update the README with tested commands, safe reset instructions, roles and a short A–E walkthrough. Prepare a concise project report and evaluation worksheet.
+
+**Acceptance checks** — Verify that another clean run reproduces A–E without manual database edits. Include the problem, objectives, scope, feasibility assumptions, functional and quality requirements, limitations and recommendations. Include a use case diagram, an entity relationship diagram, a system architecture diagram and a data flow diagram showing the purchase-to-pickup workflow. Map each objective to milestone IDs, checks and observed results. Explain the simulation boundary and outstanding fieldwork.
+
+## Financial acceptance fixture
+
 Run these steps in order with no other transactions or delivery charges. Use separate fixtures for failure tests.
-Case	Action	Expected outcome
-A	Contribute KSh 15,000. Attempt purchase with six of eight required votes.	Block purchase. Cash remains KSh 15,000.
-B	Reach eight approvals and buy 40 boxes at KSh 250 each.	Debit KSh 10,000 once. Cash is KSh 5,000. No stock is available yet.
-C	Receive all 40 and list at KSh 350 each.	40 available. Projected gross profit is KSh 4,000. Recognised sales are zero.
-D	Collect simulated payments and hand over 30 boxes.	Sales KSh 10,500. Cost of goods sold KSh 7,500. Gross profit KSh 3,000. Ten boxes remain worth KSh 2,500.
-E	Pay a KSh 500 operating expense.	Operating profit KSh 2,500. Cash KSh 15,000. Cash plus inventory equals KSh 17,500.
 
+| Case | Action | Expected outcome |
+| --- | --- | --- |
+| A | Contribute KSh 15,000. Attempt purchase with six of eight required votes. | Block purchase. Cash remains KSh 15,000. |
+| B | Reach eight approvals and buy 40 boxes at KSh 250 each. | Debit supplier advances and credit cash by KSh 10,000 once. Cash is KSh 5,000. No stock is available yet. |
+| C | Receive all 40 and list at KSh 350 each. | 40 available. Supplier advances are zero. Projected gross profit is KSh 4,000. Recognised sales are zero. |
+| D | Prepay 30 boxes, then hand them over. | Sales KSh 10,500. Cost of goods sold KSh 7,500. Gross profit KSh 3,000. Ten boxes remain worth KSh 2,500. |
+| E | Pay a KSh 500 operating expense. | Operating profit KSh 2,500. Cash KSh 15,000. Cash plus inventory equals KSh 17,500. |
 
-Required verification commands
-Implement these root scripts as part of the relevant tasks. These are deliverables, not claims about existing tooling. Document initial environment setup, Playwright browser installation and the separate disposable test database. Wait for MySQL readiness before applying migrations.
+Pause after prepayment in D. Cash is KSh 15,500, deposits are KSh 10,500, 30 units are reserved, 10 are available and recognised sales remain zero. After handover, deposits and reservations are zero. After E, KSh 15,000 cash + KSh 2,500 inventory = KSh 15,000 member capital + KSh 2,500 retained profit.
+
+## Verification commands
+
+These are planned commands. Document the pinned tools, environment files, Playwright installation and separate disposable databases before running them. Wait for MySQL readiness. Apply migrations separately to the selected demo and test databases. Never seed the main acceptance fixture with unrelated transactions.
+
+```sh
 pnpm install --frozen-lockfile
 docker compose up -d --wait mysql
 pnpm db:migrate
+pnpm db:check
 pnpm db:seed:demo
+pnpm format:check
 pnpm lint
 pnpm typecheck
 pnpm contract:check
@@ -93,11 +154,18 @@ pnpm test:unit
 pnpm test:integration
 pnpm build
 pnpm test:e2e
+pnpm audit
 pnpm finance:reconcile
+```
+
+Use `db:check` for migration history and schema drift. Use `contract:check` for generated client drift. Run the demo walkthrough before comparing reconciliation totals with case E. Integration and browser suites must use their own isolated fixtures.
+
 Make pnpm dev start the local web, API and worker. Make the E2E script start and stop its own test services. Have CI apply migrations to a clean database and check migration drift. Run the seed and reconciliation commands only against dedicated demo data. Keep load tests and restore drills separate from normal development startup.
 
 A missing dependency, unavailable browser or skipped concurrency test is an open verification gap. Report it accurately. Do not substitute SQLite results for MySQL concurrency checks.
-Human evidence and optional work
+
+## Human evidence and optional work
+
 Prepare interview questions for a buyer, treasurer and seller, plus a worksheet comparing walk-in paper records with scheduled app pickups. Capture sample size, median arrival-to-handover time, absolute stock discrepancy and report preparation time. Leave actual interviews, consent, trial results and supervisor approval to humans. Never fabricate evidence. Missing field data does not block software implementation.
 
 Stop after verified core delivery unless the user requests an extension. Keep campus housing and jobs, a simulated loan register, demand forecasting against a previous-week baseline and a payment-provider sandbox as separate follow-up tasks.
