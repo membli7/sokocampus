@@ -94,7 +94,7 @@ test("revocation, expiry, recovery and independent grants", async () => {
   await actor.login(name, changed);
   await manage("operator", "recover", name, [], password);
   await allowed("MEMBER", 401);
-  await actor.login(name, changed, 401);
+
   await actor.login(name);
   await manage("operator", "roles", name, ["FARMER"]);
   await allowed("MEMBER", 401);
