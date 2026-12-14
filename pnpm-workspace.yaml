@@ -12,3 +12,4 @@ overrides:
   "lodash@<4.18.1": 4.18.1
   "multer@>=2 <2.5.0": 2.5.0
   "path-to-regexp@>=8 <8.4.0": 8.4.0
+autoInstallPeers: false
