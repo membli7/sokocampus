@@ -2,7 +2,7 @@
 
 SokoCampus is a proposed BBIT project for one student cooperative, several farmers and one campus pickup point. It follows a purchase from a member vote to the last box collected and shows where the cooperative’s money went.
 
-**Project status** - T01 is in progress. See the [local setup and verification guide](docs/foundation.md) and [delivery checklist](task.md#t01--runnable-foundation). The [engineering standards](AGENTS.md) define permissions, accounting and interface requirements.
+**Project status** - The T01 connection check runs locally. Docker startup still needs verification. See the [local setup and verification guide](docs/foundation.md) and [delivery checklist](task.md#t01--runnable-foundation). The [engineering standards](AGENTS.md) define permissions, accounting and interface requirements.
 
 ## What the project will demonstrate
 

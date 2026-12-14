@@ -16,9 +16,17 @@ Use the [business rules](AGENTS.md#business-rules) throughout. Keep quantities, 
 
 ### T01 — Runnable foundation
 
-- [ ] Set up the strict TypeScript pnpm workspace, pinned runtimes, lockfile, Next.js web app, NestJS API, worker, shared UI and generated OpenAPI client. Add Docker Compose for MySQL/InnoDB, Prisma migrations, sample configuration and local startup instructions. Provide versioned routes, health checks and a browser-to-API smoke test.
+- [x] Set up the strict TypeScript pnpm workspace, pinned runtimes, lockfile, Next.js web app, NestJS API, worker, shared UI and generated OpenAPI client. Add Docker Compose for MySQL/InnoDB, Prisma migrations, sample configuration and local startup instructions. Provide versioned routes, health checks and a browser-to-API smoke test.
 
 **Acceptance checks** — Verify a clean install, configuration validation, database readiness, migrations and the smoke test. Record exact commands. Add each [root command](#verification-commands) with its implementation. A placeholder that always succeeds cannot satisfy a check.
+
+**Local verification on 14 December 2026**
+
+- See [setup and paths](docs/foundation.md). Node 24.20.0 and pnpm 10.34.10 passed `pnpm install --frozen-lockfile` in a fresh directory and the checkout. Ran `node scripts/setup.ts` once, then `pnpm db:generate`. The clean run used checksum-verified Prisma 6.19.2 Windows engines. The checkout also passed generation with default engine resolution.
+- Applied `prisma/migrations/202612140001_foundation` on fresh local MySQL 8.4.11/InnoDB databases. Used Prisma migrate deploy for the demo, repeated with `pnpm db:migrate`, then ran `pnpm db:check` and `pnpm db:test`. All three migration histories and schema comparisons passed, including checks run by the test suites.
+- Passed `pnpm format:check`, `pnpm lint`, `pnpm typecheck`, `pnpm contract:generate`, `pnpm contract:check`, `pnpm test:unit` (10), `pnpm test:integration` (2), `pnpm build` and `pnpm audit` (no known vulnerabilities). The integration tests cover InnoDB, repeated heartbeats, schema publication and a missing table returning 503 while liveness stays available.
+- Verified `pnpm dev` at 390 x 844 and observed the worker heartbeat in MySQL. Ran `pnpm test:e2e` with installed Chrome. Both [360 x 800](docs/t01-360.png) and [1440 x 1024](docs/t01-1440.png) passed keyboard activation, injected request failure, successful retry through the API and overflow checks. The cached Playwright Chromium revision did not match.
+- **Open environment check** - `docker compose up -d --wait mysql` could not run because Docker was unavailable. The Compose YAML parsed. The image, volume initialization and container health check still need a Docker run. The tests used a portable MySQL server bound to loopback. The server reported missing optional reference-cache and ICU data files. No business data was required.
 
 ### T01a — Shared interface
 
