@@ -17,7 +17,7 @@ export function Header({
           {links.map((label) => (
             <a
               key={label}
-              href={"?view=" + encodeURIComponent(label)}
+              href={"/?view=" + encodeURIComponent(label)}
               aria-current={label === current ? "page" : undefined}
             >
               {label}
@@ -30,7 +30,7 @@ export function Header({
             {links.map((label) => (
               <a
                 key={label}
-                href={"?view=" + encodeURIComponent(label)}
+                href={"/?view=" + encodeURIComponent(label)}
                 aria-current={label === current ? "page" : undefined}
               >
                 {label}
@@ -62,7 +62,7 @@ export function Field({
       <input
         {...props}
         aria-invalid={!!error}
-        aria-describedby={error ? props.name + "-error" : undefined}
+        aria-describedby={error ? props.name + "-error" : props["aria-describedby"]}
       />
       {error && <small id={props.name + "-error"}>{error}</small>}
     </label>

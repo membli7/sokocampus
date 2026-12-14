@@ -128,6 +128,12 @@
                           "STAFF"
                         ]
                       }
+                    },
+                    "googleClientId": {
+                      "type": "string"
+                    },
+                    "googleNonce": {
+                      "type": "string"
                     }
                   }
                 }
@@ -167,8 +173,13 @@
                     "enum": [
                       "login",
                       "logout",
-                      "password"
+                      "password",
+                      "signup",
+                      "google"
                     ]
+                  },
+                  "credential": {
+                    "type": "string"
                   },
                   "username": {
                     "type": "string"

@@ -61,6 +61,10 @@ Verified 14 December 2026. Reviewed `packages/ui/{components.tsx,index.tsx,style
 
 Historical verification before the two-module reset, 14 December 2026. Two `node scripts/demo.ts soko_demo seed` runs each added zero and retained 13 accounts, memberships and grants apiece. `tests/integration/identity.test.ts` passed for anonymous access, all five roles, forged requests, second cooperative isolation, password changes, recovery, revocation, expiry, throttling and suspension. Existing phone and desktop account journeys passed in the earlier E2E run. See [role switching, local management and disposable reset](docs/identity.md). No destructive reset of existing data was performed. Repeat ownership and export tests as each business route is added.
 
+**Two-module reset, 14 December 2026** - The disposable demo reset returned zero accounts, memberships, sessions, grants and cooperatives. Seeding added buyer, staff and treasurer. Repeating it added zero accounts. The operator audit remains intact. See [demo setup](docs/identity.md).
+
+- [ ] Verify buyer sign-up at /signup on phone and desktop. Check password confirmation, duplicate names, sign-in and denial of shop access. Keep staff and treasurer provisioning local.
+
 ## Stage 2 - From shop receiving to market listings
 
 **Shared schema for T03–T07a, 14 December 2026** — [Design, reproducible checks and rollback](docs/workflow-schema.md). Migration `202612140004_workflows` added records for the original three-view design. Prisma schema-engine comparisons returned no differences after a fresh four-migration install and upgrades of demo, integration and e2e. The direct Jest integration run passed 8 tests, including the new trace from farmer quote to collection, duplicate vote, cross-cooperative booking, and competing stock and slot writes in `tests/integration/workflows.test.ts`. These are database checks. The application commands, UI journeys and remaining acceptance cases below stay open.

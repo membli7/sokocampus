@@ -12,6 +12,12 @@ Run `pnpm dev`, open http://127.0.0.1:3100 and sign in with one username below. 
 
 These are access checks. Each business workflow is added in its own milestone.
 
+## Buyer registration
+
+Open Sign up below the sign-in form or visit /signup. Use a fictional username and a unique demo password. After confirmation, sign in from Campus market. Registered accounts persist across restarts and are removed by the disposable reset below.
+
+The identity POST accepts `signup`, username and password with the same origin and CSRF checks as login. Only signed-out visitors may register. The server creates one buyer membership and an audit entry together. Reserved or duplicate names return 409, invalid fields return 400 and excessive attempts return 429. Shop access remains operator-managed.
+
 ## Local operator
 
 Use a private terminal. Set SOKO_DEMO_PASSWORD through a secure prompt for creation and recovery only. Use 12–128 characters. For example in PowerShell 7 run the relevant command within this block.

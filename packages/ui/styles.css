@@ -357,3 +357,15 @@ th:last-child {
     max-width: calc(100% - 32px);
   }
 }
+
+.wrap.signup {
+  max-width: 560px;
+  padding-bottom: 48px;
+}
+.signup [id$="-hint"] {
+  font-size: 14px;
+  margin-top: -8px;
+}
+.signup .action {
+  justify-content: center;
+}

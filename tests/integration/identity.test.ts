@@ -124,3 +124,22 @@ test("expired sessions and throttling", async () => {
 test("demo includes only market and shop accounts", () => {
   expect(fixtures).toEqual({ buyer: ["BUYER"], staff: ["STAFF"], treasurer: ["TREASURER"] });
 });
+
+test("public registration grants only buyer access and preserves existing credentials", async () => {
+  const guest = client();
+  const username = prefix + "new";
+  const body = { action: "signup", username, password };
+  await guest.http.post(path).send(body).expect(403);
+  await guest.command({ ...body, role: "STAFF" }, 400);
+  await guest.command({ ...body, password: "short" }, 400);
+  await guest.command({ ...body, username: "Bad name" }, 400);
+  await guest.command({ ...body, username: "treasurer" }, 409);
+  await guest.command(body);
+  await guest.command({ ...body, password: token() }, 409);
+  await guest.login(username);
+  await guest.http.get(path + "/campus/BUYER").expect(200);
+  await guest.http.get(path + "/campus/STAFF").expect(403);
+  await guest.http.get(path + "/campus/TREASURER").expect(403);
+  await guest.command({ ...body, username: prefix + "other" }, 409);
+  await guest.command({ action: "logout" });
+});

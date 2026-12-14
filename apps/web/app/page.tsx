@@ -284,7 +284,7 @@ export default function Page() {
                     <p>Use the main menu to switch workspaces.</p>
                   </>
                 ) : (
-                  <p>Use your campus demo account to access your workspace.</p>
+                  <p>Enter your campus username and password.</p>
                 )}
                 {signed ? (
                   <details id="security">
@@ -292,7 +292,10 @@ export default function Page() {
                     {accountForm}
                   </details>
                 ) : (
-                  accountForm
+                  <>
+                    {accountForm}
+                    <p>New to SokoCampus? <a href="/signup">Sign up</a></p>
+                  </>
                 )}
               </>
             )}

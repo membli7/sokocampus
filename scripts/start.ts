@@ -1,7 +1,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { config } from "./config.ts";
 const target = process.argv[2];
-const { DATABASE_URL, API_PORT, WEB_PORT } = config(target);
+const { DATABASE_URL, API_PORT, WEB_PORT, GOOGLE_CLIENT_ID } = config(target);
 const children: ChildProcess[] = [];
 let closing = false;
 function stop(code: number) {
@@ -11,7 +11,7 @@ function stop(code: number) {
   for (const child of children) child.kill();
 }
 function start(args: string[], web = false) {
-  const env: NodeJS.ProcessEnv = { ...process.env, API_PORT, WEB_PORT };
+  const env: NodeJS.ProcessEnv = { ...process.env, API_PORT, WEB_PORT, GOOGLE_CLIENT_ID };
   if (web) {
     Reflect.deleteProperty(env, "DATABASE_URL");
     Reflect.deleteProperty(env, "MYSQL_PASSWORD");

@@ -150,6 +150,8 @@ export interface operations {
                         csrf: string;
                         username?: string;
                         roles: ("BUYER" | "FARMER" | "MEMBER" | "TREASURER" | "STAFF")[];
+                        googleClientId?: string;
+                        googleNonce?: string;
                     };
                 };
             };
@@ -168,7 +170,8 @@ export interface operations {
             content: {
                 "application/json": {
                     /** @enum {string} */
-                    action: "login" | "logout" | "password";
+                    action: "login" | "logout" | "password" | "signup" | "google";
+                    credential?: string;
                     username?: string;
                     password?: string;
                     newPassword?: string;

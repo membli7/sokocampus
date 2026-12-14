@@ -74,6 +74,7 @@ export async function manage(
   password = "",
 ) {
   if (!validName(username) || !actor) throw Error("Invalid account or operator");
+  if (username.startsWith("google-") && ["create", "recover"].includes(action)) throw Error("Reserved identity");
   const passwordHash = ["create", "recover"].includes(action) ? await hashPassword(password) : "";
   await database.$transaction(async (tx) => {
     if (action === "create") {
@@ -113,4 +114,43 @@ export async function manage(
       data: { actor, subject: username, action: [action, ...roles].join(" ") },
     });
   });
+}
+
+export async function registerBuyer(username: string, password: string) {
+  if (Object.hasOwn(fixtures, username) || username.startsWith("google-")) return false;
+  try {
+    await manage("self-registration", "create", username, ["BUYER"], password);
+    return true;
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "P2002") return false;
+    throw error;
+  }
+}
+
+// The reserved name is derived only from a verified Google subject. Never link by email.
+export async function googleBuyer(subject: string) {
+  const fingerprint = digest("accounts.google.com:" + subject);
+  const username = "google-" + fingerprint.slice(0,32);
+  const passwordHash = "google:" + fingerprint;
+  const find = () => database.account.findUnique({where:{username}});
+  let account = await find();
+  if (!account) {
+    try {
+      account = await database.$transaction(async tx => {
+        const created = await tx.account.create({data:{
+          username, passwordHash,
+          memberships:{create:{
+            cooperative:{connectOrCreate:{where:{id:campus},create:{id:campus}}},
+            grants:{create:{role:"BUYER"}}
+          }}
+        }});
+        await tx.identityAudit.create({data:{actor:created.id,subject:username,action:"google signup BUYER"}});
+        return created;
+      });
+    } catch(error) {
+      if (!(error instanceof Error && "code" in error && error.code === "P2002")) throw error;
+      account = await find();
+    }
+  }
+  return account?.passwordHash === passwordHash ? account : null;
 }

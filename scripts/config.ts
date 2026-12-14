@@ -21,7 +21,11 @@ export function config(
   const password = env.MYSQL_PASSWORD;
   if (!password || password.startsWith("replace_") || !/^[\w-]{16,128}$/.test(password))
     throw Error("Set MYSQL_PASSWORD to 16-128 letters, numbers, underscores or hyphens");
+  const GOOGLE_CLIENT_ID = target === "demo" ? env.GOOGLE_CLIENT_ID?.trim() || "" : "";
+  if (GOOGLE_CLIENT_ID && !/^[0-9]+-[a-zA-Z0-9_-]+[.]apps[.]googleusercontent[.]com$/.test(GOOGLE_CLIENT_ID))
+    throw Error("Invalid Google web client ID");
   return {
+    GOOGLE_CLIENT_ID,
     DATABASE_URL:
       "mysql://soko:" +
       password +

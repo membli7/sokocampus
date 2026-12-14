@@ -1,3 +1,4 @@
+import {googleSubject} from "./google";
 import {
   Body,
   Controller,
@@ -18,6 +19,8 @@ import {
   hashPassword,
   lockAccount,
   matches,
+  registerBuyer,
+  googleBuyer,
   resolveSession,
   Role,
   token,
@@ -58,12 +61,17 @@ const roles = { type: "array", items: { type: "string", enum: Object.values(Role
 const ok = {
   schema: { type: "object", required: ["ok"], properties: { ok: { type: "boolean" } } },
 };
-const actions = ["login", "logout", "password"];
-type Command = { action: string; username?: string; password?: string; newPassword?: string };
+const actions = ["login", "logout", "password", "signup", "google"];
+type Command = { credential?: string; action: string; username?: string; password?: string; newPassword?: string };
 function validate(req: Request, body: Command) {
   if (!body || !actions.includes(body.action)) fail(req, 400, "INVALID_ACTION");
+  if (body.action === "google") {
+    if (Object.keys(body).some(k => k !== "action" && k !== "credential")) fail(req,400,"UNKNOWN_FIELD");
+    if (typeof body.credential !== "string" || !body.credential || body.credential.length > 8192) fail(req,400,"INVALID_INPUT");
+    return {action:"google",username:"",password:"",next:""};
+  }
   const fields =
-    body.action === "login"
+    body.action === "login" || body.action === "signup"
       ? ["action", "username", "password"]
       : body.action === "password"
         ? ["action", "password", "newPassword"]
@@ -76,7 +84,7 @@ function validate(req: Request, body: Command) {
       !(field === "action" || (field === "username" ? validName(value) : validPassword(value)))
     )
       fail(req, 400, "INVALID_INPUT", {
-        [field]: field === "username" ? "Use a demo username." : "Use 12 to 128 characters.",
+        [field]: field === "username" ? "Start with a lowercase letter. Use 3-40 lowercase letters, numbers or hyphens." : "Use 12 to 128 characters.",
       });
   }
   return {
@@ -100,17 +108,18 @@ export class IdentityController {
     schema: {
       type: "object",
       required: ["csrf", "roles"],
-      properties: { csrf: text, username: text, roles },
+      properties: { csrf: text, username: text, roles, googleClientId:text, googleNonce:text },
     },
   })
   async me(
     @Req() req: Request,
     @Res({ passthrough: true }) res: ServerResponse,
-  ): Promise<{ csrf: string; username?: string; roles: Role[] }> {
+  ): Promise<{ googleClientId?:string; googleNonce?:string; csrf: string; username?: string; roles: Role[] }> {
     const account = await resolveSession(session(req));
     const nonce = cookie(req, "nonce") || token();
     write(res, "nonce", nonce);
     return {
+      ...(process.env.GOOGLE_CLIENT_ID && !account ? {googleClientId:process.env.GOOGLE_CLIENT_ID,googleNonce:digest("google:"+nonce)} : {}),
       csrf: digest(nonce + ":" + session(req)),
       username: account?.username,
       roles: account?.roles ?? [],
@@ -141,6 +150,7 @@ export class IdentityController {
       additionalProperties: false,
       properties: {
         action: { type: "string", enum: actions },
+        credential: text,
         username: text,
         password: text,
         newPassword: text,
@@ -168,18 +178,38 @@ export class IdentityController {
       return { ok: true };
     }
     this.limit(req, "ip:" + req.socket.remoteAddress, 30);
-    if (action === "login") {
-      this.limit(req, "login:" + username, 6);
-      const account = await database.account.findUnique({ where: { username } });
-      if (!(await matches(password, account?.passwordHash)) || !account)
-        fail(req, 401, "INVALID_LOGIN");
+    if (action === "signup") {
+      this.limit(req, "signup:" + req.socket.remoteAddress, 6);
+      if (await resolveSession(raw)) fail(req, 409, "SIGNED_IN");
+      if (!(await registerBuyer(username, password)))
+        fail(req, 409, "USERNAME_UNAVAILABLE", { username: "Choose another username." });
+      return { ok: true };
+    }
+    if (action === "login" || action === "google") {
+      let account;
+      if (action === "google") {
+        this.limit(req,"google:"+req.socket.remoteAddress,6);
+        const clientId = process.env.GOOGLE_CLIENT_ID;
+        if (!clientId) fail(req,503,"GOOGLE_DISABLED");
+        if (await resolveSession(raw)) fail(req,409,"SIGNED_IN");
+        const subject = await googleSubject(body.credential ?? "",clientId,digest("google:"+nonce));
+        if (!subject) fail(req,401,"INVALID_GOOGLE");
+        account = await googleBuyer(subject);
+      } else {
+        this.limit(req, "login:" + username, 6);
+        account = await database.account.findUnique({ where: { username } });
+        if (account?.passwordHash.startsWith("google:") || !(await matches(password, account?.passwordHash)))
+          fail(req,401,"INVALID_LOGIN");
+      }
+      if (!account) fail(req,401,"INVALID_LOGIN");
+      const authenticated = account;
       const value = token();
       await database.$transaction(async (tx) => {
-        await lockAccount(tx, account.id);
+        await lockAccount(tx, authenticated.id);
         const active = await tx.account.findFirst({
           where: {
-            id: account.id,
-            passwordHash: account.passwordHash,
+            id: authenticated.id,
+            passwordHash: authenticated.passwordHash,
             memberships: { some: { cooperativeId: campus, active: true, grants: { some: {} } } },
           },
         });
@@ -190,7 +220,7 @@ export class IdentityController {
         await tx.session.create({
           data: {
             digest: digest(value),
-            accountId: account.id,
+            accountId: authenticated.id,
             expiresAt: new Date(Date.now() + 28800000),
           },
         });
@@ -201,7 +231,7 @@ export class IdentityController {
       if (!actor) fail(req, 401, "SIGN_IN");
       this.limit(req, "change:" + actor.id, 6);
       const account = await database.account.findUniqueOrThrow({ where: { id: actor.id } });
-      if (!(await matches(password, account.passwordHash))) fail(req, 401, "CURRENT_PASSWORD");
+      if (account.passwordHash.startsWith("google:") || !(await matches(password, account.passwordHash))) fail(req, 401, "CURRENT_PASSWORD");
       if (password === next)
         fail(req, 400, "NEW_PASSWORD", { newPassword: "Choose a different password." });
       const passwordHash = await hashPassword(next);
