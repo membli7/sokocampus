@@ -1,6 +1,8 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import { GoogleButton } from "../google-button";
+import { ProduceBasket } from "../basket";
 import { api } from "@soko/client";
 import { Header, Heading, Field, Button } from "@soko/ui";
 
@@ -57,15 +59,19 @@ export default function Signup() {
   }
 
   return <>
-    <Header links={["Campus market"]} current="" account={<a href="/#account">Sign in</a>} />
+    <Header links={["Campus market","Shop overview"]} current="" account={<a href="/#account">Sign in</a>} />
     <main className="wrap signup">
-      <Heading title="Create a buyer account" detail="Use your account to track orders and campus pickups." />
+      <aside className="join-art"><ProduceBasket/><h2>Campus market</h2><p>Keep your orders, receipts and pickup details in one place.</p></aside>
+      <div className="join-form">
+      <Heading title="Create a buyer account" detail="Sign up for SokoCampus" />
       {created ? <section className="panel stack" role="status">
         <h2>Account created</h2>
         <p>Sign in with your username <strong>{created}</strong> and the password you just chose.</p>
         <Button asChild><a href="/#account">Sign in to Campus market</a></Button>
       </section> :
       <form className="panel stack" onSubmit={submit}>
+        <GoogleButton />
+        <div className="divider">or use a username</div>
         <Field label="Username" name="username" autoComplete="username" autoCapitalize="none" spellCheck={false} required minLength={3} maxLength={40}
           pattern="[a-z][a-z0-9\x2d]{2,39}" title="Start with a lowercase letter and use 3 to 40 lowercase letters, digits or hyphens." error={fields.username} readOnly={busy} aria-describedby="username-hint" />
         <p id="username-hint">Start with a lowercase letter. Use 3 to 40 lowercase letters, numbers or hyphens.</p>
@@ -76,6 +82,6 @@ export default function Signup() {
         <Button disabled={busy}>{busy ? "Creating account…" : "Create account"}</Button>
         <p>Already have an account? <a href="/#account">Sign in</a></p>
       </form>}
-    </main>
+    </div></main>
   </>;
 }

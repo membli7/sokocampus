@@ -1,5 +1,7 @@
 "use client";
 import { useEffect, useState, type FormEvent } from "react";
+import { ProduceBasket } from "./basket";
+import { GoogleButton } from "./google-button";
 import { api } from "@soko/client";
 import { Header, Heading, Button, Field, Alert, Status, Empty } from "@soko/ui";
 const areas = {
@@ -46,7 +48,10 @@ export default function Page() {
     let active = true;
     profile()
       .then((data) => {
-        if (active) set(data);
+        if (active) {
+          set(data);
+          if (location.hash === "#account") requestAnimationFrame(()=>document.querySelector<HTMLInputElement>("#account input")?.focus());
+        }
       })
       .catch(() => {
         if (active) fail(offline);
@@ -112,6 +117,9 @@ export default function Page() {
     }
   }
   const signed = !!user?.username;
+  const google = user?.username?.startsWith("google-");
+  const shop = view === "Shop overview";
+  const navigation = [...new Set([market,"Shop overview", ...links])];
   function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     void submit(signed ? "password" : "login", event.currentTarget);
@@ -149,14 +157,14 @@ export default function Page() {
   return (
     <>
       <Header
-        links={links}
+        links={navigation}
         current={view}
         account={
           signed ? (
             <details name="header-menu">
               <summary>Account</summary>
               <div className="popover">
-                <button
+                {!google && <button
                   type="button"
                   className="quiet"
                   onClick={(e) => {
@@ -167,7 +175,7 @@ export default function Page() {
                   }}
                 >
                   Change password
-                </button>
+                </button>}
                 <button
                   type="button"
                   className="quiet"
@@ -194,44 +202,16 @@ export default function Page() {
       <main className="wrap">
         <Heading
           title={links.includes(view) ? view : "Access restricted"}
-          detail="SokoCampus student cooperative"
+          detail={shop ? "Campus shop operations" : view === market ? "Fresh produce for pickup at the campus shop" : "Your campus purchases"}
         />
         <div className="columns market-layout">
           <section className="stack" aria-labelledby="workspace-title">
             {view === market ? (
               <>
                 <div className="market-empty">
-                  <svg
-                    aria-hidden="true"
-                    viewBox="0 0 200 136"
-                    width="180"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="4"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  >
-                    <ellipse
-                      cx="100"
-                      cy="122"
-                      rx="88"
-                      ry="6"
-                      fill="currentColor"
-                      opacity=".09"
-                      stroke="none"
-                    />
-                    <path fill="#85b18b" d="M90 73Q42 63 46 17Q92 20 90 73Z" />
-                    <path d="M63 38L91 75" />
-                    <path fill="#e6aa49" d="M116 77L136 24Q148 9 165 23T157 52L126 79Z" />
-                    <path d="M135 30l11 7m-18 10 8 5m24-33 5-13m0 16 14-7" />
-                    <circle cx="101" cy="57" r="24" fill="#ed8655" />
-                    <path d="M101 38l-6-11m6 11 12-7m-12 7-11 3" />
-                    <path fill="#fffdf3" d="M40 76h120l-12 39q-1 5-8 5H60q-7 0-8-5Z" />
-                    <rect x="32" y="66" width="136" height="14" rx="6" fill="#fffdf3" />
-                    <path d="M70 92l3 16m16-16 1 16m20-16-1 16m21-16-3 16" />
-                  </svg>
+                  <ProduceBasket />
                   <h2 id="workspace-title">No produce listed yet</h2>
-                  <p>Live stock listings are not available yet. Ordering is closed.</p>
+                  <p>Check back when the shop has received its next delivery.</p>
                 </div>
                 <div className="pickup">
                   <svg
@@ -255,12 +235,12 @@ export default function Page() {
             ) : (
               <div className="panel stack">
                 <h2 id="workspace-title">
-                  {links.includes(view) ? "Workspace" : "Account access"}
+                  {shop ? (links.includes(view) ? "Shop activity" : "Shop overview") : "Order history"}
                 </h2>
                 <Empty>
                   {links.includes(view)
                     ? emptyStates[view]
-                    : "Sign in with an account that has access to this area."}
+                    : shop ? (signed ? "Only shop staff and treasurers can view this workspace." : "Sign in with a staff or treasurer account to manage the shop.") : "Sign in with an account that has access to this area."}
                 </Empty>
                 <a href="/">Back to Campus market</a>
               </div>
@@ -273,7 +253,7 @@ export default function Page() {
             {!user && error && <Button onClick={() => location.reload()}>Try again</Button>}
             {user && (
               <>
-                <h2>{signed ? user.username : "Sign in"}</h2>
+                <h2>{signed ? (google ? "Google account" : user.username) : shop ? "Staff sign in" : "Sign in"}</h2>
                 {signed ? (
                   <>
                     <div className="actions">
@@ -281,20 +261,20 @@ export default function Page() {
                         <Status key={role}>{labels[role]}</Status>
                       ))}
                     </div>
-                    <p>Use the main menu to switch workspaces.</p>
+                    <p>Choose a destination in the navigation bar.</p>
                   </>
                 ) : (
-                  <p>Enter your campus username and password.</p>
+                  shop ? null : <p>New to SokoCampus? <a className="text-link" href="/signup">Sign up</a></p>
                 )}
                 {signed ? (
-                  <details id="security">
+                  !google && <details id="security">
                     <summary>Change password</summary>
                     {accountForm}
                   </details>
                 ) : (
                   <>
                     {accountForm}
-                    <p>New to SokoCampus? <a href="/signup">Sign up</a></p>
+                    {!shop && <GoogleButton session={user} />}
                   </>
                 )}
               </>

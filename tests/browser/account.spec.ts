@@ -19,7 +19,6 @@ test("sign in, change password and switch out", async ({ page }, info) => {
   }
   await login(password);
   await expect(page.getByRole("heading", { name: "Shop overview" })).toBeVisible();
-  if (info.project.name === "phone") await page.getByText("Menu", { exact: true }).click();
   await page.getByRole("link", { name: "Shop overview" }).click();
   await expect(page.getByRole("heading", { name: "Shop overview" })).toBeVisible();
   await page.screenshot({ path: info.outputPath("account.png"), fullPage: true });

@@ -8,9 +8,7 @@ test("shared interface", async ({ page, baseURL }, info) => {
   for (const width of [390, 1440]) {
     await page.setViewportSize({ width, height: width === 390 ? 844 : 1024 });
     if (width === 390) {
-      await page.getByText("Menu", { exact: true }).click();
-      await expect(page.getByText("Shop overview").last()).toBeVisible();
-      await page.getByText("Menu", { exact: true }).click();
+      await expect(page.getByRole("link",{name:"Shop overview"})).toBeVisible();
     }
     const button = page.getByRole("button", { name: "Check availability" });
     await expect(page.getByText("KSh 1,250,000.00")).toBeVisible();

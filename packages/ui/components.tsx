@@ -11,13 +11,13 @@ export function Header({
 }) {
   return (
     <header>
-      <div className="wrap bar">
+      <div className={links.length <= 3 ? "wrap bar direct" : "wrap bar"}>
         <Wordmark />
         <nav aria-label="Main">
           {links.map((label) => (
             <a
               key={label}
-              href={"/?view=" + encodeURIComponent(label)}
+              href={label === "Campus market" ? "/" : "/?view=" + encodeURIComponent(label)}
               aria-current={label === current ? "page" : undefined}
             >
               {label}
@@ -30,7 +30,7 @@ export function Header({
             {links.map((label) => (
               <a
                 key={label}
-                href={"/?view=" + encodeURIComponent(label)}
+                href={label === "Campus market" ? "/" : "/?view=" + encodeURIComponent(label)}
                 aria-current={label === current ? "page" : undefined}
               >
                 {label}
