@@ -2,7 +2,7 @@
 
 SokoCampus is a proposed BBIT project for one student cooperative, several farmers and one campus pickup point. It follows a purchase from a member vote to the last box collected and shows where the cooperative’s money went.
 
-**Project status** - The T01 connection check runs locally. Docker startup still needs verification. See the [local setup and verification guide](docs/foundation.md) and [delivery checklist](task.md#t01--runnable-foundation). The [engineering standards](AGENTS.md) define permissions, accounting and interface requirements.
+**Project status** - Local sign-in, the connection check and the internal ledger are implemented. The [shared database schema](docs/workflow-schema.md) connects My chama, Campus market and Shop overview. Purchasing, checkout and collection are still planned user workflows. Docker startup still needs verification. See the [local setup and verification guide](docs/foundation.md) and [delivery checklist](task.md#t01--runnable-foundation). The [engineering standards](AGENTS.md) define permissions, accounting and interface requirements.
 
 ## What the project will demonstrate
 

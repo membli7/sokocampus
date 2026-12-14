@@ -54,6 +54,8 @@ Verified 14 December 2026. Two `node scripts/demo.ts soko_demo seed` runs each a
 
 ## Stage 2 — From member capital to received stock
 
+**Shared schema for T03–T07a, 14 December 2026** — [Design, reproducible checks and rollback](docs/workflow-schema.md). Migration `202612140004_workflows` adds the shared records for all three views. Prisma schema-engine comparisons returned no differences after a fresh four-migration install and upgrades of demo, integration and e2e. The direct Jest integration run passed 8 tests, including the new trace from farmer quote to collection, duplicate vote, cross-cooperative booking, and competing stock and slot writes in `tests/integration/workflows.test.ts`. These are database checks. The application commands, UI journeys and remaining acceptance cases below stay open.
+
 ### T03 — My chama and purchasing
 
 - [ ] After T02, implement the shared double-entry posting service, protected balances and retry handling before accepting money. Add contribution entry and history, farmer quote management, delivered-cost comparison, proposal creation, voting and treasurer payment.

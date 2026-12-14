@@ -40,7 +40,7 @@ test("one purchase traces through a delivery, buyer receipt, collection and both
     memberId = await person("MEMBER"),
     farmerId = await person("FARMER"),
     buyerId = await person("BUYER");
-  await database.$transaction(
+  const batchId = await database.$transaction(
     async (tx) => {
       async function entry(
         kind: Parameters<typeof post>[1]["kind"],
@@ -285,9 +285,21 @@ test("one purchase traces through a delivery, buyer receipt, collection and both
       expect(
         [fund.cash, fund.inventory, fund.deposits, fund.advances].map((x) => x.toFixed(2)),
       ).toEqual(["15000.00", "2500.00", "0.00", "0.00"]);
+      return batch.id;
     },
     { isolationLevel: "ReadCommitted", timeout: 45000 },
   );
+  // Exercise the storage limit independently of the future checkout command.
+  const where = { cooperativeId_id: { ...scope, id: batchId } };
+  await database.batch.update({ where, data: { reserved: 9 } });
+  const claim = () =>
+    database.$transaction(async (tx) =>
+      tx.batch.update({ where, data: { reserved: { increment: 1 } } }),
+    );
+  const results = await Promise.allSettled([claim(), claim()]);
+  expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+  expect((await database.batch.findUniqueOrThrow({ where })).reserved).toBe(10);
+  await database.batch.update({ where, data: { reserved: 0 } });
 });
 
 test("a slot cannot cross cooperatives or be overbooked by concurrent transactions", async () => {
@@ -305,15 +317,16 @@ test("a slot cannot cross cooperatives or be overbooked by concurrent transactio
   await expect(
     database.customerOrder.create({ data: { ...hold, slotId: other.slotId } }),
   ).rejects.toMatchObject({ code: "P2003" });
-  const claim = () =>
+  const claim = (buyerId: string) =>
     database.$transaction(async (tx) => {
-      await tx.customerOrder.create({ data: hold });
+      await tx.customerOrder.create({ data: { ...hold, buyerId } });
       await tx.pickupSlot.update({
         where: { cooperativeId_id: { ...scope, id: slotId } },
         data: { committed: { increment: 1 } },
       });
     });
-  const outcomes = await Promise.allSettled([claim(), claim()]);
+  const secondBuyer = await person("BUYER");
+  const outcomes = await Promise.allSettled([claim(buyerId), claim(secondBuyer)]);
   expect(outcomes.filter((x) => x.status === "fulfilled")).toHaveLength(1);
   expect(await database.customerOrder.count({ where: scope })).toBe(1);
 });
