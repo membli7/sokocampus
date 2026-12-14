@@ -23,7 +23,11 @@ export default function Check() {
             : "Check again"}
       </Button>
       <output
-        className={status === "failed" ? "block mt-4 text-[var(--accent)]" : "block mt-4 text-[var(--forest)]"}
+        className={
+          status === "failed"
+            ? "block mt-4 text-[var(--accent)]"
+            : "block mt-4 text-[var(--forest)]"
+        }
       >
         {status === "ready"
           ? "API and database connected."
