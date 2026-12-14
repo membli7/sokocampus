@@ -2,7 +2,7 @@
 
 Follow [setup](foundation.md), apply all migrations and run `pnpm db:seed:demo`. The seed adds missing accounts without replacing passwords or grants. Only the authorised local operator should have access to the workspace, demo database and generated password in `.local/demo-password`. Keep this password out of screenshots and logs.
 
-Run `pnpm dev`, open http://127.0.0.1:3100 and sign in with one username below. Sign out before changing users. Use Menu on a phone. To change your password, enter the current and new passwords and sign back in.
+Run `pnpm dev`, open http://127.0.0.1:3100 and sign in with one username below. Sign out before changing users. Use the navigation below the wordmark on a phone. To change your password, enter the current and new passwords and sign back in.
 
 | Username | Destination |
 | --- | --- |

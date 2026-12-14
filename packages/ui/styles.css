@@ -359,8 +359,39 @@ th:last-child {
 }
 
 .wrap.signup {
-  max-width: 560px;
-  padding-bottom: 48px;
+  max-width: 1060px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+  align-items: center;
+  gap: 48px;
+  padding-block: 40px;
+}
+.join-art {
+  background: var(--sage);
+  border-radius: 24px;
+  display: grid;
+  justify-items: center;
+  gap: 16px;
+  padding: 64px 32px;
+  color: var(--forest);
+  text-align: center;
+}
+.join-art svg {
+  width: min(100%, 270px);
+}
+.join-art h2 {
+  font:
+    bold 40px / 1.1 Georgia,
+    serif;
+}
+.join-art p {
+  max-width: 30ch;
+}
+.join-form {
+  min-width: 0;
+}
+.join-form .heading {
+  margin: 0 0 20px;
 }
 .signup [id$="-hint"] {
   font-size: 14px;
@@ -368,4 +399,97 @@ th:last-child {
 }
 .signup .action {
   justify-content: center;
+}
+.panel {
+  box-shadow: 0 6px 24px #104b3808;
+}
+.google-entry {
+  text-align: center;
+  min-width: 0;
+}
+.google-entry > div {
+  display: flex;
+  justify-content: center;
+}
+.google-entry button {
+  width: 100%;
+  min-height: 44px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  color: var(--secondary);
+  font-weight: 600;
+  background: var(--canvas);
+}
+.google-entry p {
+  font-size: 14px;
+  margin-top: 6px;
+}
+.google-entry p:empty {
+  display: none;
+}
+.divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--secondary);
+  font-size: 14px;
+}
+.divider::before,
+.divider::after {
+  content: "";
+  height: 1px;
+  flex: 1;
+  background: var(--line);
+}
+.text-link,
+.signup form p a {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  padding-inline: 4px;
+}
+.bar.direct nav {
+  background: var(--canvas);
+  border-radius: 14px;
+  padding: 4px;
+}
+.bar.direct .account {
+  margin-left: 0;
+}
+#account input {
+  min-width: 0;
+}
+@media (max-width: 880px) {
+  .bar.direct > details {
+    display: none;
+  }
+  .bar.direct .account {
+    margin-left: auto;
+  }
+  .bar.direct nav {
+    display: flex;
+    order: 3;
+    width: 100%;
+    font-size: 14px;
+  }
+  .bar.direct nav a {
+    justify-content: center;
+    flex: 1 1 auto;
+    padding-inline: 6px;
+  }
+  .wrap.signup {
+    display: block;
+    max-width: 560px;
+    padding-block: 24px;
+  }
+  .join-art {
+    display: none;
+  }
+  .signup h1 {
+    font-size: 28px;
+  }
+}
+@media (max-width: 600px) {
+  header:has(.direct) {
+    position: relative;
+  }
 }

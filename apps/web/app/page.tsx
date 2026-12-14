@@ -50,7 +50,10 @@ export default function Page() {
       .then((data) => {
         if (active) {
           set(data);
-          if (location.hash === "#account") requestAnimationFrame(()=>document.querySelector<HTMLInputElement>("#account input")?.focus());
+          if (location.hash === "#account")
+            requestAnimationFrame(() =>
+              document.querySelector<HTMLInputElement>("#account input")?.focus(),
+            );
         }
       })
       .catch(() => {
@@ -119,7 +122,7 @@ export default function Page() {
   const signed = !!user?.username;
   const google = user?.username?.startsWith("google-");
   const shop = view === "Shop overview";
-  const navigation = [...new Set([market,"Shop overview", ...links])];
+  const navigation = [...new Set([market, "Shop overview", ...links])];
   function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     void submit(signed ? "password" : "login", event.currentTarget);
@@ -164,18 +167,20 @@ export default function Page() {
             <details name="header-menu">
               <summary>Account</summary>
               <div className="popover">
-                {!google && <button
-                  type="button"
-                  className="quiet"
-                  onClick={(e) => {
-                    e.currentTarget.closest("details")?.removeAttribute("open");
-                    const panel = document.querySelector<HTMLDetailsElement>("#security");
-                    if (panel) panel.open = true;
-                    document.querySelector<HTMLInputElement>("#account input")?.focus();
-                  }}
-                >
-                  Change password
-                </button>}
+                {!google && (
+                  <button
+                    type="button"
+                    className="quiet"
+                    onClick={(e) => {
+                      e.currentTarget.closest("details")?.removeAttribute("open");
+                      const panel = document.querySelector<HTMLDetailsElement>("#security");
+                      if (panel) panel.open = true;
+                      document.querySelector<HTMLInputElement>("#account input")?.focus();
+                    }}
+                  >
+                    Change password
+                  </button>
+                )}
                 <button
                   type="button"
                   className="quiet"
@@ -202,7 +207,13 @@ export default function Page() {
       <main className="wrap">
         <Heading
           title={links.includes(view) ? view : "Access restricted"}
-          detail={shop ? "Campus shop operations" : view === market ? "Fresh produce for pickup at the campus shop" : "Your campus purchases"}
+          detail={
+            shop
+              ? "Campus shop operations"
+              : view === market
+                ? "Fresh produce for pickup at the campus shop"
+                : "Your campus purchases"
+          }
         />
         <div className="columns market-layout">
           <section className="stack" aria-labelledby="workspace-title">
@@ -235,12 +246,20 @@ export default function Page() {
             ) : (
               <div className="panel stack">
                 <h2 id="workspace-title">
-                  {shop ? (links.includes(view) ? "Shop activity" : "Shop overview") : "Order history"}
+                  {shop
+                    ? links.includes(view)
+                      ? "Shop activity"
+                      : "Shop overview"
+                    : "Order history"}
                 </h2>
                 <Empty>
                   {links.includes(view)
                     ? emptyStates[view]
-                    : shop ? (signed ? "Only shop staff and treasurers can view this workspace." : "Sign in with a staff or treasurer account to manage the shop.") : "Sign in with an account that has access to this area."}
+                    : shop
+                      ? signed
+                        ? "Only shop staff and treasurers can view this workspace."
+                        : "Sign in with a staff or treasurer account to manage the shop."
+                      : "Sign in with an account that has access to this area."}
                 </Empty>
                 <a href="/">Back to Campus market</a>
               </div>
@@ -253,7 +272,15 @@ export default function Page() {
             {!user && error && <Button onClick={() => location.reload()}>Try again</Button>}
             {user && (
               <>
-                <h2>{signed ? (google ? "Google account" : user.username) : shop ? "Staff sign in" : "Sign in"}</h2>
+                <h2>
+                  {signed
+                    ? google
+                      ? "Google account"
+                      : user.username
+                    : shop
+                      ? "Staff sign in"
+                      : "Sign in"}
+                </h2>
                 {signed ? (
                   <>
                     <div className="actions">
@@ -263,14 +290,21 @@ export default function Page() {
                     </div>
                     <p>Choose a destination in the navigation bar.</p>
                   </>
-                ) : (
-                  shop ? null : <p>New to SokoCampus? <a className="text-link" href="/signup">Sign up</a></p>
+                ) : shop ? null : (
+                  <p>
+                    New to SokoCampus?{" "}
+                    <a className="text-link" href="/signup">
+                      Sign up
+                    </a>
+                  </p>
                 )}
                 {signed ? (
-                  !google && <details id="security">
-                    <summary>Change password</summary>
-                    {accountForm}
-                  </details>
+                  !google && (
+                    <details id="security">
+                      <summary>Change password</summary>
+                      {accountForm}
+                    </details>
+                  )
                 ) : (
                   <>
                     {accountForm}
