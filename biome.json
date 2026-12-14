@@ -1,0 +1,24 @@
+{
+  "files": {
+    "includes": [
+      "**",
+      "!!**/dist",
+      "!!**/.next",
+      "!!**/.local",
+      "!!**/node_modules",
+      "!!**/next-env.d.ts",
+      "!!packages/client/schema.ts",
+      "!!packages/client/openapi.json",
+      "!!test-results"
+    ]
+  },
+  "javascript": {
+    "parser": {
+      "unsafeParameterDecoratorsEnabled": true
+    }
+  },
+  "formatter": {
+    "indentStyle": "space",
+    "lineWidth": 100
+  }
+}

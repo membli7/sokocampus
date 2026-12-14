@@ -1,0 +1,21 @@
+services:
+  mysql:
+    image: mysql:8.4.9
+    command: ["--default-storage-engine=InnoDB", "--default-time-zone=+00:00"]
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD}
+      MYSQL_DATABASE: soko_demo
+      MYSQL_USER: soko
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD}
+    ports:
+      - "127.0.0.1:${MYSQL_PORT:?Set MYSQL_PORT}:3306"
+    volumes:
+      - mysql-data:/var/lib/mysql
+      - ./prisma/init.sql:/docker-entrypoint-initdb.d/10-tests.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "MYSQL_PWD=$$MYSQL_PASSWORD mysql --protocol=tcp -h127.0.0.1 -usoko soko_e2e -e 'SELECT 1'"]
+      interval: 3s
+      timeout: 3s
+      retries: 40
+volumes:
+  mysql-data:
