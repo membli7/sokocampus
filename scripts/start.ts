@@ -28,8 +28,8 @@ function start(args: string[], web = false) {
 }
 process.once("SIGINT", () => stop(0));
 process.once("SIGTERM", () => stop(0));
-start(["dist/apps/api/main.js"]);
-start(["dist/apps/worker/main.js"]);
+start(["apps/api/dist/main.js"]);
+start(["apps/worker/dist/main.js"]);
 start(
   [
     "node_modules/next/dist/bin/next",

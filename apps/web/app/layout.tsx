@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import "./globals.css";
 import "@soko/ui/styles.css";
 export const metadata = { title: "Connection check | SokoCampus" };
 export default function Layout({ children }: { children: ReactNode }) {
