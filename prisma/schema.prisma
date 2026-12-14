@@ -11,3 +11,65 @@ model WorkerHeartbeat {
   name       String   @id @db.VarChar(64)
   lastSeenAt DateTime @db.DateTime(3)
 }
+
+enum Role {
+  BUYER
+  FARMER
+  MEMBER
+  TREASURER
+  STAFF
+}
+
+model Cooperative {
+  id      String       @id @db.VarChar(40)
+  members Membership[]
+}
+
+model Account {
+  id           String       @id @default(uuid()) @db.Char(36)
+  username     String       @unique @db.VarChar(40)
+  passwordHash String       @db.VarChar(180)
+  memberships  Membership[]
+  sessions     Session[]
+}
+
+model Membership {
+  accountId     String      @db.Char(36)
+  cooperativeId String      @db.VarChar(40)
+  active        Boolean     @default(true)
+  account       Account     @relation(fields: [accountId], references: [id])
+  cooperative   Cooperative @relation(fields: [cooperativeId], references: [id])
+  grants        RoleGrant[]
+
+  @@id([accountId, cooperativeId])
+  @@index([cooperativeId, active])
+}
+
+model RoleGrant {
+  accountId     String     @db.Char(36)
+  cooperativeId String     @db.VarChar(40)
+  role          Role
+  membership    Membership @relation(fields: [accountId, cooperativeId], references: [accountId, cooperativeId])
+
+  @@id([accountId, cooperativeId, role])
+}
+
+model Session {
+  digest    String   @id @db.Char(64)
+  accountId String   @db.Char(36)
+  expiresAt DateTime @db.DateTime(3)
+  account   Account  @relation(fields: [accountId], references: [id])
+
+  @@index([accountId])
+  @@index([expiresAt])
+}
+
+model IdentityAudit {
+  id      String   @id @default(uuid()) @db.Char(36)
+  actor   String   @db.VarChar(128)
+  action  String   @db.VarChar(120)
+  subject String   @db.VarChar(40)
+  at      DateTime @default(now()) @db.DateTime(3)
+
+  @@index([subject, at])
+}

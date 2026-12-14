@@ -1,4 +1,5 @@
 import "reflect-metadata";
+import {IdentityController} from "./identity"
 import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { Controller, Get, Module, ServiceUnavailableException, Req } from "@nestjs/common";
@@ -49,7 +50,7 @@ class HealthController {
   }
 }
 
-@Module({ controllers: [HealthController] })
+@Module({ controllers: [HealthController,IdentityController] })
 class ApiModule {}
 
 export async function createApi() {
