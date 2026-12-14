@@ -28,17 +28,29 @@ Use the [business rules](AGENTS.md#business-rules) throughout. Keep quantities, 
 - Verified `pnpm dev` at 390 x 844 and observed the worker heartbeat in MySQL. Ran `pnpm test:e2e` with installed Chrome. Both [360 x 800](docs/t01-360.png) and [1440 x 1024](docs/t01-1440.png) passed keyboard activation, injected request failure, successful retry through the API and overflow checks. The cached Playwright Chromium revision did not match.
 - **Open environment check** - `docker compose up -d --wait mysql` could not run because Docker was unavailable. The Compose YAML parsed. The image, volume initialization and container health check still need a Docker run. The tests used a portable MySQL server bound to loopback. The server reported missing optional reference-cache and ICU data files. No business data was required.
 
+**Verification reopened on 14 December 2026 at 68adac3**
+
+- Fixed the formatting failure in `playwright.preview.ts`. Passed `pnpm format:check`, `pnpm lint` (informational findings), `pnpm typecheck`, `pnpm contract:check` and `pnpm test:unit` (10 tests).
+- Portable MySQL 8.4.11 reported InnoDB and completed foundation and identity migrations in the demo, integration and E2E migration histories. Ran `pnpm exec jest --runInBand dist/tests/integration/api.test.js` directly (2 passed). Migration history alone cannot establish schema parity.
+- Docker was unavailable. The Prisma download was blocked and the local schema engine returned `spawn EPERM` during `pnpm db:check` and the preflight checks for both test suites. The Next.js build worker and direct Playwright smoke run also returned `spawn EPERM`. The registry refused the audit connection. Earlier results above remain historical.
+- Follow-up on the same checkout confirmed the earlier clean install evidence and resolved the application checks using local MySQL. Prisma 6.19.2 schema-engine JSON-RPC diff from schemaDatasource to schemaDatamodel returned no differences and exit code 0 for all three databases. Both migrations were recorded on each. All five tests passed with `pnpm exec jest --runInBand dist/tests/integration --silent`.
+- `pnpm build` passed with the threaded settings in apps/web/next.config.ts (select with `$env:SOKO_THREADED_BUILD="1"`). Ran `node scripts/start.ts e2e` and activated Check connection with Enter at /check in Chrome. Observed “API and database connected.” Docker initialization, the standard Playwright launch and a new online audit remain environment gaps.
+
 ### T01a — Shared interface
 
-- [ ] After T01, implement the shared design in AGENTS.md. Include the basket mark, responsive navigation, type, spacing, buttons, fields, alerts, status labels, price summaries, product tiles and tables. Use a development-only preview.
+- [x] After T01, implement the shared design in AGENTS.md. Include the basket mark, responsive navigation, type, spacing, buttons, fields, alerts, status labels, price summaries, product tiles and tables. Use a development-only preview.
 
 **Acceptance checks** — Inspect the preview at 390px and 1440px. Exercise hover, keyboard focus, pending, disabled, error and success states. Include a long name, missing photo, KSh 1,250,000.00 and empty list. Record component paths and screenshots. Reuse these components in feature screens.
 
+Verified 14 December 2026. Reviewed `packages/ui/{components.tsx,index.tsx,styles.css}` and `apps/web/app/preview`. The existing development Playwright run passed `tests/browser/preview.spec.ts` including hover, keyboard focus, pending, disabled, validation and success. Both saved captures matched the run by SHA-256. Inspected [390px](docs/preview-390.png) and [1440px](docs/preview-1440.png) for the long name, photo fallback, large balance, table and empty state. Production /preview returned 404 on recheck. Reproduce with `pnpm exec playwright test --config playwright.preview.ts` on demo port 3100. No fresh automated browser launch in this environment.
+
 ### T02 — Identity and demo records
 
-- [ ] After T01a, build sign-in, sign-out, password change, role checks, cooperative membership and local demo account management. Provide repeatable fictional seeding, an explicit disposable-data reset and a role-switching guide. Add each business table with the milestone that first uses it.
+- [x] After T01a, build sign-in, sign-out, password change, role checks, cooperative membership and local demo account management. Provide repeatable fictional seeding, an explicit disposable-data reset and a role-switching guide. Add each business table with the milestone that first uses it.
 
 **Acceptance checks** — Verify that seeding twice leaves counts unchanged. Test the [access matrix](AGENTS.md#access-and-ownership) for every role and anonymous visitors. Check expired sessions, password recovery, suspension and session revocation. Use a second fictional cooperative for isolation. Repeat direct URL, forged ID, mutation and CSV checks as features become available.
+
+Verified 14 December 2026. Two `node scripts/demo.ts soko_demo seed` runs each added zero and retained 13 accounts, memberships and grants apiece. `tests/integration/identity.test.ts` passed for anonymous access, all five roles, forged requests, second cooperative isolation, password changes, recovery, revocation, expiry, throttling and suspension. Existing phone and desktop account journeys passed in the earlier E2E run. See [role switching, local management and disposable reset](docs/identity.md). No destructive reset of existing data was performed. Repeat ownership and export tests as each business route is added.
 
 ## Stage 2 — From member capital to received stock
 
@@ -49,6 +61,12 @@ Use the [business rules](AGENTS.md#business-rules) throughout. Keep quantities, 
 **Screen** — Open proposals from a list showing supplier, requested amount and voting status. On desktop, put the supplier image, quantity, delivered unit cost and projected return on the left. Put available funds, requested amount, balance after purchase, vote progress and the decision on the right. At phone width show the amount and remaining balance first, then terms and voting controls. After voting, display the recorded decision and next step. Distinguish an individual vote from final approval.
 
 **Acceptance checks** — Verify [cases A and B](#financial-acceptance-fixture). Confirm a replayed contribution posts once. Reject unbalanced postings, ineligible or repeated votes, late votes and spending against rejected, expired or superseded terms. Change a quote and suspend a voter in separate tests. Require fresh approval. Race two payments for one proposal and two approved proposals competing for the same cash. Only affordable purchases may succeed. Payment credits cash once and creates no stock.
+
+**Partial verification on 14 December 2026**
+
+- Added the internal posting service in `packages/db/ledger.ts` and `posting.ts`. Commands must authorise the actor, validate the source and call post inside the same READ COMMITTED transaction. Lock the cooperative Fund before posting. Journal rows carry one equal debit and credit, a unique source and entry type, and an actor-scoped retry fingerprint. No client posting route is exposed.
+- Applied `202612140003_ledger` to integration and all three migrations to a separate blank MySQL 8.4.11 database using Prisma schema-engine applyMigrations. Both schema diffs were clean. Use `pnpm db:migrate` and `pnpm db:test` for normal setup. Retain the additive tables on application rollback. Do not reset identities with journal references.
+- Passed `pnpm format:check`, `pnpm typecheck`, `pnpm test:unit` (13) and `pnpm exec jest --runInBand dist/tests/integration --silent` (6). Covered duplicate sources, key conflicts, rollback, concurrent retries, competing payments and protected deposits. These are ledger tests. Contribution history, quote and voting workflows and the complete A/B purchase tests remain open.
 
 ### T04 — Receiving, inventory and Campus market
 

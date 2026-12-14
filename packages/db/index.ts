@@ -15,3 +15,5 @@ export async function heartbeat() {
  ON DUPLICATE KEY UPDATE lastSeenAt=UTC_TIMESTAMP(3)`;
 }
 export * from "./identity";
+export * from "./posting";
+export * from "./ledger";

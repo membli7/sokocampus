@@ -1,0 +1,33 @@
+# Fictional accounts
+
+Follow [setup](foundation.md), apply both migrations and run `pnpm db:seed:demo`. The seed adds missing accounts without replacing passwords or grants. Only the authorised local operator should have access to the workspace, demo database and generated password in `.local/demo-password`. Keep this password out of screenshots and logs.
+
+Run `pnpm dev`, open http://127.0.0.1:3100 and sign in with one username below. Sign out before changing users. Use Menu on a phone. To change your password, enter the current and new passwords and sign back in.
+
+| Username | Destination |
+| --- | --- |
+| buyer | My orders |
+| farmer1, farmer2 | My supply |
+| member1 through member8 | My chama |
+| treasurer | My chama |
+| staff | Shop overview |
+
+These are access checks. Each business workflow is added in its own milestone.
+
+## Local operator
+
+Use a private terminal. Set SOKO_DEMO_PASSWORD through a secure prompt for creation and recovery only. Use 12–128 characters. For example in PowerShell 7 run the relevant command within this block.
+
+```powershell
+$env:SOKO_DEMO_PASSWORD = Read-Host -MaskInput "Temporary fictional password"
+try {
+  pnpm demo soko_demo create helper STAFF
+  # For recovery instead of creation use pnpm demo soko_demo recover helper
+} finally {
+  Remove-Item Env:SOKO_DEMO_PASSWORD
+}
+```
+
+Replace grants with `pnpm demo soko_demo roles helper MEMBER,BUYER`. Suspend with `pnpm demo soko_demo suspend helper` and restore with `pnpm demo soko_demo resume helper`. Changes revoke sessions. The database records the local operator and action in IdentityAudit.
+
+Only on a disposable demo with no records to preserve, `pnpm demo soko_demo reset --erase-disposable-identities` erases all demo sessions, grants, memberships, accounts and cooperatives, retaining the audit trail. Reseed to recreate the fictional users. Reset does not rotate the seed password.

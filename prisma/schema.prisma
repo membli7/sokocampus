@@ -21,11 +21,13 @@ enum Role {
 }
 
 model Cooperative {
+  fund    Fund?
   id      String       @id @db.VarChar(40)
   members Membership[]
 }
 
 model Account {
+  entries      Journal[]
   id           String       @id @default(uuid()) @db.Char(36)
   username     String       @unique @db.VarChar(40)
   passwordHash String       @db.VarChar(180)
@@ -72,4 +74,38 @@ model IdentityAudit {
   at      DateTime @default(now()) @db.DateTime(3)
 
   @@index([subject, at])
+}
+
+model Fund {
+  cooperativeId String      @id @db.VarChar(40)
+  cooperative   Cooperative @relation(fields: [cooperativeId], references: [id], onDelete: Restrict)
+  cash          Decimal     @default(0) @db.Decimal(18, 2)
+  deposits      Decimal     @default(0) @db.Decimal(18, 2)
+  advances      Decimal     @default(0) @db.Decimal(18, 2)
+  inventory     Decimal     @default(0) @db.Decimal(18, 2)
+  entries       Journal[]
+}
+
+model Journal {
+  id            String   @id @default(uuid()) @db.Char(36)
+  cooperativeId String   @db.VarChar(40)
+  fund          Fund     @relation(fields: [cooperativeId], references: [cooperativeId], onDelete: Restrict)
+  actorId       String   @db.Char(36)
+  actor         Account  @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  source        String   @db.VarChar(80)
+  kind          String   @db.VarChar(24)
+  debit         String   @db.VarChar(32)
+  credit        String   @db.VarChar(32)
+  amount        Decimal  @db.Decimal(18, 2)
+  requestHash   String   @db.Char(64)
+  fingerprint   String   @db.Char(64)
+  at            DateTime @default(now()) @db.DateTime(3)
+  reversalOf    String?  @unique @db.Char(36)
+  original      Journal? @relation("Reversal", fields: [reversalOf], references: [id], onDelete: Restrict)
+  reversal      Journal? @relation("Reversal")
+
+  @@unique([cooperativeId, source, kind])
+  @@unique([cooperativeId, actorId, requestHash, kind])
+  @@index([cooperativeId, at, id])
+  @@index([actorId])
 }
