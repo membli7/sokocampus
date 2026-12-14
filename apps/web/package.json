@@ -1,0 +1,21 @@
+{
+  "name": "@soko/web",
+  "private": true,
+  "version": "0.0.0",
+  "dependencies": {
+    "react": "19.2.5",
+    "react-dom": "19.2.5",
+    "next": "16.5.1",
+    "@soko/ui": "workspace:*",
+    "@soko/client": "workspace:*",
+    "tailwindcss": "4.1.18",
+    "@tailwindcss/postcss": "4.1.18"
+  },
+  "scripts": {
+    "build": "next build --webpack"
+  },
+  "devDependencies": {
+    "@types/react": "19.2.7",
+    "@types/react-dom": "19.2.3"
+  }
+}

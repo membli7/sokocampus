@@ -1,0 +1,9 @@
+{
+  "name": "@soko/client",
+  "private": true,
+  "version": "0.0.0",
+  "dependencies": {
+    "openapi-fetch": "0.15.0"
+  },
+  "main": "index.ts"
+}

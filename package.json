@@ -1,0 +1,40 @@
+{
+  "name": "@soko/root",
+  "private": true,
+  "version": "0.0.0",
+  "dependencies": {},
+  "packageManager": "pnpm@10.34.10",
+  "engines": {
+    "node": "24.20.0"
+  },
+  "scripts": {
+    "db:generate": "prisma generate",
+    "db:migrate": "node scripts/database.ts demo migrate",
+    "db:check": "node scripts/database.ts demo check",
+    "db:test": "node scripts/database.ts integration migrate && node scripts/database.ts e2e migrate",
+    "format:check": "biome format .",
+    "lint": "biome lint .",
+    "typecheck": "tsc --noEmit && tsc -p apps/web --noEmit",
+    "compile": "tsc -p tsconfig.build.json",
+    "contract:generate": "pnpm compile && node dist/scripts/contract.js",
+    "contract:check": "pnpm compile && node dist/scripts/contract.js --check",
+    "test:unit": "pnpm compile && jest --runInBand dist/tests/unit",
+    "test:integration": "node scripts/database.ts integration check && pnpm compile && jest --runInBand dist/tests/integration",
+    "build": "pnpm compile && pnpm --filter @soko/web build",
+    "dev": "pnpm compile && node scripts/start.ts demo",
+    "test:e2e": "node scripts/database.ts e2e check && playwright test"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.3.11",
+    "@playwright/test": "1.66.0",
+    "@types/jest": "30.0.0",
+    "@types/node": "24.10.1",
+    "@types/supertest": "6.0.3",
+    "jest": "30.2.0",
+    "supertest": "7.2.2",
+    "typescript": "5.9.3",
+    "prisma": "6.19.2",
+    "@prisma/client": "6.19.2",
+    "openapi-typescript": "7.10.1"
+  }
+}
