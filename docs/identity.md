@@ -30,4 +30,4 @@ try {
 
 Replace grants with `pnpm demo soko_demo roles helper MEMBER,BUYER`. Suspend with `pnpm demo soko_demo suspend helper` and restore with `pnpm demo soko_demo resume helper`. Changes revoke sessions. The database records the local operator and action in IdentityAudit.
 
-Only on a disposable demo with no records to preserve, `pnpm demo soko_demo reset --erase-disposable-identities` erases all demo sessions, grants, memberships, accounts and cooperatives, retaining the audit trail. Reseed to recreate the fictional users. Reset does not rotate the seed password.
+Only on a disposable demo with no records to preserve, run `pnpm demo soko_demo reset --erase-disposable-identities`. This removes sessions, grants, memberships, accounts, empty funds and cooperatives in one transaction. It retains the operator audit trail and refuses to erase journal entries or nonzero balances. After commit it removes the generated seed password and reports the remaining identity counts. Check that all five counts are zero. Leave the database empty unless you explicitly want to recreate fictional users.

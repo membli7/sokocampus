@@ -1,5 +1,5 @@
 import { userInfo } from "node:os";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { config } from "./config.ts";
 
 async function run() {
@@ -24,12 +24,32 @@ async function run() {
       });
     } else if (action === "reset" && username === "--erase-disposable-identities" && !roleList) {
       await database.$transaction(async (tx) => {
+        const tables = await tx.$queryRaw<{ name: string }[]>`
+          SELECT TABLE_NAME AS name FROM information_schema.tables
+          WHERE TABLE_SCHEMA = DATABASE() AND LOWER(TABLE_NAME) IN ('journal', 'fund')`;
+        if (tables.length) {
+          if (tables.length !== 2 || (await tx.journal.count()))
+            throw Error("Check ledger migrations and preserve financial history");
+          await tx.fund.deleteMany({
+            where: { cash: 0, deposits: 0, advances: 0, inventory: 0 },
+          });
+          if (await tx.fund.count()) throw Error("Preserve nonzero balances");
+        }
         await tx.session.deleteMany();
         await tx.roleGrant.deleteMany();
         await tx.membership.deleteMany();
         await tx.account.deleteMany();
         await tx.cooperative.deleteMany();
         await tx.identityAudit.create({ data: { actor, action: "reset", subject: target } });
+      });
+      rmSync(".local/demo-password", { force: true });
+      console.log({
+        database: target,
+        accounts: await database.account.count(),
+        memberships: await database.membership.count(),
+        sessions: await database.session.count(),
+        grants: await database.roleGrant.count(),
+        cooperatives: await database.cooperative.count(),
       });
     } else {
       if (!username || !["create", "roles", "recover", "suspend", "resume"].includes(action ?? ""))

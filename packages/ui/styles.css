@@ -286,3 +286,74 @@ th:last-child {
     position: relative;
   }
 }
+
+.market-layout {
+  grid-template-columns: minmax(0, 1.7fr) minmax(320px, 1fr);
+  gap: 32px;
+  padding-bottom: 24px;
+}
+.market-empty {
+  display: grid;
+  justify-items: center;
+  text-align: center;
+  padding: 32px 24px;
+  background: var(--sage);
+  color: var(--forest);
+  border-radius: 16px;
+  gap: 8px;
+}
+.market-empty h2 {
+  font:
+    bold 30px / 1.2 Georgia,
+    serif;
+  margin-top: 8px;
+}
+.market-empty p {
+  max-width: 36ch;
+}
+.pickup {
+  display: flex;
+  gap: 12px;
+  padding: 8px;
+  color: var(--forest);
+}
+.pickup h2 {
+  font-size: 16px;
+}
+.market-footer {
+  border-top: 1px solid var(--line);
+  text-align: right;
+  padding: 8px 0;
+  font-size: 14px;
+}
+#security summary {
+  padding-inline: 0;
+}
+#security[open] summary {
+  margin-bottom: 12px;
+}
+@media (max-width: 880px) {
+  .market-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+  .market-empty {
+    padding: 20px 16px;
+  }
+  .market-empty h2 {
+    font-size: 24px;
+  }
+  .market-empty svg {
+    width: 116px;
+  }
+  .bar .brand {
+    font-size: 16px;
+    gap: 4px;
+  }
+  .bar .brand svg {
+    width: 30px;
+  }
+  .bar .popover {
+    max-width: calc(100% - 32px);
+  }
+}

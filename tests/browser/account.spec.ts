@@ -14,18 +14,22 @@ test("sign in, change password and switch out", async ({ page }, info) => {
   async function login(secret: string) {
     await page.getByLabel("Username").fill(username);
     await page.getByLabel("Password", { exact: true }).fill(secret);
-    await page.getByRole("button", { name: "Sign in" }).click();
+    await page.locator("form").getByRole("button", { name: "Sign in" }).click();
     await expect(page.getByText("Shop staff", { exact: true })).toBeVisible();
   }
   await login(password);
+  await expect(page.getByRole("heading", { name: "Shop overview" })).toBeVisible();
   if (info.project.name === "phone") await page.getByText("Menu", { exact: true }).click();
   await page.getByRole("link", { name: "Shop overview" }).click();
   await expect(page.getByRole("heading", { name: "Shop overview" })).toBeVisible();
   await page.screenshot({ path: info.outputPath("account.png"), fullPage: true });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.getByText("Account", { exact: true }).click();
+  await page.locator("header").getByRole("button", { name: "Change password" }).click();
+  await expect(page.getByLabel("Current password")).toBeFocused();
   await page.getByLabel("Current password").fill(password);
   await page.getByLabel("New password").fill(next);
-  await page.getByRole("button", { name: "Change password" }).click();
+  await page.locator("form").getByRole("button", { name: "Change password" }).click();
   await expect(page.getByText(/Password changed/)).toBeVisible();
   await login(next);
   await page.getByText("Account", { exact: true }).click();

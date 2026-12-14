@@ -13,3 +13,19 @@ test("retry the same-origin connection check with the keyboard", async ({ page }
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.screenshot({ path: info.outputPath("connected.png") });
 });
+
+test("market comes first and account lookup can recover", async ({ page }, info) => {
+  await page.route("**/api/v1/identity", (route) => route.abort(), { times: 1 });
+  await page.goto("/");
+  await expect(page.getByRole("alert")).toContainText("Unable to reach");
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByLabel("Username")).toBeVisible();
+  await expect(page.getByText(/Ordering is closed/)).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.screenshot({ path: info.outputPath("market.png"), fullPage: true });
+  await page.locator("header").getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByLabel("Username")).toBeFocused();
+  await page.getByRole("link", { name: "Check connection" }).click();
+  await page.getByRole("link", { name: "Back to Campus market" }).click();
+  await expect(page.getByRole("heading", { name: "Campus market" })).toBeVisible();
+});

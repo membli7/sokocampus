@@ -11,6 +11,9 @@ export default function Page() {
         </p>
         <Check />
       </section>
+      <a className="mt-4" href="/">
+        Back to Campus market
+      </a>
     </main>
   );
 }

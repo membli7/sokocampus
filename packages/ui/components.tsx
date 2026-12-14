@@ -24,7 +24,7 @@ export function Header({
             </a>
           ))}
         </nav>
-        <details>
+        <details name="header-menu">
           <summary>Menu</summary>
           <div className="popover">
             {links.map((label) => (

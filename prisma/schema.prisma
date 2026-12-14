@@ -21,9 +21,13 @@ enum Role {
 }
 
 model Cooperative {
-  fund    Fund?
-  id      String       @id @db.VarChar(40)
-  members Membership[]
+  productRows       Product[]
+  pickupSlotRows    PickupSlot[]
+  commandResultRows CommandResult[]
+  outboxJobRows     OutboxJob[]
+  fund              Fund?
+  id                String          @id @db.VarChar(40)
+  members           Membership[]
 }
 
 model Account {
@@ -36,12 +40,31 @@ model Account {
 }
 
 model Membership {
-  accountId     String      @db.Char(36)
-  cooperativeId String      @db.VarChar(40)
-  active        Boolean     @default(true)
-  account       Account     @relation(fields: [accountId], references: [id])
-  cooperative   Cooperative @relation(fields: [cooperativeId], references: [id])
-  grants        RoleGrant[]
+  contributionMemberRows        Contribution[]   @relation("ContributionMember")
+  contributionRecordedbyRows    Contribution[]   @relation("ContributionRecordedby")
+  farmerQuoteFarmerRows         FarmerQuote[]    @relation("FarmerQuoteFarmer")
+  proposalTreasurerRows         Proposal[]       @relation("ProposalTreasurer")
+  eligibleVoterMemberRows       EligibleVoter[]  @relation("EligibleVoterMember")
+  purchasePaidbyRows            Purchase[]       @relation("PurchasePaidby")
+  deliveryStaffRows             Delivery[]       @relation("DeliveryStaff")
+  supplierRefundTreasurerRows   SupplierRefund[] @relation("SupplierRefundTreasurer")
+  listingPricedbyRows           Listing[]        @relation("ListingPricedby")
+  stockCountStaffRows           StockCount[]     @relation("StockCountStaff")
+  stockLossTreasurerRows        StockLoss[]      @relation("StockLossTreasurer")
+  basketItemBuyerRows           BasketItem[]     @relation("BasketItemBuyer")
+  pickupSlotStaffRows           PickupSlot[]     @relation("PickupSlotStaff")
+  customerOrderBuyerRows        CustomerOrder[]  @relation("CustomerOrderBuyer")
+  customerOrderArrivalstaffRows CustomerOrder[]  @relation("CustomerOrderArrivalstaff")
+  handoverStaffRows             Handover[]       @relation("HandoverStaff")
+  stockMovementActorRows        StockMovement[]  @relation("StockMovementActor")
+  expenseTreasurerRows          Expense[]        @relation("ExpenseTreasurer")
+  commandResultActorRows        CommandResult[]  @relation("CommandResultActor")
+  accountId                     String           @db.Char(36)
+  cooperativeId                 String           @db.VarChar(40)
+  active                        Boolean          @default(true)
+  account                       Account          @relation(fields: [accountId], references: [id])
+  cooperative                   Cooperative      @relation(fields: [cooperativeId], references: [id])
+  grants                        RoleGrant[]
 
   @@id([accountId, cooperativeId])
   @@index([cooperativeId, active])
@@ -87,25 +110,594 @@ model Fund {
 }
 
 model Journal {
-  id            String   @id @default(uuid()) @db.Char(36)
-  cooperativeId String   @db.VarChar(40)
-  fund          Fund     @relation(fields: [cooperativeId], references: [cooperativeId], onDelete: Restrict)
-  actorId       String   @db.Char(36)
-  actor         Account  @relation(fields: [actorId], references: [id], onDelete: Restrict)
-  source        String   @db.VarChar(80)
-  kind          String   @db.VarChar(24)
-  debit         String   @db.VarChar(32)
-  credit        String   @db.VarChar(32)
-  amount        Decimal  @db.Decimal(18, 2)
-  requestHash   String   @db.Char(64)
-  fingerprint   String   @db.Char(64)
-  at            DateTime @default(now()) @db.DateTime(3)
-  reversalOf    String?  @unique @db.Char(36)
-  original      Journal? @relation("Reversal", fields: [reversalOf], references: [id], onDelete: Restrict)
-  reversal      Journal? @relation("Reversal")
+  contributionJournalRows   Contribution[]   @relation("ContributionJournal")
+  purchaseJournalRows       Purchase[]       @relation("PurchaseJournal")
+  deliveryJournalRows       Delivery[]       @relation("DeliveryJournal")
+  supplierRefundJournalRows SupplierRefund[] @relation("SupplierRefundJournal")
+  stockLossJournalRows      StockLoss[]      @relation("StockLossJournal")
+  paymentEventJournalRows   PaymentEvent[]   @relation("PaymentEventJournal")
+  handoverSaleRows          Handover[]       @relation("HandoverSale")
+  handoverCostRows          Handover[]       @relation("HandoverCost")
+  expenseJournalRows        Expense[]        @relation("ExpenseJournal")
+  id                        String           @id @default(uuid()) @db.Char(36)
+  cooperativeId             String           @db.VarChar(40)
+  fund                      Fund             @relation(fields: [cooperativeId], references: [cooperativeId], onDelete: Restrict)
+  actorId                   String           @db.Char(36)
+  actor                     Account          @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  source                    String           @db.VarChar(80)
+  kind                      String           @db.VarChar(24)
+  debit                     String           @db.VarChar(32)
+  credit                    String           @db.VarChar(32)
+  amount                    Decimal          @db.Decimal(18, 2)
+  requestHash               String           @db.Char(64)
+  fingerprint               String           @db.Char(64)
+  at                        DateTime         @default(now()) @db.DateTime(3)
+  reversalOf                String?          @unique @db.Char(36)
+  original                  Journal?         @relation("Reversal", fields: [reversalOf], references: [id], onDelete: Restrict)
+  reversal                  Journal?         @relation("Reversal")
 
+  @@unique([cooperativeId, id])
   @@unique([cooperativeId, source, kind])
   @@unique([cooperativeId, actorId, requestHash, kind])
   @@index([cooperativeId, at, id])
   @@index([actorId])
+}
+
+enum ProposalState {
+  DRAFT
+  OPEN
+  APPROVED
+  REJECTED
+  EXPIRED
+  INVALIDATED
+  PURCHASED
+}
+
+enum OrderState {
+  HELD
+  FAILED
+  EXPIRED
+  CANCELLED
+  PAID
+  PACKING
+  READY
+  COLLECTED
+}
+
+enum AllocationState {
+  RESERVED
+  RELEASED
+  CONSUMED
+}
+
+enum MovementKind {
+  RECEIVE
+  RESERVE
+  RELEASE
+  CONSUME
+  LOSS
+}
+
+enum PaymentKind {
+  SUCCESS
+  FAILURE
+  REFUND
+}
+
+enum JobState {
+  PENDING
+  LEASED
+  DONE
+  EXHAUSTED
+}
+
+model Contribution {
+  cooperativeId String     @db.VarChar(40)
+  id            String     @default(uuid()) @db.Char(36)
+  createdAt     DateTime   @default(now()) @db.DateTime(3)
+  memberId      String     @db.Char(36)
+  member        Membership @relation("ContributionMember", fields: [memberId, cooperativeId], references: [accountId, cooperativeId], onDelete: Restrict, onUpdate: Restrict)
+  recordedById  String     @db.Char(36)
+  recordedBy    Membership @relation("ContributionRecordedby", fields: [recordedById, cooperativeId], references: [accountId, cooperativeId], onDelete: Restrict, onUpdate: Restrict)
+  amount        Decimal    @db.Decimal(18, 2)
+  reference     String     @db.VarChar(120)
+  journalId     String     @db.Char(36)
+  journal       Journal    @relation("ContributionJournal", fields: [cooperativeId, journalId], references: [cooperativeId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([cooperativeId, id])
+  @@unique([cooperativeId, reference])
+  @@unique([cooperativeId, journalId])
+  @@index([memberId, cooperativeId])
+  @@index([recordedById, cooperativeId])
+  @@index([cooperativeId, memberId, createdAt, id])
+}
+
+model Product {
+  cooperativeId          String        @db.VarChar(40)
+  id                     String        @default(uuid()) @db.Char(36)
+  createdAt              DateTime      @default(now()) @db.DateTime(3)
+  name                   String        @db.VarChar(120)
+  grade                  String        @db.VarChar(120)
+  unit                   String        @db.VarChar(120)
+  photoPath              String?       @db.VarChar(120)
+  cooperative            Cooperative   @relation(fields: [cooperativeId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  farmerQuoteProductRows FarmerQuote[] @relation("FarmerQuoteProduct")
+  listingProductRows     Listing[]     @relation("ListingProduct")
+
+  @@id([cooperativeId, id])
+  @@unique([cooperativeId, name, grade, unit])
+}
+
+model FarmerQuote {
+  cooperativeId     String     @db.VarChar(40)
+  id                String     @default(uuid()) @db.Char(36)
+  createdAt         DateTime   @default(now()) @db.DateTime(3)
+  productId         String     @db.Char(36)
+  product           Product    @relation("FarmerQuoteProduct", fields: [cooperativeId, productId], references: [cooperativeId, id], onDelete: Restrict, onUpdate: Restrict)
+  farmerId          String     @db.Char(36)
+  farmer            Membership @relation("FarmerQuoteFarmer", fields: [farmerId, cooperativeId], references: [accountId, cooperativeId], onDelete: Restrict, onUpdate: Restrict)
+  revision          Int
+  unitPrice         Decimal    @db.Decimal(18, 2)
+  delivery          Decimal    @db.Decimal(18, 2)
+  maximum           Int
+  withdrawnAt       DateTime?  @db.DateTime(3)
+  supersededAt      DateTime?  @db.DateTime(3)
+  series            String     @db.VarChar(120)
+  proposalQuoteRows Proposal[] @relation("ProposalQuote")
+
+  @@id([cooperativeId, id])
+  @@unique([cooperativeId, farmerId, series, revision])
+  @@index([farmerId, cooperativeId])
+  @@index([cooperativeId, productId, createdAt])
+}
+
+model Proposal {
+  cooperativeId             String          @db.VarChar(40)
+  id                        String          @default(uuid()) @db.Char(36)
+  createdAt                 DateTime        @default(now()) @db.DateTime(3)
+  quoteId                   String          @db.Char(36)
+  quote                     FarmerQuote     @relation("ProposalQuote", fields: [cooperativeId, quoteId], references: [cooperativeId, id], onDelete: Restrict, onUpdate: Restrict)
+  treasurerId               String          @db.Char(36)
+  treasurer                 Membership      @relation("ProposalTreasurer", fields: [treasurerId, cooperativeId], references: [accountId, cooperativeId], onDelete: Restrict, onUpdate: Restrict)
+  quantity                  Int
+  totalCost                 Decimal         @db.Decimal(18, 2)
+  sellingPrice              Decimal         @db.Decimal(18, 2)
+  threshold                 Int
+  eligibleCount             Int
+  deadline                  DateTime        @db.DateTime(3)
+  publishedAt               DateTime?       @db.DateTime(3)
+  state                     ProposalState
+  eligibleVoterProposalRows EligibleVoter[] @relation("EligibleVoterProposal")
+  purchaseProposalRows      Purchase[]      @relation("PurchaseProposal")
+
+  @@id([cooperativeId, id])
+  @@index([cooperativeId, quoteId])
+  @@index([treasurerId, cooperativeId])
+  @@index([cooperativeId, state, deadline])
+}
+
+model EligibleVoter {
+  cooperativeId       String     @db.VarChar(40)
+  id                  String     @default(uuid()) @db.Char(36)
+  createdAt           DateTime   @default(now()) @db.DateTime(3)
+  proposalId          String     @db.Char(36)
+  proposal            Proposal   @relation("EligibleVoterProposal", fields: [cooperativeId, proposalId], references: [cooperativeId, id], onDelete: Restrict, onUpdate: Restrict)
+  memberId            String     @db.Char(36)
+  member              Membership @relation("EligibleVoterMember", fields: [memberId, cooperativeId], references: [accountId, cooperativeId], onDelete: Restrict, onUpdate: Restrict)
+  voteEligibilityRows Vote[]     @relation("VoteEligibility")
+
+  @@id([cooperativeId, id])
+  @@unique([cooperativeId, proposalId, memberId])
+  @@index([memberId, cooperativeId])
+  @@index([cooperativeId, memberId, proposalId])
+}
+
+model Vote {
+  cooperativeId String        @db.VarChar(40)
+  id            String        @default(uuid()) @db.Char(36)
+  createdAt     DateTime      @default(now()) @db.DateTime(3)
+  eligibilityId String        @db.Char(36)
+  eligibility   EligibleVoter @relation("VoteEligibility", fields: [cooperativeId, eligibilityId], references: [cooperativeId, id], onDelete: Restrict, onUpdate: Restrict)
+  approve       Boolean
+
+  @@id([cooperativeId, id])
+  @@unique([cooperativeId, eligibilityId])
+}
+
+model Purchase {
+  cooperativeId            String         @db.VarChar(40)
+  id                       String         @default(uuid()) @db.Char(36)
+  createdAt                DateTime       @default(now()) @db.DateTime(3)
+  proposalId               String         @db.Char(36)
+  proposal                 Proposal       @relation("PurchaseProposal", fields: [cooperativeId, proposalId], references: [cooperativeId, id], onDelete: Restrict, onUpdate: Restrict)
+  paidById                 String         @db.Char(36)
+  paidBy                   Membership     @relation("PurchasePaidby", fields: [paidById, cooperativeId], references: [accountId, cooperativeId], onDelete: Restrict, onUpdate: Restrict)
+  journalId                String         @db.Char(36)
+  journal                  Journal        @relation("PurchaseJournal", fields: [cooperativeId, journalId], references: [cooperativeId, id], onDelete: Restrict, onUpdate: Restrict)
+  purchaseLinePurchaseRows PurchaseLine[] @relation("PurchaseLinePurchase")
+
+  @@id([cooperativeId, id])
+  @@unique([cooperativeId, proposalId])
+  @@unique([cooperativeId, journalId])
+  @@index([paidById, cooperativeId])
+}
+
+model PurchaseLine {
+  cooperativeId          String           @db.VarChar(40)
+  id                     String           @default(uuid()) @db.Char(36)
+  createdAt              DateTime         @default(now()) @db.DateTime(3)
+  purchaseId             String           @db.Char(36)
+  purchase               Purchase         @relation("PurchaseLinePurchase", fields: [cooperativeId, purchaseId], references: [cooperativeId, id], onDelete: Restrict, onUpdate: Restrict)
+  quantity               Int
+  totalCost              Decimal          @db.Decimal(18, 2)
+  received               Int              @default(0)
+  refunded               Int              @default(0)
+  deliveryLineRows       Delivery[]       @relation("DeliveryLine")
+  supplierRefundLineRows SupplierRefund[] @relation("SupplierRefundLine")
+
+  @@id([cooperativeId, id])
+  @@unique([cooperativeId, purchaseId])
+}
+
+model Delivery {
+  cooperativeId     String       @db.VarChar(40)
+  id                String       @default(uuid()) @db.Char(36)
+  createdAt         DateTime     @default(now()) @db.DateTime(3)
+  lineId            String       @db.Char(36)
+  line              PurchaseLine @relation("DeliveryLine", fields: [cooperativeId, lineId], references: [cooperativeId, id], onDelete: Restrict, onUpdate: Restrict)
+  staffId           String       @db.Char(36)
+  staff             Membership   @relation("DeliveryStaff", fields: [staffId, cooperativeId], references: [accountId, cooperativeId], onDelete: Restrict, onUpdate: Restrict)
+  reference         String       @db.VarChar(120)
+  accepted          Int          @default(0)
+  rejected          Int          @default(0)
+  reason            String?      @db.VarChar(500)
+  journalId         String?      @db.Char(36)
+  journal           Journal?     @relation("DeliveryJournal", fields: [cooperativeId, journalId], references: [cooperativeId, id], onDelete: Restrict, onUpdate: Restrict)
+  batchDeliveryRows Batch[]      @relation("BatchDelivery")
+
+  @@id([cooperativeId, id])
+  @@unique([cooperativeId, reference])
+  @@unique([cooperativeId, journalId])
+  @@index([staffId, cooperativeId])
+  @@index([cooperativeId, lineId, createdAt])
+}
+
+model SupplierRefund {
+  cooperativeId String       @db.VarChar(40)
+  id            String       @default(uuid()) @db.Char(36)
+  createdAt     DateTime     @default(now()) @db.DateTime(3)
+  lineId        String       @db.Char(36)
+  line          PurchaseLine @relation("SupplierRefundLine", fields: [cooperativeId, lineId], references: [cooperativeId, id], onDelete: Restrict, onUpdate: Restrict)
+  treasurerId   String       @db.Char(36)
+  treasurer     Membership   @relation("SupplierRefundTreasurer", fields: [treasurerId, cooperativeId], references: [accountId, cooperativeId], onDelete: Restrict, onUpdate: Restrict)
+  reference     String       @db.VarChar(120)
+  quantity      Int
+  amount        Decimal      @db.Decimal(18, 2)
+  journalId     String       @db.Char(36)
+  journal       Journal      @relation("SupplierRefundJournal", fields: [cooperativeId, journalId], references: [cooperativeId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([cooperativeId, id])
+  @@unique([cooperativeId, reference])
+  @@unique([cooperativeId, journalId])
+  @@index([cooperativeId, lineId])
+  @@index([treasurerId, cooperativeId])
+}
+
+model Batch {
+  cooperativeId          String          @db.VarChar(40)
+  id                     String          @default(uuid()) @db.Char(36)
+  createdAt              DateTime        @default(now()) @db.DateTime(3)
+  deliveryId             String          @db.Char(36)
+  delivery               Delivery        @relation("BatchDelivery", fields: [cooperativeId, deliveryId], references: [cooperativeId, id], onDelete: Restrict, onUpdate: Restrict)
+  quantity               Int
+  onHand                 Int             @default(0)
+  reserved               Int             @default(0)
+  totalCost              Decimal         @db.Decimal(18, 2)
+  extraCentUnits         Int             @default(0)
+  blocked                Boolean         @default(false)
+  stockCountBatchRows    StockCount[]    @relation("StockCountBatch")
+  allocationBatchRows    Allocation[]    @relation("AllocationBatch")
+  stockMovementBatchRows StockMovement[] @relation("StockMovementBatch")
+
+  @@id([cooperativeId, id])
+  @@unique([cooperativeId, deliveryId])
+  @@index([cooperativeId, blocked, createdAt, id])
+}
+
+model Listing {
+  cooperativeId         String       @db.VarChar(40)
+  id                    String       @default(uuid()) @db.Char(36)
+  createdAt             DateTime     @default(now()) @db.DateTime(3)
+  productId             String       @db.Char(36)
+  product               Product      @relation("ListingProduct", fields: [cooperativeId, productId], references: [cooperativeId, id], onDelete: Restrict, onUpdate: Restrict)
+  pricedById            String       @db.Char(36)
+  pricedBy              Membership   @relation("ListingPricedby", fields: [pricedById, cooperativeId], references: [accountId, cooperativeId], onDelete: Restrict, onUpdate: Restrict)
+  price                 Decimal      @db.Decimal(18, 2)
+  published             Boolean
+  basketItemListingRows BasketItem[] @relation("BasketItemListing")
+  orderLineListingRows  OrderLine[]  @relation("OrderLineListing")
+
+  @@id([cooperativeId, id])
+  @@unique([cooperativeId, productId])
+  @@index([pricedById, cooperativeId])
+  @@index([cooperativeId, published, createdAt])
+}
+
+model StockCount {
+  cooperativeId      String      @db.VarChar(40)
+  id                 String      @default(uuid()) @db.Char(36)
+  createdAt          DateTime    @default(now()) @db.DateTime(3)
+  batchId            String      @db.Char(36)
+  batch              Batch       @relation("StockCountBatch", fields: [cooperativeId, batchId], references: [cooperativeId, id], onDelete: Restrict, onUpdate: Restrict)
+  staffId            String      @db.Char(36)
+  staff              Membership  @relation("StockCountStaff", fields: [staffId, cooperativeId], references: [accountId, cooperativeId], onDelete: Restrict, onUpdate: Restrict)
+  expected           Int         @default(0)
+  observed           Int         @default(0)
+  reason             String?     @db.VarChar(500)
+  resolvedAt         DateTime?   @db.DateTime(3)
+  stockLossCountRows StockLoss[] @relation("StockLossCount")
+
+  @@id([cooperativeId, id])
+  @@index([staffId, cooperativeId])
+  @@index([cooperativeId, batchId, createdAt])
+}
+
+model StockLoss {
+  cooperativeId         String          @db.VarChar(40)
+  id                    String          @default(uuid()) @db.Char(36)
+  createdAt             DateTime        @default(now()) @db.DateTime(3)
+  countId               String          @db.Char(36)
+  count                 StockCount      @relation("StockLossCount", fields: [cooperativeId, countId], references: [cooperativeId, id], onDelete: Restrict, onUpdate: Restrict)
+  treasurerId           String          @db.Char(36)
+  treasurer             Membership      @relation("StockLossTreasurer", fields: [treasurerId, cooperativeId], references: [accountId, cooperativeId], onDelete: Restrict, onUpdate: Restrict)
+  quantity              Int
+  cost                  Decimal         @db.Decimal(18, 2)
+  evidence              String          @db.VarChar(500)
+  journalId             String          @db.Char(36)
+  journal               Journal         @relation("StockLossJournal", fields: [cooperativeId, journalId], references: [cooperativeId, id], onDelete: Restrict, onUpdate: Restrict)
+  stockMovementLossRows StockMovement[] @relation("StockMovementLoss")
+
+  @@id([cooperativeId, id])
+  @@unique([cooperativeId, countId])
+  @@unique([cooperativeId, journalId])
+  @@index([treasurerId, cooperativeId])
+}
+
+model BasketItem {
+  cooperativeId String     @db.VarChar(40)
+  id            String     @default(uuid()) @db.Char(36)
+  createdAt     DateTime   @default(now()) @db.DateTime(3)
+  buyerId       String     @db.Char(36)
+  buyer         Membership @relation("BasketItemBuyer", fields: [buyerId, cooperativeId], references: [accountId, cooperativeId], onDelete: Restrict, onUpdate: Restrict)
+  listingId     String     @db.Char(36)
+  listing       Listing    @relation("BasketItemListing", fields: [cooperativeId, listingId], references: [cooperativeId, id], onDelete: Restrict, onUpdate: Restrict)
+  quantity      Int
+
+  @@id([cooperativeId, id])
+  @@unique([cooperativeId, buyerId, listingId])
+  @@index([buyerId, cooperativeId])
+  @@index([cooperativeId, listingId])
+}
+
+model PickupSlot {
+  cooperativeId         String          @db.VarChar(40)
+  id                    String          @default(uuid()) @db.Char(36)
+  createdAt             DateTime        @default(now()) @db.DateTime(3)
+  staffId               String          @db.Char(36)
+  staff                 Membership      @relation("PickupSlotStaff", fields: [staffId, cooperativeId], references: [accountId, cooperativeId], onDelete: Restrict, onUpdate: Restrict)
+  startsAt              DateTime        @db.DateTime(3)
+  endsAt                DateTime        @db.DateTime(3)
+  capacity              Int
+  committed             Int             @default(0)
+  cooperative           Cooperative     @relation(fields: [cooperativeId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  customerOrderSlotRows CustomerOrder[] @relation("CustomerOrderSlot")
+
+  @@id([cooperativeId, id])
+  @@unique([cooperativeId, startsAt])
+  @@index([staffId, cooperativeId])
+}
+
+model CustomerOrder {
+  cooperativeId         String         @db.VarChar(40)
+  id                    String         @default(uuid()) @db.Char(36)
+  createdAt             DateTime       @default(now()) @db.DateTime(3)
+  buyerId               String         @db.Char(36)
+  buyer                 Membership     @relation("CustomerOrderBuyer", fields: [buyerId, cooperativeId], references: [accountId, cooperativeId], onDelete: Restrict, onUpdate: Restrict)
+  slotId                String         @db.Char(36)
+  slot                  PickupSlot     @relation("CustomerOrderSlot", fields: [cooperativeId, slotId], references: [cooperativeId, id], onDelete: Restrict, onUpdate: Restrict)
+  state                 OrderState
+  expiresAt             DateTime       @db.DateTime(3)
+  total                 Decimal        @db.Decimal(18, 2)
+  arrivedAt             DateTime?      @db.DateTime(3)
+  arrivalStaffId        String?        @db.Char(36)
+  arrivalStaff          Membership?    @relation("CustomerOrderArrivalstaff", fields: [arrivalStaffId, cooperativeId], references: [accountId, cooperativeId], onDelete: Restrict, onUpdate: Restrict)
+  closedAt              DateTime?      @db.DateTime(3)
+  orderLineOrderRows    OrderLine[]    @relation("OrderLineOrder")
+  paymentEventOrderRows PaymentEvent[] @relation("PaymentEventOrder")
+  receiptOrderRows      Receipt[]      @relation("ReceiptOrder")
+  handoverOrderRows     Handover[]     @relation("HandoverOrder")
+
+  @@id([cooperativeId, id])
+  @@index([buyerId, cooperativeId])
+  @@index([arrivalStaffId, cooperativeId])
+  @@index([cooperativeId, buyerId, createdAt, id])
+  @@index([cooperativeId, slotId, state, createdAt])
+  @@index([cooperativeId, state, expiresAt])
+}
+
+model OrderLine {
+  cooperativeId      String        @db.VarChar(40)
+  id                 String        @default(uuid()) @db.Char(36)
+  createdAt          DateTime      @default(now()) @db.DateTime(3)
+  orderId            String        @db.Char(36)
+  order              CustomerOrder @relation("OrderLineOrder", fields: [cooperativeId, orderId], references: [cooperativeId, id], onDelete: Restrict, onUpdate: Restrict)
+  listingId          String        @db.Char(36)
+  listing            Listing       @relation("OrderLineListing", fields: [cooperativeId, listingId], references: [cooperativeId, id], onDelete: Restrict, onUpdate: Restrict)
+  quantity           Int
+  unitPrice          Decimal       @db.Decimal(18, 2)
+  allocationLineRows Allocation[]  @relation("AllocationLine")
+
+  @@id([cooperativeId, id])
+  @@unique([cooperativeId, orderId, listingId])
+  @@index([cooperativeId, listingId])
+}
+
+model Allocation {
+  cooperativeId               String          @db.VarChar(40)
+  id                          String          @default(uuid()) @db.Char(36)
+  createdAt                   DateTime        @default(now()) @db.DateTime(3)
+  lineId                      String          @db.Char(36)
+  line                        OrderLine       @relation("AllocationLine", fields: [cooperativeId, lineId], references: [cooperativeId, id], onDelete: Restrict, onUpdate: Restrict)
+  batchId                     String          @db.Char(36)
+  batch                       Batch           @relation("AllocationBatch", fields: [cooperativeId, batchId], references: [cooperativeId, id], onDelete: Restrict, onUpdate: Restrict)
+  quantity                    Int
+  cost                        Decimal         @db.Decimal(18, 2)
+  extraCentUnits              Int             @default(0)
+  state                       AllocationState
+  stockMovementAllocationRows StockMovement[] @relation("StockMovementAllocation")
+
+  @@id([cooperativeId, id])
+  @@unique([cooperativeId, lineId, batchId])
+  @@index([cooperativeId, batchId, state])
+}
+
+model PaymentEvent {
+  cooperativeId      String        @db.VarChar(40)
+  id                 String        @default(uuid()) @db.Char(36)
+  createdAt          DateTime      @default(now()) @db.DateTime(3)
+  orderId            String        @db.Char(36)
+  order              CustomerOrder @relation("PaymentEventOrder", fields: [cooperativeId, orderId], references: [cooperativeId, id], onDelete: Restrict, onUpdate: Restrict)
+  kind               PaymentKind
+  amount             Decimal       @db.Decimal(18, 2)
+  reference          String        @db.VarChar(120)
+  journalId          String?       @db.Char(36)
+  journal            Journal?      @relation("PaymentEventJournal", fields: [cooperativeId, journalId], references: [cooperativeId, id], onDelete: Restrict, onUpdate: Restrict)
+  receiptPaymentRows Receipt[]     @relation("ReceiptPayment")
+
+  @@id([cooperativeId, id])
+  @@unique([cooperativeId, orderId, kind])
+  @@unique([cooperativeId, orderId, id, kind])
+  @@unique([cooperativeId, reference])
+  @@unique([cooperativeId, journalId])
+}
+
+model Receipt {
+  cooperativeId String        @db.VarChar(40)
+  id            String        @default(uuid()) @db.Char(36)
+  createdAt     DateTime      @default(now()) @db.DateTime(3)
+  orderId       String        @db.Char(36)
+  order         CustomerOrder @relation("ReceiptOrder", fields: [cooperativeId, orderId], references: [cooperativeId, id], onDelete: Restrict, onUpdate: Restrict)
+  paymentId     String        @db.Char(36)
+  paymentKind   PaymentKind   @default(SUCCESS)
+  payment       PaymentEvent  @relation("ReceiptPayment", fields: [cooperativeId, orderId, paymentId, paymentKind], references: [cooperativeId, orderId, id, kind], onDelete: Restrict, onUpdate: Restrict)
+  codeHash      String        @db.Char(64)
+  encryptedCode String        @db.VarChar(500)
+  invalidatedAt DateTime?     @db.DateTime(3)
+
+  @@id([cooperativeId, id])
+  @@unique([cooperativeId, orderId])
+  @@unique([cooperativeId, paymentId])
+  @@unique([cooperativeId, codeHash])
+  @@index([cooperativeId, orderId, paymentId, paymentKind])
+}
+
+model Handover {
+  cooperativeId String        @db.VarChar(40)
+  id            String        @default(uuid()) @db.Char(36)
+  createdAt     DateTime      @default(now()) @db.DateTime(3)
+  orderId       String        @db.Char(36)
+  order         CustomerOrder @relation("HandoverOrder", fields: [cooperativeId, orderId], references: [cooperativeId, id], onDelete: Restrict, onUpdate: Restrict)
+  staffId       String        @db.Char(36)
+  staff         Membership    @relation("HandoverStaff", fields: [staffId, cooperativeId], references: [accountId, cooperativeId], onDelete: Restrict, onUpdate: Restrict)
+  saleId        String        @db.Char(36)
+  sale          Journal       @relation("HandoverSale", fields: [cooperativeId, saleId], references: [cooperativeId, id], onDelete: Restrict, onUpdate: Restrict)
+  costId        String        @db.Char(36)
+  cost          Journal       @relation("HandoverCost", fields: [cooperativeId, costId], references: [cooperativeId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([cooperativeId, id])
+  @@unique([cooperativeId, orderId])
+  @@unique([cooperativeId, saleId])
+  @@unique([cooperativeId, costId])
+  @@index([staffId, cooperativeId])
+}
+
+model StockMovement {
+  cooperativeId String       @db.VarChar(40)
+  id            String       @default(uuid()) @db.Char(36)
+  createdAt     DateTime     @default(now()) @db.DateTime(3)
+  batchId       String       @db.Char(36)
+  batch         Batch        @relation("StockMovementBatch", fields: [cooperativeId, batchId], references: [cooperativeId, id], onDelete: Restrict, onUpdate: Restrict)
+  actorId       String       @db.Char(36)
+  actor         Membership   @relation("StockMovementActor", fields: [actorId, cooperativeId], references: [accountId, cooperativeId], onDelete: Restrict, onUpdate: Restrict)
+  kind          MovementKind
+  quantity      Int
+  cost          Decimal      @db.Decimal(18, 2)
+  allocationId  String?      @db.Char(36)
+  allocation    Allocation?  @relation("StockMovementAllocation", fields: [cooperativeId, allocationId], references: [cooperativeId, id], onDelete: Restrict, onUpdate: Restrict)
+  lossId        String?      @db.Char(36)
+  loss          StockLoss?   @relation("StockMovementLoss", fields: [cooperativeId, lossId], references: [cooperativeId, id], onDelete: Restrict, onUpdate: Restrict)
+  source        String       @db.VarChar(120)
+
+  @@id([cooperativeId, id])
+  @@unique([cooperativeId, source, kind])
+  @@unique([cooperativeId, allocationId, kind])
+  @@unique([cooperativeId, lossId])
+  @@index([actorId, cooperativeId])
+  @@index([cooperativeId, batchId, createdAt, id])
+}
+
+model Expense {
+  cooperativeId String     @db.VarChar(40)
+  id            String     @default(uuid()) @db.Char(36)
+  createdAt     DateTime   @default(now()) @db.DateTime(3)
+  treasurerId   String     @db.Char(36)
+  treasurer     Membership @relation("ExpenseTreasurer", fields: [treasurerId, cooperativeId], references: [accountId, cooperativeId], onDelete: Restrict, onUpdate: Restrict)
+  amount        Decimal    @db.Decimal(18, 2)
+  category      String     @db.VarChar(120)
+  reference     String     @db.VarChar(120)
+  reason        String     @db.VarChar(500)
+  journalId     String     @db.Char(36)
+  journal       Journal    @relation("ExpenseJournal", fields: [cooperativeId, journalId], references: [cooperativeId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([cooperativeId, id])
+  @@unique([cooperativeId, reference])
+  @@unique([cooperativeId, journalId])
+  @@index([treasurerId, cooperativeId])
+  @@index([cooperativeId, createdAt, id])
+}
+
+model CommandResult {
+  cooperativeId String      @db.VarChar(40)
+  id            String      @default(uuid()) @db.Char(36)
+  createdAt     DateTime    @default(now()) @db.DateTime(3)
+  actorId       String      @db.Char(36)
+  actor         Membership  @relation("CommandResultActor", fields: [actorId, cooperativeId], references: [accountId, cooperativeId], onDelete: Restrict, onUpdate: Restrict)
+  operation     String      @db.VarChar(120)
+  keyHash       String      @db.Char(64)
+  fingerprint   String      @db.Char(64)
+  outcome       Json
+  cooperative   Cooperative @relation(fields: [cooperativeId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([cooperativeId, id])
+  @@unique([cooperativeId, actorId, operation, keyHash])
+  @@index([actorId, cooperativeId])
+}
+
+model OutboxJob {
+  cooperativeId String      @db.VarChar(40)
+  id            String      @default(uuid()) @db.Char(36)
+  createdAt     DateTime    @default(now()) @db.DateTime(3)
+  operation     String      @db.VarChar(120)
+  source        String      @db.VarChar(120)
+  state         JobState
+  dueAt         DateTime    @db.DateTime(3)
+  leaseUntil    DateTime?   @db.DateTime(3)
+  leaseToken    String?     @db.Char(64)
+  attempts      Int         @default(0)
+  cooperative   Cooperative @relation(fields: [cooperativeId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([cooperativeId, id])
+  @@unique([cooperativeId, operation, source])
+  @@index([cooperativeId, state, dueAt, id])
+  @@index([cooperativeId, state, leaseUntil])
 }
