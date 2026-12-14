@@ -8,6 +8,8 @@
     "node": "24.20.0"
   },
   "scripts": {
+    "db:seed:demo": "pnpm compile && node scripts/demo.ts soko_demo seed",
+    "demo": "pnpm compile && node scripts/demo.ts",
     "db:generate": "prisma generate",
     "db:migrate": "node scripts/database.ts demo migrate",
     "db:check": "node scripts/database.ts demo check",

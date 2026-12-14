@@ -1,0 +1,122 @@
+import "./environment";
+import request from "supertest";
+import { createApi } from "@soko/api";
+import { Role, database, manage, token, hashPassword } from "@soko/db";
+jest.setTimeout(60000);
+const password = token(),
+  prefix = "test-" + token().slice(0, 8);
+let api: Awaited<ReturnType<typeof createApi>>;
+beforeAll(async () => {
+  process.env.WEB_PORT = "3100";
+  api = await createApi();
+  await api.app.init();
+});
+afterAll(async () => {
+  await api.app.close();
+  await database.$disconnect();
+});
+const path = "/api/v1/identity";
+function client() {
+  const http = request.agent(api.app.getHttpServer());
+  async function command(body: object, status = 200) {
+    const me = await http.get(path).expect(200).expect("Cache-Control", "no-store");
+    return http
+      .post(path)
+      .set("Origin", "http://127.0.0.1:3100")
+      .set("X-CSRF", me.body.csrf)
+      .send(body)
+      .expect(status);
+  }
+  return {
+    http,
+    command,
+    login: (username: string, secret = password, status = 200) =>
+      command({ action: "login", username, password: secret }, status),
+  };
+}
+test("visitor, all grants, cross-cooperative and forged role requests", async () => {
+  const guest = client();
+  for (const role of Object.values(Role))
+    await guest.http.get(path + "/campus/" + role).expect(401);
+  await guest.http.post(path).send({ action: "logout" }).expect(403);
+  const csrf = (await guest.http.get(path)).body.csrf;
+  await guest.http
+    .post(path)
+    .set("Origin", "https://wrong.invalid")
+    .set("X-CSRF", csrf)
+    .send({ action: "logout" })
+    .expect(403);
+  await guest.command({ action: "login", username: "buyer", password, role: "STAFF" }, 400);
+  for (const role of Object.values(Role)) {
+    const username = prefix + role.toLowerCase();
+    await manage("operator", "create", username, [role], password);
+    const actor = client();
+    await actor.login(username);
+    for (const grant of Object.values(Role))
+      await actor.http.get(path + "/campus/" + grant).expect(grant === role ? 200 : 403);
+    await actor.http.get(path + "/other/" + role).expect(403);
+    await actor.http.get(path + "/campus/ADMIN").expect(403);
+    await actor.command({ action: "logout" });
+    await actor.http.get(path + "/campus/" + role).expect(401);
+  }
+  const username = prefix + "other";
+  await database.account.create({
+    data: {
+      username,
+      passwordHash: await hashPassword(password),
+      memberships: {
+        create: {
+          cooperative: { connectOrCreate: { where: { id: "other" }, create: { id: "other" } } },
+          grants: { create: { role: "STAFF" } },
+        },
+      },
+    },
+  });
+  await guest.login(username, password, 401);
+});
+test("revocation, expiry, recovery and independent grants", async () => {
+  const name = prefix + "multi",
+    changed = token(),
+    actor = client(),
+    second = client();
+  await manage("operator", "create", name, ["MEMBER", "BUYER"], password);
+  await actor.login(name);
+  await second.login(name);
+  const allowed = (role: string, status: number) =>
+    actor.http.get(path + "/campus/" + role).expect(status);
+  await allowed("MEMBER", 200);
+  await allowed("BUYER", 200);
+  await allowed("STAFF", 403);
+  await actor.command({ action: "password", password: token(), newPassword: changed }, 401);
+  await actor.command({ action: "password", password, newPassword: changed });
+  await allowed("MEMBER", 401);
+  await second.http.get(path + "/campus/MEMBER").expect(401);
+  await actor.login(name, changed);
+  await manage("operator", "recover", name, [], password);
+  await allowed("MEMBER", 401);
+  await actor.login(name, changed, 401);
+  await actor.login(name);
+  await manage("operator", "roles", name, ["FARMER"]);
+  await allowed("MEMBER", 401);
+  await actor.login(name);
+  await allowed("FARMER", 200);
+  await allowed("MEMBER", 403);
+  await manage("operator", "suspend", name);
+  await allowed("FARMER", 401);
+  await actor.login(name, password, 401);
+  await manage("operator", "resume", name);
+  expect(await database.identityAudit.count({ where: { subject: name } })).toBe(6);
+});
+test("expired sessions and throttling", async () => {
+  const name = prefix + "expire",
+    actor = client();
+  await manage("operator", "create", name, ["STAFF"], password);
+  await actor.login(name);
+  await database.session.updateMany({
+    where: { account: { username: name } },
+    data: { expiresAt: new Date(0) },
+  });
+  await actor.http.get(path + "/campus/STAFF").expect(401);
+  for (let i = 0; i < 5; i++) await actor.login(name, token(), 401);
+  await actor.login(name, password, 429);
+});

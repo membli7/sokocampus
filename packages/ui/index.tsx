@@ -25,4 +25,4 @@ export function Wordmark() {
     </div>
   );
 }
-export * from "./components"
+export * from "./components";

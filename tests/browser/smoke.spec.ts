@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test";
 test("retry the same-origin connection check with the keyboard", async ({ page }, info) => {
-  await page.goto("/");
+  await page.goto("/check");
   await page.route("**/api/v1/health/ready", (route) => route.abort(), { times: 1 });
   await page.keyboard.press("Tab");
   await expect(page.getByRole("button", { name: "Check connection" })).toBeFocused();

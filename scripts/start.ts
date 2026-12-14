@@ -11,7 +11,7 @@ function stop(code: number) {
   for (const child of children) child.kill();
 }
 function start(args: string[], web = false) {
-  const env: NodeJS.ProcessEnv = { ...process.env, API_PORT,WEB_PORT };
+  const env: NodeJS.ProcessEnv = { ...process.env, API_PORT, WEB_PORT };
   if (web) {
     Reflect.deleteProperty(env, "DATABASE_URL");
     Reflect.deleteProperty(env, "MYSQL_PASSWORD");

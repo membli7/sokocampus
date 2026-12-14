@@ -1,0 +1,36 @@
+import { test, expect } from "@playwright/test";
+import { config } from "../../scripts/config";
+test("sign in, change password and switch out", async ({ page }, info) => {
+  test.setTimeout(60000);
+  process.env.DATABASE_URL = config("e2e").DATABASE_URL;
+  const { manage, token, database } = await import("@soko/db");
+  const username = "demo-" + token().slice(0, 6),
+    password = token(),
+    next = token();
+  await manage("browser", "create", username, ["STAFF"], password);
+  await database.$disconnect();
+  await page.goto("/?view=Shop%20overview");
+  await expect(page.getByRole("heading", { name: "Access restricted" })).toBeVisible();
+  async function login(secret: string) {
+    await page.getByLabel("Username").fill(username);
+    await page.getByLabel("Password", { exact: true }).fill(secret);
+    await page.getByRole("button", { name: "Sign in" }).click();
+    await expect(page.getByText("Shop staff", { exact: true })).toBeVisible();
+  }
+  await login(password);
+  if (info.project.name === "phone") await page.getByText("Menu", { exact: true }).click();
+  await page.getByRole("link", { name: "Shop overview" }).click();
+  await expect(page.getByRole("heading", { name: "Shop overview" })).toBeVisible();
+  await page.screenshot({ path: info.outputPath("account.png"), fullPage: true });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.getByLabel("Current password").fill(password);
+  await page.getByLabel("New password").fill(next);
+  await page.getByRole("button", { name: "Change password" }).click();
+  await expect(page.getByText(/Password changed/)).toBeVisible();
+  await login(next);
+  await page.getByText("Account", { exact: true }).click();
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(page.getByText(/Signed out/)).toBeVisible();
+  await page.reload();
+  await expect(page.getByLabel("Username")).toBeVisible();
+});

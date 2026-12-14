@@ -1,0 +1,54 @@
+import { userInfo } from "node:os";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { config } from "./config.ts";
+
+async function run() {
+  const [target, action, username, roleList, ...rest] = process.argv.slice(2);
+  if (target !== "soko_demo" || rest.length) throw Error("Select soko_demo");
+  process.env.DATABASE_URL = config("demo").DATABASE_URL;
+  const { database, seed, manage, Role, token } = await import("@soko/db");
+  const actor = "local/" + userInfo().username;
+  try {
+    const [row] = await database.$queryRaw<{ name: string }[]>`SELECT DATABASE() AS name`;
+    if (row?.name !== target) throw Error("Wrong database");
+    if (action === "seed" && !username) {
+      mkdirSync(".local", { recursive: true });
+      const path = ".local/demo-password";
+      if (!existsSync(path)) writeFileSync(path, token().slice(0, 24), { flag: "wx", mode: 0o600 });
+      const added = await seed(actor, readFileSync(path, "utf8").trim());
+      console.log({
+        added,
+        accounts: await database.account.count(),
+        memberships: await database.membership.count(),
+        roles: await database.roleGrant.count(),
+      });
+    } else if (action === "reset" && username === "--erase-disposable-identities" && !roleList) {
+      await database.$transaction(async (tx) => {
+        await tx.session.deleteMany();
+        await tx.roleGrant.deleteMany();
+        await tx.membership.deleteMany();
+        await tx.account.deleteMany();
+        await tx.cooperative.deleteMany();
+        await tx.identityAudit.create({ data: { actor, action: "reset", subject: target } });
+      });
+    } else {
+      if (!username || !["create", "roles", "recover", "suspend", "resume"].includes(action ?? ""))
+        throw Error("Invalid command");
+      const roles = Object.values(Role).filter((role) => roleList?.split(",").includes(role));
+      if (
+        (roleList && roles.length !== roleList.split(",").length) ||
+        Boolean(roleList) !== ["create", "roles"].includes(action ?? "")
+      )
+        throw Error("Invalid roles");
+      await manage(actor, action ?? "", username, roles, process.env.SOKO_DEMO_PASSWORD);
+    }
+  } finally {
+    await database.$disconnect();
+  }
+}
+run().catch(() => {
+  console.error(
+    "Demo command failed. Check the local database, account, roles and password requirements in docs/identity.md.",
+  );
+  process.exitCode = 1;
+});
