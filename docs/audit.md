@@ -2,9 +2,9 @@
 
 15 December 2026 · Campus Market and Shop Overview
 
-The review identified **2 high, 4 medium and 1 low** priority findings. No critical issue was confirmed within the scope reviewed. **H1, H2, M1 and M3 are verified. M2 passed database and HTTP checks.** Its browser walkthrough remains open. Two findings await implementation.
+The review identified **2 high, 4 medium and 1 low** priority findings. No critical issue was confirmed within the scope reviewed. **H1, H2, M1, M3 and M4 are verified. M2 passed database and HTTP checks.** Its browser walkthrough remains open. One finding awaits implementation.
 
-M4 is the next unstarted priority. T03 still requires its own acceptance checks.
+L1 is the next unstarted priority. T03 still requires its own acceptance checks.
 
 ## High priority
 
@@ -86,17 +86,19 @@ Changing quantity, total cost or opening contribution separately produced the co
 
 **Regression checks.** All 21 unit and 15 integration tests passed. Formatting, lint, type checking, OpenAPI comparison and the threaded production build passed. Windows blocked the Prisma preflight and Playwright with `spawn EPERM`. Direct schema comparisons found no differences on demo, integration or E2E. The integration suite ran with `pnpm exec jest --runInBand dist/tests/integration --silent`. Browser checks and dependency advisories remain unverified because Playwright could not start and the registry refused the audit connection.
 
-### M4. Campus Market always shows an empty catalogue
+### M4. Hardcoded empty market — fixed and verified
 
-[Market page, line 224](../apps/web/app/page.tsx#L224) · T04.3 · Planned feature
+[Market screen](../apps/web/app/market.tsx) · [Public API](../apps/api/market.ts) · [Stock query](../packages/db/infrastructure/market.ts) · [Workflow test](../tests/integration/workflows.test.ts) · T04.3
 
-The empty message is hardcoded. Seeing an empty market before receipt cannot prove that the application enforces listing rules.
+**Resolution on 15 December 2026.** Campus Market now requests `GET /api/v1/market` through the generated client and same-origin proxy. The server selects the campus, published positive prices and accepted batches from purchased supply. It excludes blocked batches and subtracts reservations. A published product with zero available units shows Sold out. Loading, retry, empty catalogue and no matching results have separate states. Refresh market reloads stock and prices while preserving filters.
 
-**Fix.** Use the generated client to fetch published, received and priced stock. Distinguish loading, failed requests, empty results and sold-out products.
+**Verified with fictional data.** A fresh, disposable MySQL database returned no listings after supplier prepayment or after receipt alone. After publication, the running web route returned 40 Grade A tomato boxes at KSh 350.00 each. Integration tests also covered unpublished prices, isolation, blocked stock, 30 reservations leaving 10 available and full reservation leaving zero at an updated KSh 360.50. The normal demo was left unchanged.
 
-**Verify.** Follow one purchase through prepayment, receipt and pricing. The product should first become available after pricing, with the correct KSh price and available quantity.
+**Screen check.** In Chrome at 360 × 800 and 1440 × 1024, the card showed grade, price, available quantity and the branded missing-photo fallback. A wide single card initially pushed the price below the fold. Rechecking after moving its image beside the details confirmed the desktop price was visible and the phone layout fit. Searching for Mango returned no matches. Enter on Clear filters restored Tomatoes. In stock only stayed checked after refresh.
 
-## Low priority
+**Reproduce.** Run `pnpm compile` and `pnpm exec jest --runInBand dist/tests/integration/workflows.test.js dist/tests/integration/shop.test.js --silent` on the migrated integration database. For the UI states, [the browser test](../tests/browser/market.spec.ts) supplies simulated responses and captures the catalogue. Run `pnpm exec playwright test tests/browser/market.spec.ts` after building. The regular prepaid demo stays empty until received stock is priced and published. This finding covers the catalogue read path. Staff receiving, treasurer pricing screens and the full T04 milestone remain open.
+
+**Regression checks.** All 21 unit and 15 integration tests passed. Formatting, lint, type checking, contract comparison, the production build and direct schema comparisons passed. Windows blocked Prisma preflight and Playwright with `spawn EPERM`. Integration tests ran directly with Jest. The automated browser suite, visual error and sold-out states, and online dependency audit remain unverified. The npm registry refused the audit connection.
 
 ### L1. T03 progress notes omit existing implementation
 
