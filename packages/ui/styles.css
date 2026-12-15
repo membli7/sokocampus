@@ -604,3 +604,17 @@ th:last-child {
   min-height: 44px;
   cursor: pointer;
 }
+
+.produce-grid {
+  container-type: inline-size;
+}
+@container (min-width: 540px) {
+  .produce-grid > article:only-child {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    align-items: center;
+    align-content: center;
+  }
+  .produce-grid > article:only-child .crop {
+    grid-row: 1 / 4;
+  }
+}
