@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState, type FormEvent } from "react";
 import { Incoming } from "./incoming";
-import { ProduceBasket } from "./basket";
+import { Market } from "./market";
 import { GoogleButton } from "./google-button";
 import { api } from "@soko/client";
 import { Header, Heading, Button, Field, Alert, Status, Empty } from "@soko/ui";
@@ -219,11 +219,7 @@ export default function Page() {
           <section className="stack" aria-labelledby="workspace-title">
             {view === market ? (
               <>
-                <div className="market-empty">
-                  <ProduceBasket />
-                  <h2 id="workspace-title">No produce listed yet</h2>
-                  <p>Check back when the shop has received its next delivery.</p>
-                </div>
+                <Market />
                 <div className="pickup">
                   <svg
                     width="24"

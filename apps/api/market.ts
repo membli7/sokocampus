@@ -16,12 +16,12 @@ class MarketListing {
 @Controller("market")
 export class MarketController {
   @Get()
-  @ApiOkResponse({type:MarketListing,isArray:true})
+  @ApiOkResponse({ type: MarketListing, isArray: true })
   async browse(@Req() req: Request): Promise<MarketListing[]> {
     try {
       return await publishedStock(campus);
     } catch {
-      fail(req,503,"MARKET_UNAVAILABLE");
+      fail(req, 503, "MARKET_UNAVAILABLE");
     }
   }
 }

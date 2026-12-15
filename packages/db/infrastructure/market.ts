@@ -11,7 +11,10 @@ type Row = {
   available: Prisma.Decimal;
 };
 
-export async function publishedStock(cooperativeId: string, tx: Prisma.TransactionClient = database) {
+export async function publishedStock(
+  cooperativeId: string,
+  tx: Prisma.TransactionClient = database,
+) {
   const rows = await tx.$queryRaw<Row[]>`
     SELECT l.id, product.name, product.grade, product.unit, product.photoPath, l.price,
            SUM(b.onHand - b.reserved) AS available
@@ -27,14 +30,16 @@ export async function publishedStock(cooperativeId: string, tx: Prisma.Transacti
       AND pr.state='PURCHASED' AND d.accepted>0 AND b.quantity=d.accepted AND b.blocked=0
     GROUP BY l.id, product.name, product.grade, product.unit, product.photoPath, l.price
     ORDER BY product.name, product.grade, product.unit, l.id`;
-  return rows.map(({photoPath, price, available, ...item}) => {
+  return rows.map(({ photoPath, price, available, ...item }) => {
     const count = available.toNumber();
     if (!Number.isSafeInteger(count) || count < 0) throw Error("INVALID_STOCK");
     return {
       ...item,
       price: price.toFixed(2),
       available: count,
-      ...(photoPath && /^\/produce\/[a-z0-9_-]+\.(jpg|jpeg|webp|png)$/i.test(photoPath) ? {photo: photoPath} : {}),
+      ...(photoPath && /^\/produce\/[a-z0-9_-]+\.(jpg|jpeg|webp|png)$/i.test(photoPath)
+        ? { photo: photoPath }
+        : {}),
     };
   });
 }

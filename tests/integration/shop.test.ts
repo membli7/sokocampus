@@ -116,6 +116,10 @@ test("paid supplies are replay-safe, scoped, read-only and do not create invento
     await staff.http.get(path + "?cursor=invalid").expect(400);
     await staff.http.get(path + "?cursor=" + otherLine).expect(200, []);
     await staff.http.get(path + "?cursor=" + id).expect(200, []);
+    await request(app.getHttpServer())
+      .get("/api/v1/market?cooperativeId=" + other)
+      .expect("Cache-Control", "no-store")
+      .expect(200, []);
     await verifyPages(other, otherLine);
     const expected = [
       {

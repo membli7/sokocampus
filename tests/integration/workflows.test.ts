@@ -1,5 +1,5 @@
 import "./environment";
-import { database, post, token } from "@soko/db";
+import { database, post, token, publishedStock } from "@soko/db";
 import type { Role } from "@prisma/client";
 
 jest.setTimeout(60000);
@@ -130,6 +130,8 @@ test("one purchase traces through a delivery, buyer receipt, collection and both
           received: 40,
         },
       });
+      const market = () => publishedStock(scope.cooperativeId, tx);
+      expect(await market()).toEqual([]);
       const delivery = await tx.delivery.create({
         data: {
           ...scope,
@@ -161,9 +163,31 @@ test("one purchase traces through a delivery, buyer receipt, collection and both
           source: delivery.id,
         },
       });
+      expect(await market()).toEqual([]);
       const listing = await tx.listing.create({
-        data: { ...scope, productId, pricedById: treasurerId, price: "350.00", published: true },
+        data: { ...scope, productId, pricedById: treasurerId, price: "350.00", published: false },
       });
+      expect(await market()).toEqual([]);
+      const listingKey = { cooperativeId_id: { ...scope, id: listing.id } };
+      await tx.listing.update({ where: listingKey, data: { published: true } });
+      const item = {
+        id: listing.id,
+        name: "Tomatoes",
+        grade: "A",
+        unit: "box",
+        price: "350.00",
+        available: 40,
+      };
+      expect(await market()).toEqual([item]);
+      expect(await publishedStock("campus", tx)).toEqual([]);
+      const stockKey = { cooperativeId_id: { ...scope, id: batchId } };
+      await tx.batch.update({ where: stockKey, data: { blocked: true } });
+      expect(await market()).toEqual([]);
+      await tx.batch.update({ where: stockKey, data: { blocked: false, reserved: 40 } });
+      await tx.listing.update({ where: listingKey, data: { price: "360.50" } });
+      expect(await market()).toEqual([{ ...item, price: "360.50", available: 0 }]);
+      await tx.batch.update({ where: stockKey, data: { reserved: 0 } });
+      await tx.listing.update({ where: listingKey, data: { price: "350.00" } });
       const order = await tx.customerOrder.create({
         data: {
           ...scope,
@@ -200,6 +224,7 @@ test("one purchase traces through a delivery, buyer receipt, collection and both
       const where = { cooperativeId_id: { ...scope, id: orderId } };
       const batchWhere = { cooperativeId_id: { ...scope, id: batchId } };
       await tx.batch.update({ where: batchWhere, data: { reserved: 30 } });
+      expect(await market()).toEqual([{ ...item, available: 10 }]);
       await tx.pickupSlot.update({
         where: { cooperativeId_id: { ...scope, id: slotId } },
         data: { committed: 1 },

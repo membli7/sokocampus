@@ -95,11 +95,25 @@ export function PriceSummary({ label, amount }: { label: string; amount: string 
     </div>
   );
 }
-export function Product({ name, price, photo }: { name: string; price: string; photo?: string }) {
+export function Product({
+  name,
+  price,
+  photo,
+  unit = "box",
+  children,
+  onPhotoError,
+}: {
+  name: string;
+  price: string;
+  photo?: string;
+  unit?: string;
+  children?: ReactNode;
+  onPhotoError?: () => void;
+}) {
   return (
     <article className="panel stack">
       {photo ? (
-        <img className="crop" src={photo} alt={name} />
+        <img className="crop" src={photo} alt={name} onError={onPhotoError} />
       ) : (
         <div className="crop">
           <Wordmark />
@@ -107,7 +121,8 @@ export function Product({ name, price, photo }: { name: string; price: string; p
         </div>
       )}
       <h2>{name}</h2>
-      <PriceSummary label="Per box" amount={price} />
+      {children}
+      <PriceSummary label={"Per " + unit} amount={price} />
     </article>
   );
 }
