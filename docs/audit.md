@@ -2,9 +2,9 @@
 
 15 December 2026 · Campus Market and Shop Overview
 
-The review identified **2 high, 4 medium and 1 low** priority findings. No critical issue was confirmed within the scope reviewed. **H1 is fixed and verified.** Six findings remain open.
+The review identified **2 high, 4 medium and 1 low** priority findings. No critical issue was confirmed within the scope reviewed. **H1 and H2 are fixed and verified for the local demo.** Five findings remain open.
 
-H2 is the next open priority. T03 still requires its own acceptance checks.
+M1 is the next open priority. T03 still requires its own acceptance checks.
 
 ## High priority
 
@@ -24,15 +24,21 @@ Changing quantity, total cost or opening contribution separately produced the co
 
 **Regression checks.** Formatting, lint (informational findings), type checking, OpenAPI contract comparison and threaded production build passed. All 18 unit tests and 13 integration tests passed. Windows blocked Prisma preflight with `spawn EPERM`, so integration tests ran directly with `pnpm exec jest --runInBand dist/tests/integration --silent`. Direct schema-engine comparisons found no differences for demo, integration or E2E. Playwright also returned `spawn EPERM`. The npm registry connection was refused during `pnpm audit`. Browser and dependency checks remain unverified.
 
-### H2. Users behind the web proxy share authentication limits
+### H2. Shared authentication limits behind the proxy — fixed and verified
 
-[Identity controller, lines 195–219](../apps/api/identity.ts#L195-L219) · [Web proxy, lines 1–14](../apps/web/app/api/v1/proxy.ts#L1-L14) · T02
+[Identity controller](../apps/api/identity.ts) · [Web proxy](../apps/web/app/api/v1/proxy.ts) · [Regression test](../tests/integration/proxy-limits.test.ts) · [Local limits](identity.md#authentication-limits-in-the-local-demo) · T02
 
-The API counts requests by socket address. The web proxy connects to the API over loopback, so different users can exhaust the same allowance and temporarily block one another.
+**Reproduced on 15 December 2026.** The API grouped browsers under the proxy's loopback address. Once the first client exhausted its registration limit, the second client's first request returned HTTP 429 instead of the expected 409 for a reserved username.
 
-**Fix.** Apply per-client limits where the client address is known. Retain per-account limits and accept forwarded identity only from a trusted proxy.
+**Resolution.** The API signs the existing HttpOnly nonce cookie and verifies it before counting requests. Each browser profile has a separate allowance for general authentication, registration and Google attempts. Username and password-change limits still apply across browsers. Forwarded address headers are ignored.
 
-**Verify.** Exercise two distinct clients through the web proxy. Exceeding one client's limit should leave the other able to sign in to a separate account. Confirm repeated attempts against one account remain limited.
+**Verified.** The test used independent cookie sets through the web proxy function, a listening NestJS API and disposable MySQL data. The first client reached all three limits. The second retained its allowances and signed in successfully. A fresh client still received 429 for a username at its limit. A forged nonce returned 403. Google was disabled for the isolation test.
+
+**Reproduce** with the migrated integration database using `pnpm compile` followed by `pnpm exec jest --runInBand dist/tests/integration/proxy-limits.test.js --silent`.
+
+**Scope.** Clearing cookies starts a new browser allowance. Account limits persist until expiry or API restart. The single local API process holds the signing key and counters in memory. After a restart, refresh open pages. Public deployment would require additional network-level controls.
+
+**Regression checks.** All 18 unit and 14 integration tests passed. Formatting, lint, type checking, OpenAPI comparison and the threaded production build passed. Windows blocked Prisma preflight and Playwright with `spawn EPERM`. Direct schema comparisons found no differences for demo, integration or E2E. Integration tests ran directly with `pnpm exec jest --runInBand dist/tests/integration --silent`. The registry refused the dependency audit connection. Browser journeys and dependency advisories remain unverified.
 
 ## Medium priority
 

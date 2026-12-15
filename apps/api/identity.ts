@@ -1,4 +1,5 @@
 import { googleSubject } from "./google";
+import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import {
   Body,
   Controller,
@@ -104,6 +105,18 @@ function validate(req: Request, body: Command) {
 }
 @Controller("identity")
 export class IdentityController {
+  // The local proxy shares one socket address across browsers. Authenticate the
+  // existing nonce before using it as a client key, even on direct API calls.
+  private readonly nonceKey = randomBytes(32);
+  private signNonce(id: string) {
+    return id + createHmac("sha256", this.nonceKey).update(id).digest("hex").slice(0, 32);
+  }
+  private browserNonce(req: Request) {
+    const value = cookie(req, "nonce");
+    if (!value) return "";
+    const signed = this.signNonce(value.slice(0, 32));
+    return timingSafeEqual(Buffer.from(value), Buffer.from(signed)) ? value : "";
+  }
   private attempts = new Map<string, number[]>();
   private limit(req: Request, key: string, max: number) {
     const now = Date.now();
@@ -130,7 +143,7 @@ export class IdentityController {
     roles: Role[];
   }> {
     const account = await resolveSession(session(req));
-    const nonce = cookie(req, "nonce") || token();
+    const nonce = this.browserNonce(req) || this.signNonce(token().slice(0, 32));
     write(res, "nonce", nonce);
     return {
       ...(process.env.GOOGLE_CLIENT_ID && !account
@@ -179,7 +192,7 @@ export class IdentityController {
     @Body() body: Command,
   ) {
     const raw = session(req),
-      nonce = cookie(req, "nonce");
+      nonce = this.browserNonce(req);
     if (
       req.headers.origin !== "http://127.0.0.1:" + process.env.WEB_PORT ||
       !nonce ||
@@ -192,9 +205,10 @@ export class IdentityController {
       write(res, "soko", "");
       return { ok: true };
     }
-    this.limit(req, "ip:" + req.socket.remoteAddress, 30);
+    const client = digest(nonce);
+    this.limit(req, "browser:" + client, 30);
     if (action === "signup") {
-      this.limit(req, "signup:" + req.socket.remoteAddress, 6);
+      this.limit(req, "signup:" + client, 6);
       if (await resolveSession(raw)) fail(req, 409, "SIGNED_IN");
       if (!(await registerBuyer(username, password)))
         fail(req, 409, "USERNAME_UNAVAILABLE", { username: "Choose another username." });
@@ -203,7 +217,7 @@ export class IdentityController {
     if (action === "login" || action === "google") {
       let value: string | null;
       if (action === "google") {
-        this.limit(req, "google:" + req.socket.remoteAddress, 6);
+        this.limit(req, "google:" + client, 6);
         const clientId = process.env.GOOGLE_CLIENT_ID;
         if (!clientId) fail(req, 503, "GOOGLE_DISABLED");
         if (await resolveSession(raw)) fail(req, 409, "SIGNED_IN");

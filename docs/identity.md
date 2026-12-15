@@ -12,6 +12,12 @@ Run `pnpm dev`, open http://127.0.0.1:3100 and sign in with one username below. 
 
 The optional [incoming delivery demo](../README.md#review-incoming-deliveries) adds two inactive source identities without grants for the opening balance and supplier. Neither is a login. The fixture keeps historical procurement links internal. The staff and treasurer accounts may read incoming deliveries. Buyer registration does not grant this access.
 
+## Authentication limits in the local demo
+
+Two browser profiles can use the same local proxy independently. Tabs sharing cookies share one allowance. In a rolling minute the API accepts up to 30 validated identity commands per browser, including separate limits of six registrations and six Google attempts. Logout is exempt. Password sign-in is also limited to six attempts per username across browsers, and password changes to six per signed-in account. Successful attempts count. On HTTP 429, wait a minute before retrying.
+
+The API signs the existing HttpOnly nonce cookie and ignores forwarded address headers. The signing key and counters are local to one API process. Refresh the page after a restart to obtain a new nonce and CSRF value. Clearing cookies starts a new browser allowance while the account limits remain in force. A public deployment would also need traffic controls at a trusted network boundary.
+
 ## Buyer registration
 
 Open Sign up in the sign-in panel or visit /signup. Use a fictional username and a unique demo password. After confirmation, sign in from Campus market. Registered accounts persist across restarts and are removed by the disposable reset below.
