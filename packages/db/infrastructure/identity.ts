@@ -1,12 +1,11 @@
 import { randomBytes, scrypt, timingSafeEqual, createHash } from "node:crypto";
 import { Role, type Prisma } from "@prisma/client";
-import { database } from "./index";
+import { database } from "./database";
+import { validName, validPassword } from "../domain/identity";
 export { Role };
 export const campus = "campus";
 export const token = () => randomBytes(32).toString("hex");
 export const digest = (value: string) => createHash("sha256").update(value).digest("hex");
-export const validName = (name: string) => /^[a-z][a-z0-9-]{2,39}$/.test(name);
-export const validPassword = (value: string) => value.length >= 12 && value.length <= 128;
 function key(value: string, salt: string) {
   return new Promise<Buffer>((resolve, reject) =>
     scrypt(value, salt, 64, { N: 131072, r: 8, p: 1, maxmem: 160 * 1024 * 1024 }, (err, data) =>

@@ -1,5 +1,20 @@
 # SokoCampus delivery checklist
 
+## Architecture rollout
+
+Use the [phase definitions and acceptance checks](docs/architecture.md) alongside the delivery milestones. The two numbering systems track architecture and product delivery separately.
+
+- [ ] Phase 1 — Layer boundaries
+- [ ] Phase 2 — Authentication and authorisation
+- [ ] Phase 3 — Inventory and finance
+- [ ] Phase 4 — Outbox and workers
+- [ ] Phase 5 — Checkout and collection
+- [ ] Phase 6 — Reconciliation
+- [ ] Phase 7 — Live notifications
+- [ ] Phase 8 — Offline public assets
+- [ ] Phase 9 — Operations and recovery
+- [ ] Phase 10 — Performance and selective caching
+
 Build one Next.js and NestJS application with shared accounts, one MySQL/InnoDB database and one campus pickup point. Trace each batch from receipt in Shop Overview through checkout in Campus Market to collection and the shop's profit report.
 
 | Module | Users | Workflow |

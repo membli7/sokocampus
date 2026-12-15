@@ -1,6 +1,6 @@
 import type { Prisma } from "@prisma/client";
 import { digest } from "./identity";
-import { cents, decimal, posting, type EntryType } from "./posting";
+import { cents, decimal, posting, type EntryType } from "../domain/posting";
 
 type Event = {
   cooperativeId: string;

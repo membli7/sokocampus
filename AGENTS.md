@@ -1,5 +1,7 @@
 # SokoCampus engineering standards
 
+Follow the [architecture decisions](docs/architecture.md). Keep business rules independent of NestJS and Prisma. Inject persistence adapters into application functions and check role and record scope before fetching data. Apply the release scope in task.md. Preserve My chama records while that view remains deferred.
+
 Read [the delivery checklist](task.md) and any instructions closer to the files you edit. This file defines the rules that apply across milestones. Use the [README](README.md) for project scope, assumptions and the demonstration.
 
 ## Working in this repository

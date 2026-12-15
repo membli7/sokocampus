@@ -1,20 +1,16 @@
-import { PrismaClient } from "@prisma/client";
-export const database = new PrismaClient({ datasourceUrl: process.env.DATABASE_URL });
-
-export async function ready() {
-  try {
-    await database.workerHeartbeat.findFirst({ select: { lastSeenAt: true } });
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-export async function heartbeat() {
-  await database.$executeRaw`INSERT INTO WorkerHeartbeat (name,lastSeenAt) VALUES ('worker', UTC_TIMESTAMP(3))
- ON DUPLICATE KEY UPDATE lastSeenAt=UTC_TIMESTAMP(3)`;
-}
-export * from "./identity";
-export * from "./posting";
-export * from "./ledger";
-export * from "./supply";
+import { listIncoming } from "./application/incoming";
+import { credentials } from "./application/credentials";
+import { resolveSession } from "./infrastructure/identity";
+import { paidLines } from "./infrastructure/supply";
+import { credentialStore } from "./infrastructure/sessions";
+export const incomingDeliveries = listIncoming({ session: resolveSession, paidLines });
+export const accounts = credentials(credentialStore);
+export { logout, issueSession } from "./infrastructure/sessions";
+export * from "./infrastructure/database";
+export * from "./infrastructure/identity";
+export * from "./domain/identity";
+export * from "./domain/posting";
+export * from "./infrastructure/ledger";
+export * from "./infrastructure/fixture";
+export { listIncoming } from "./application/incoming";
+export { outstanding } from "./domain/supply";

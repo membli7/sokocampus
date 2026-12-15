@@ -1,5 +1,7 @@
 # SokoCampus
 
+See the [architecture and ten-phase roadmap](docs/architecture.md) for the modular monolith, process boundaries and verification plan. The [delivery checklist](task.md) tracks actual progress.
+
 SokoCampus connects one campus shop and its buyers through two views. Both use the same accounts, stock records and pickup point.
 
 | View | Who uses it | Planned workflow |

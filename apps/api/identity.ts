@@ -13,12 +13,10 @@ import {
 import { ApiBody, ApiOkResponse, ApiHeader } from "@nestjs/swagger";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import {
-  campus,
-  database,
+  accounts,
+  logout,
+  issueSession,
   digest,
-  hashPassword,
-  lockAccount,
-  matches,
   registerBuyer,
   googleBuyer,
   resolveSession,
@@ -192,7 +190,7 @@ export class IdentityController {
       fail(req, 403, "REFRESH");
     const { action, username, password, next } = validate(req, body);
     if (action === "logout") {
-      await database.session.deleteMany({ where: { digest: digest(raw) } });
+      await logout(raw);
       write(res, "soko", "");
       return { ok: true };
     }
@@ -205,7 +203,7 @@ export class IdentityController {
       return { ok: true };
     }
     if (action === "login" || action === "google") {
-      let account: Awaited<ReturnType<typeof googleBuyer>>;
+      let value: string | null;
       if (action === "google") {
         this.limit(req, "google:" + req.socket.remoteAddress, 6);
         const clientId = process.env.GOOGLE_CLIENT_ID;
@@ -217,63 +215,22 @@ export class IdentityController {
           digest("google:" + nonce),
         );
         if (!subject) fail(req, 401, "INVALID_GOOGLE");
-        account = await googleBuyer(subject);
+        const account = await googleBuyer(subject);
+        value = account ? await issueSession(account, raw) : null;
       } else {
         this.limit(req, "login:" + username, 6);
-        account = await database.account.findUnique({ where: { username } });
-        if (
-          account?.passwordHash.startsWith("google:") ||
-          !(await matches(password, account?.passwordHash))
-        )
-          fail(req, 401, "INVALID_LOGIN");
+        value = await accounts.login(username, password, raw);
       }
-      if (!account) fail(req, 401, "INVALID_LOGIN");
-      const authenticated = account;
-      const value = token();
-      await database.$transaction(async (tx) => {
-        await lockAccount(tx, authenticated.id);
-        const active = await tx.account.findFirst({
-          where: {
-            id: authenticated.id,
-            passwordHash: authenticated.passwordHash,
-            memberships: { some: { cooperativeId: campus, active: true, grants: { some: {} } } },
-          },
-        });
-        if (!active) fail(req, 401, "INVALID_LOGIN");
-        await tx.session.deleteMany({
-          where: { OR: [{ digest: digest(raw) }, { expiresAt: { lte: new Date() } }] },
-        });
-        await tx.session.create({
-          data: {
-            digest: digest(value),
-            accountId: authenticated.id,
-            expiresAt: new Date(Date.now() + 28800000),
-          },
-        });
-      });
+      if (!value) fail(req, 401, "INVALID_LOGIN");
       write(res, "soko", value);
     } else {
       const actor = await resolveSession(raw);
       if (!actor) fail(req, 401, "SIGN_IN");
       this.limit(req, "change:" + actor.id, 6);
-      const account = await database.account.findUniqueOrThrow({ where: { id: actor.id } });
-      if (
-        account.passwordHash.startsWith("google:") ||
-        !(await matches(password, account.passwordHash))
-      )
-        fail(req, 401, "CURRENT_PASSWORD");
-      if (password === next)
-        fail(req, 400, "NEW_PASSWORD", { newPassword: "Choose a different password." });
-      const passwordHash = await hashPassword(next);
-      await database.$transaction(async (tx) => {
-        await lockAccount(tx, actor.id);
-        if (!(await resolveSession(raw, tx))) fail(req, 401, "SIGN_IN");
-        await tx.account.update({ where: { id: actor.id }, data: { passwordHash } });
-        await tx.session.deleteMany({ where: { accountId: actor.id } });
-        await tx.identityAudit.create({
-          data: { actor: actor.id, subject: actor.username, action: "password" },
-        });
-      });
+      const result = await accounts.change(actor.id, raw, password, next);
+      if (result === "NEW_PASSWORD")
+        fail(req, 400, result, { newPassword: "Choose a different password." });
+      if (result !== "OK") fail(req, 401, result);
       write(res, "soko", "");
     }
     return { ok: true };
