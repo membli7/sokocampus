@@ -2,10 +2,20 @@ import { database } from "./database";
 
 import { post } from "./ledger";
 
+const opening = "opening-001";
+const capitalAmount = "15000.00";
+const terms = { quantity: 40, totalCost: "10000.00" };
+const productTerms = { name: "Tomatoes", grade: "A", unit: "box" };
+const quoteTerms = { revision: 1, maximum: terms.quantity, unitPrice: "250.00", delivery: "0.00" };
+const proposalTerms = { ...terms, sellingPrice: "350.00", threshold: 1, eligibleCount: 1 };
+
 // Called only from the local demo command and isolated tests. No public purchase route.
 export async function supplyFixture(cooperativeId: string, treasurer: string, operator: string) {
   const scope = { cooperativeId };
   const source = "supply-001";
+  const suffix = cooperativeId === "campus" ? "" : " " + cooperativeId.slice(0, 12);
+  const memberName = "Opening capital" + suffix;
+  const farmerName = "Mwangaza Farm" + suffix;
   return database.$transaction(
     async (tx) => {
       await tx.$queryRaw`SELECT id FROM Cooperative WHERE id=${cooperativeId} FOR UPDATE`;
@@ -17,11 +27,65 @@ export async function supplyFixture(cooperativeId: string, treasurer: string, op
           grants: { some: { role: "TREASURER" } },
         },
       });
-      const previous = await tx.purchaseLine.findFirst({
-        where: { ...scope, purchase: { journal: { kind: "purchase", source } } },
-      });
-      if (previous) return previous.id;
-      if (await tx.journal.count({ where: scope })) throw Error("Requires an unused demo ledger");
+      // Compare original sources only. Later receipts, refunds and balances may change.
+      if (await tx.journal.findFirst({ where: scope, select: { id: true } })) {
+        const original = await tx.contribution.findFirst({
+          where: {
+            ...scope,
+            reference: opening,
+            amount: capitalAmount,
+            member: { account: { username: memberName } },
+            journal: {
+              source: opening,
+              kind: "capital",
+              amount: capitalAmount,
+              debit: "cash",
+              credit: "memberCapital",
+            },
+          },
+          select: { memberId: true, recordedById: true, journal: { select: { actorId: true } } },
+        });
+        if (!original || original.recordedById !== original.journal.actorId)
+          throw Error("SUPPLY_FIXTURE_CONFLICT");
+        const paidById = original.recordedById;
+        const previous = await tx.purchaseLine.findFirst({
+          where: {
+            ...scope,
+            ...terms,
+            purchase: {
+              paidById,
+              journal: {
+                source,
+                kind: "purchase",
+                amount: terms.totalCost,
+                actorId: paidById,
+                debit: "advances",
+                credit: "cash",
+              },
+              proposal: {
+                ...proposalTerms,
+                state: "PURCHASED",
+                treasurerId: paidById,
+                quote: {
+                  ...quoteTerms,
+                  series: source,
+                  product: productTerms,
+                  farmer: { account: { username: farmerName } },
+                },
+                eligibleVoterProposalRows: {
+                  some: {
+                    memberId: original.memberId,
+                    voteEligibilityRows: { some: { approve: true } },
+                  },
+                },
+              },
+            },
+          },
+          select: { id: true },
+        });
+        if (!previous) throw Error("SUPPLY_FIXTURE_CONFLICT");
+        return previous.id;
+      }
       const context = { ...scope, actorId, command: "supply-fixture-v1" };
       // Legacy foreign keys require a capital source and a supplier. Neither can sign in.
       async function sourceParty(label: string) {
@@ -34,15 +98,14 @@ export async function supplyFixture(cooperativeId: string, treasurer: string, op
         });
         return party.id;
       }
-      const suffix = cooperativeId === "campus" ? "" : " " + cooperativeId.slice(0, 12);
-      const memberId = await sourceParty("Opening capital" + suffix);
-      const farmerId = await sourceParty("Mwangaza Farm" + suffix);
+      const memberId = await sourceParty(memberName);
+      const farmerId = await sourceParty(farmerName);
       const capital = await post(tx, {
         ...context,
-        source: "opening-001",
-        key: "opening-001",
+        source: opening,
+        key: opening,
         kind: "capital",
-        amount: "15000.00",
+        amount: capitalAmount,
       });
       await tx.contribution.create({
         data: {
@@ -55,7 +118,7 @@ export async function supplyFixture(cooperativeId: string, treasurer: string, op
         },
       });
       const product = await tx.product.create({
-        data: { ...scope, name: "Tomatoes", grade: "A", unit: "box" },
+        data: { ...scope, ...productTerms },
       });
       const quote = await tx.farmerQuote.create({
         data: {
@@ -63,22 +126,15 @@ export async function supplyFixture(cooperativeId: string, treasurer: string, op
           productId: product.id,
           farmerId,
           series: source,
-          revision: 1,
-          maximum: 40,
-          unitPrice: "250.00",
-          delivery: "0.00",
+          ...quoteTerms,
         },
       });
-      const terms = { quantity: 40, totalCost: "10000.00" };
       const proposal = await tx.proposal.create({
         data: {
           ...scope,
-          ...terms,
+          ...proposalTerms,
           quoteId: quote.id,
           treasurerId: actorId,
-          sellingPrice: "350.00",
-          threshold: 1,
-          eligibleCount: 1,
           publishedAt: new Date(),
           deadline: new Date(Date.now() + 86400000),
           state: "PURCHASED",

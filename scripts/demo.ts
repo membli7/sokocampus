@@ -75,9 +75,11 @@ async function run() {
     await database.$disconnect();
   }
 }
-run().catch(() => {
+run().catch((error: unknown) => {
   console.error(
-    "Demo command failed. Check the local database, account, roles and password requirements in docs/identity.md.",
+    error instanceof Error && error.message === "SUPPLY_FIXTURE_CONFLICT"
+      ? "SUPPLY_FIXTURE_CONFLICT. Existing records do not match cases A and B. Review the opening contribution and paid supply order. No records changed."
+      : "Demo command failed. Check the local database, account, roles and password requirements in docs/identity.md.",
   );
   process.exitCode = 1;
 });

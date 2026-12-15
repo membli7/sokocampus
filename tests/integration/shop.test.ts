@@ -35,6 +35,7 @@ test("paid supplies are replay-safe, scoped, read-only and do not create invento
     const run = () => supplyFixture(campus, finance.username, "test");
     const [id, replay] = await Promise.all([run(), run()]);
     expect(id).toBe(replay);
+    expect(await run()).toBe(id);
     const balance = await database.fund.findUniqueOrThrow({ where });
     expect([balance.cash, balance.advances, balance.inventory].map((x) => x.toFixed(2))).toEqual([
       "5000.00",
@@ -57,7 +58,50 @@ test("paid supplies are replay-safe, scoped, read-only and do not create invento
         },
       },
     });
-    await supplyFixture(other, other, "test");
+    const retry = () => supplyFixture(other, other, "test");
+    const [otherLine, concurrent] = await Promise.all([retry(), retry()]);
+    expect(concurrent).toBe(otherLine);
+    expect(await retry()).toBe(otherLine);
+    const scope = { cooperativeId: other };
+    const lineKey = { cooperativeId_id: { ...scope, id: otherLine } };
+    // Only change the disposable cooperative created by this test.
+    const snapshot = async () => ({
+      line: await database.purchaseLine.findUniqueOrThrow({ where: lineKey }),
+      contribution: await database.contribution.findMany({ where: scope }),
+      journal: await database.journal.findMany({ where: scope, orderBy: { id: "asc" } }),
+      fund: await database.fund.findUniqueOrThrow({ where: scope }),
+      audits: await database.identityAudit.count({ where: { subject: otherLine } }),
+    });
+    const fresh = await snapshot();
+    expect(fresh.journal.map((j) => [j.source, j.amount.toFixed(2)])).toEqual(
+      expect.arrayContaining([
+        ["opening-001", "15000.00"],
+        ["supply-001", "10000.00"],
+      ]),
+    );
+    expect(fresh.journal).toHaveLength(2);
+    expect(fresh.audits).toBe(1);
+    async function expectConflict() {
+      const before = await snapshot();
+      await expect(retry()).rejects.toThrow("SUPPLY_FIXTURE_CONFLICT");
+      expect(await snapshot()).toEqual(before);
+    }
+    for (const data of [{ quantity: 39 }, { totalCost: "9999.99" }]) {
+      await database.purchaseLine.update({ where: lineKey, data });
+      await expectConflict();
+      await database.purchaseLine.update({
+        where: lineKey,
+        data: { quantity: 40, totalCost: "10000.00" },
+      });
+    }
+    await database.contribution.updateMany({ where: scope, data: { amount: "14999.99" } });
+    await expectConflict();
+    await database.contribution.updateMany({ where: scope, data: { amount: "15000.00" } });
+    // Later fulfilment counters are not part of the original paid terms.
+    await database.purchaseLine.update({ where: lineKey, data: { received: 3, refunded: 1 } });
+    const progressed = await snapshot();
+    expect(await retry()).toBe(otherLine);
+    expect(await snapshot()).toEqual(progressed);
     const expected = [
       {
         id,
