@@ -14,3 +14,4 @@ export async function heartbeat() {
   await database.$executeRaw`INSERT INTO WorkerHeartbeat (name,lastSeenAt) VALUES ('worker', UTC_TIMESTAMP(3))
  ON DUPLICATE KEY UPDATE lastSeenAt=UTC_TIMESTAMP(3)`;
 }
+export const disconnect = () => database.$disconnect();
