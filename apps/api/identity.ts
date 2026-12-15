@@ -13,6 +13,7 @@ import {
 import { ApiBody, ApiOkResponse, ApiHeader } from "@nestjs/swagger";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import {
+  hasGrant,
   accounts,
   logout,
   issueSession,
@@ -35,12 +36,10 @@ export function fail(
   throw new HttpException({ code, fieldErrors, requestId: req.requestId }, status);
 }
 function cookie(req: Request, name: string) {
-  return (
-    req.headers.cookie
-      ?.split(/; */)
-      .find((s) => s.startsWith(name + "="))
-      ?.slice(name.length + 1) ?? ""
-  );
+  const values =
+    req.headers.cookie?.split(/; */).filter((part) => part.startsWith(name + "=")) ?? [];
+  const value = values.length === 1 ? values[0]?.slice(name.length + 1) : undefined;
+  return value && /^[a-f0-9]{64}$/.test(value) ? value : "";
 }
 export const session = (req: Request) => cookie(req, "soko");
 function write(res: ServerResponse, name: string, value: string) {
@@ -152,8 +151,7 @@ export class IdentityController {
   ) {
     const actor = await resolveSession(session(req));
     if (!actor) fail(req, 401, "SIGN_IN");
-    if (actor.cooperativeId !== cooperative || !actor.roles.some((value) => value === role))
-      fail(req, 403, "DENIED");
+    if (!hasGrant(actor, cooperative, role)) fail(req, 403, "DENIED");
     return { ok: true };
   }
 

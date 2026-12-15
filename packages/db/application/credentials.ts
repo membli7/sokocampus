@@ -1,6 +1,8 @@
+import { permits, type Principal } from "../domain/access";
 type Credential = { id: string; passwordHash: string };
 type Ports = {
   find: (username: string) => Promise<Credential | null>;
+  session: (raw: string) => Promise<Principal | null>;
   byId: (id: string) => Promise<Credential | null>;
   verify: (input: string, hash?: string) => Promise<boolean>;
   hash: (input: string) => Promise<string>;
@@ -16,6 +18,8 @@ export function credentials(store: Ports) {
       return local && valid ? store.issue(account, raw) : null;
     },
     async change(id: string, raw: string, password: string, next: string) {
+      const actor = await store.session(raw);
+      if (!actor || !permits(actor, actor.cooperativeId, "password.change", id)) return "SIGN_IN";
       const account = await store.byId(id);
       if (
         !account ||

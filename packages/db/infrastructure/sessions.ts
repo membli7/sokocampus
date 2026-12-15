@@ -39,6 +39,7 @@ export async function issueSession(account: { id: string; passwordHash: string }
   });
 }
 export const credentialStore = {
+  session: resolveSession,
   find: (username: string) => database.account.findUnique({ where: { username }, select }),
   byId: (id: string) => database.account.findUnique({ where: { id }, select }),
   verify: matches,

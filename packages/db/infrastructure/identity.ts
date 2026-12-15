@@ -19,7 +19,7 @@ export async function hashPassword(value: string) {
   return salt + ":" + (await key(value, salt)).toString("hex");
 }
 export async function matches(value: string, hash?: string) {
-  const [salt, expected] = hash?.split(":") ?? [];
+  const [salt, expected] = hash && /^[0-9a-f]{32}:[0-9a-f]{128}$/.test(hash) ? hash.split(":") : [];
   const actual = await key(value, salt ?? token());
   return !!expected && timingSafeEqual(actual, Buffer.from(expected, "hex"));
 }
@@ -27,15 +27,17 @@ export async function lockAccount(tx: Prisma.TransactionClient, id: string) {
   await tx.$queryRaw`SELECT id FROM Account WHERE id=${id} FOR UPDATE`;
 }
 export async function resolveSession(raw: string, tx: Prisma.TransactionClient = database) {
-  if (!raw) return null;
+  if (!/^[a-f0-9]{64}$/.test(raw)) return null;
   const session = await tx.session.findFirst({
     where: { digest: digest(raw), expiresAt: { gt: new Date() } },
-    include: {
+    select: {
       account: {
-        include: {
+        select: {
+          id: true,
+          username: true,
           memberships: {
             where: { active: true, cooperativeId: campus },
-            include: { grants: true },
+            select: { cooperativeId: true, grants: { select: { role: true } } },
           },
         },
       },

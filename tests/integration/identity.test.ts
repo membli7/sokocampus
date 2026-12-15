@@ -1,7 +1,7 @@
 import "./environment";
 import request from "supertest";
 import { createApi } from "@soko/api";
-import { fixtures, Role, database, manage, token, hashPassword } from "@soko/db";
+import { accounts, digest, fixtures, Role, database, manage, token, hashPassword } from "@soko/db";
 jest.setTimeout(60000);
 const password = token(),
   prefix = "test-" + token().slice(0, 8);
@@ -142,4 +142,30 @@ test("public registration grants only buyer access and preserves existing creden
   await guest.http.get(path + "/campus/TREASURER").expect(403);
   await guest.command({ ...body, username: prefix + "other" }, 409);
   await guest.command({ action: "logout" });
+});
+
+test("credential change is bound to the session owner before the account lookup", async () => {
+  const username = prefix + "own",
+    other = prefix + "target";
+  await manage("tests", "create", username, ["STAFF"], password);
+  await manage("tests", "create", other, ["BUYER"], password);
+  const raw = token();
+  const account = await database.account.findUniqueOrThrow({ where: { username } });
+  const target = await database.account.findUniqueOrThrow({ where: { username: other } });
+  await database.session.create({
+    data: { digest: digest(raw), accountId: account.id, expiresAt: new Date(Date.now() + 60000) },
+  });
+  const lookup = jest.spyOn(database.account, "findUnique");
+  try {
+    expect(await accounts.change(target.id, raw, password, token())).toBe("SIGN_IN");
+    expect(lookup).not.toHaveBeenCalled();
+  } finally {
+    lookup.mockRestore();
+  }
+  await request(api.app.getHttpServer())
+    .get(path + "/campus/STAFF")
+    .set("Cookie", "soko=" + raw + "; soko=" + token())
+    .expect(401);
+  const result = await database.account.findUniqueOrThrow({ where: { id: target.id } });
+  expect(result.passwordHash === target.passwordHash).toBe(true);
 });

@@ -42,7 +42,7 @@ test("the incoming use case authorises before reading and hides settled lines", 
   };
   const paidLines = jest.fn(async (_scope: string) => [line, { ...line, id: "2", refunded: 2 }]);
   const load = listIncoming({
-    session: async (raw) => (raw ? { cooperativeId: "campus", roles: [raw] } : null),
+    session: async (raw) => (raw ? { id: "actor", cooperativeId: "campus", roles: [raw] } : null),
     paidLines,
   });
   expect(await load("")).toBe("SIGN_IN");

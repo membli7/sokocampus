@@ -9,6 +9,7 @@ export { logout, issueSession } from "./infrastructure/sessions";
 export * from "./infrastructure/database";
 export * from "./infrastructure/identity";
 export * from "./domain/identity";
+export * from "./domain/access";
 export * from "./domain/posting";
 export * from "./infrastructure/ledger";
 export * from "./infrastructure/fixture";
