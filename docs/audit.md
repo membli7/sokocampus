@@ -2,9 +2,9 @@
 
 15 December 2026 · Campus Market and Shop Overview
 
-The review identified **2 high, 4 medium and 1 low** priority findings. No critical issue was confirmed within the scope reviewed. **H1, H2 and M1 are fixed and verified for the local demo.** Four findings remain open.
+The review identified **2 high, 4 medium and 1 low** priority findings. No critical issue was confirmed within the scope reviewed. **H1, H2 and M1 are verified. M2 passed database and HTTP checks.** Its browser walkthrough remains open. Three findings await implementation.
 
-M2 is the next open priority. T03 still requires its own acceptance checks.
+M3 is the next unstarted priority. T03 still requires its own acceptance checks.
 
 ## High priority
 
@@ -56,15 +56,21 @@ Changing quantity, total cost or opening contribution separately produced the co
 
 **Regression checks.** All 18 unit and 15 integration tests passed. Formatting, lint (informational findings), type checking, contract comparison and the threaded production build passed. Windows blocked the Prisma preflight and Playwright with `spawn EPERM`. Direct schema comparisons found no differences for demo, integration or E2E. The integration suite ran with `pnpm exec jest --runInBand dist/tests/integration --silent`. The registry refused the dependency audit connection. Browser and dependency checks remain unverified.
 
-### M2. Incoming deliveries load completed purchase history
+### M2. Incoming delivery history — database and HTTP checks passed
 
-[Supply query](../packages/db/infrastructure/supply.ts) · [Incoming deliveries](../packages/db/application/incoming.ts) · T03–T04
+[Supply query](../packages/db/infrastructure/supply.ts) · [Incoming deliveries](../packages/db/application/incoming.ts) · [Shop screen](../apps/web/app/incoming.tsx) · [Regression tests](../tests/integration/shop.test.ts) · T03–T04
 
-The adapter loads every paid line in the cooperative. The application then removes fully received or refunded lines. Query and memory costs grow with historical purchases.
+**Resolved on 15 December 2026.** The adapter previously fetched every paid line before removing completed records. MySQL now restricts the cooperative, paid state and positive outstanding quantity before returning up to 21 rows. The API serves 20 and uses the extra row to decide whether to send `X-Next-Cursor`. The next GET uses `?cursor=<last line ID>`. A settled line can still anchor a page. A foreign cursor returns no rows.
 
-**Fix.** Filter outstanding lines in the scoped database query before applying cursor pagination. Preserve deterministic ordering by creation time and ID.
+**Database verification.** On MySQL 8.4.11, the test mixed partial, open, fully received and refund-settled lines with tied timestamps. Page two retained the correct order after the last item on page one settled. A buyer was denied before cursor validation. A malformed staff cursor returned 400. The test rolls back the extra lines. Run `pnpm compile` and `pnpm exec jest --runInBand dist/tests/integration/shop.test.js` on migrated disposable data.
 
-**Verify.** Mix open, partial, completed and refunded lines across two cooperatives. Check page boundaries for omissions or duplicates and inspect the query plan with EXPLAIN.
+**Query plan.** The initial plan sorted joined rows. After directing MySQL to the cooperative, creation time and ID index, `EXPLAIN FORMAT=TREE` showed an index lookup on page one and an index range scan on page two, both limited to 21 with no separate sort. The database may still inspect settled rows. No production latency claim is made.
+
+**Migration.** Applied [202612150001_incoming_index](../prisma/migrations/202612150001_incoming_index/migration.sql) on a fresh database and upgraded demo, integration and E2E. Direct schema comparisons found no differences. Use `pnpm db:migrate` and `pnpm db:test` for other local setups. Retain the additive index on application rollback. If missing, reapply the reviewed index in a forward migration after checking existing indexes.
+
+**HTTP and browser evidence.** The running Next.js proxy and NestJS API returned 20 then 2 distinct lines for a fictional treasurer, with no final cursor. To finish the screen check, use a disposable fixture with more than 20 outstanding lines. In Shop overview → Incoming deliveries, use Next deliveries and Previous deliveries at 360px and 1440px. Verify keyboard focus, line order and overflow. Windows blocked Playwright startup and Chromium closed before rendering, so visual and keyboard behavior remain unverified.
+
+**Regression checks.** All 33 unit and integration tests passed across 11 suites using direct Jest after Windows blocked Prisma preflight. Formatting, lint, type checking, OpenAPI contract comparison and the threaded production build passed. The npm registry refused the dependency audit connection.
 
 ### M3. Expired authentication counters remain in memory
 
