@@ -1,4 +1,4 @@
-import { disconnect, heartbeat } from "@soko/db";
+import { disconnect, heartbeat, heartbeatIntervalMs } from "@soko/db";
 import { randomUUID } from "node:crypto";
 let stopped = false;
 let timer: NodeJS.Timeout | undefined;
@@ -18,7 +18,7 @@ async function tick() {
       durationMs: Math.round(performance.now() - start),
     }),
   );
-  if (!stopped) timer = setTimeout(tick, 15000);
+  if (!stopped) timer = setTimeout(tick, heartbeatIntervalMs);
 }
 function close() {
   stopped = true;

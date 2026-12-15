@@ -34,6 +34,40 @@ test("uses a migrated InnoDB fixture and one heartbeat row", async () => {
   await http.get("/api/v1/openapi.json").expect(200, JSON.parse(JSON.stringify(api.schema)));
   await http.get("/health/live").expect(404);
 });
+test("readiness requires a recent worker heartbeat and recovers on the next tick", async () => {
+  const http = request(api.app.getHttpServer());
+  const path = "/api/v1/health/ready";
+  async function unavailable() {
+    const response = await http.get(path).expect(503).expect("Cache-Control", "no-store");
+    expect(response.body).toEqual({
+      code: "NOT_READY",
+      fieldErrors: {},
+      requestId: response.headers["x-request-id"],
+    });
+    await http.get("/api/v1/health/live").expect(200, { status: "alive" });
+  }
+  const other = "test-unrelated-worker";
+  try {
+    await database.workerHeartbeat.deleteMany({ where: { name: "worker" } });
+    await unavailable();
+    await database.$executeRaw`INSERT INTO WorkerHeartbeat (name,lastSeenAt)
+      VALUES (${other}, UTC_TIMESTAMP(3)) ON DUPLICATE KEY UPDATE lastSeenAt=UTC_TIMESTAMP(3)`;
+    await unavailable();
+    await heartbeat();
+    await http.get(path).expect(200, { status: "ready" });
+    await database.$executeRaw`UPDATE WorkerHeartbeat SET lastSeenAt=UTC_TIMESTAMP(3) - INTERVAL 30 SECOND WHERE name='worker'`;
+    await http.get(path).expect(200, { status: "ready" });
+    await database.$executeRaw`UPDATE WorkerHeartbeat SET lastSeenAt=UTC_TIMESTAMP(3) - INTERVAL 45 SECOND WHERE name='worker'`;
+    await unavailable();
+    await database.$executeRaw`UPDATE WorkerHeartbeat SET lastSeenAt=UTC_TIMESTAMP(3) + INTERVAL 1 MINUTE WHERE name='worker'`;
+    await unavailable();
+    await heartbeat();
+    await http.get(path).expect(200, { status: "ready" });
+  } finally {
+    await database.workerHeartbeat.deleteMany({ where: { name: other } });
+    await heartbeat();
+  }
+});
 test("a missing table fails readiness without exposing diagnostics or breaking liveness", async () => {
   const http = request(api.app.getHttpServer());
   await database.$executeRaw`RENAME TABLE WorkerHeartbeat TO OfflineHeartbeat`;
