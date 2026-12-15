@@ -1,4 +1,4 @@
-import { database, heartbeat } from "@soko/db";
+import { disconnect, heartbeat } from "@soko/db";
 import { randomUUID } from "node:crypto";
 let stopped = false;
 let timer: NodeJS.Timeout | undefined;
@@ -23,7 +23,7 @@ async function tick() {
 function close() {
   stopped = true;
   clearTimeout(timer);
-  void database.$disconnect();
+  void disconnect();
 }
 process.once("SIGINT", close);
 process.once("SIGTERM", close);

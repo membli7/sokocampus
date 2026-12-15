@@ -1,11 +1,11 @@
 import { createApi } from "./app";
-import { database } from "@soko/db";
+import { disconnect } from "@soko/db";
 async function start() {
   const { app } = await createApi();
   await app.listen(Number(process.env.API_PORT), "127.0.0.1");
   async function close() {
     await app.close();
-    await database.$disconnect();
+    await disconnect();
   }
   process.once("SIGTERM", close);
   process.once("SIGINT", close);
