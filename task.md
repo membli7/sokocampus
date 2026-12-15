@@ -128,11 +128,35 @@ Inspected /signup at 360 x 800 and 1440 x 1024. The isolated browser walkthrough
 
 **Acceptance checks** — Verify [cases A and B](#financial-acceptance-fixture). Run setup twice without duplicating cash, advances or deliveries. Confirm no stock is for sale before receipt. Deny buyers and unrelated accounts access to deliveries by direct URL and API. Confirm staff cannot change supplier payments or prices. Test unbalanced entries, duplicate sources, changed retry inputs and rollback. Complete the walkthrough without a member or farmer login.
 
-**Partial verification on 14 December 2026**
+**Status on 15 December 2026 - implemented, acceptance still open**
+
+The [demo fixture](packages/db/infrastructure/fixture.ts) creates the opening contribution and prepaid purchase in one transaction. The [shop API](apps/api/shop.ts) serves scoped, outstanding lines to the [incoming deliveries screen](apps/web/app/incoming.tsx). Expanding a line is read-only. Recording a receipt belongs to T04.1.
+
+| Check | Evidence from disposable MySQL 8.4.11 and Chrome |
+| --- | --- |
+| Opening funds and prepayment | One KSh 15,000.00 capital entry and one KSh 10,000.00 purchase. Two successive setup runs each left two journal entries, one line, KSh 5,000.00 cash, KSh 10,000.00 advances, zero inventory and no batches. Concurrent retries also returned the same ID. |
+| Incoming deliveries | Staff saw the empty queue before setup. Staff and treasurer then saw Mwangaza Farm, Grade A Tomatoes, supply-001. Enter expanded the paid line showing 40 boxes ordered, 0 received, 0 refunded and 40 outstanding. No member or farmer login was needed. |
+| Market | The market API returned an empty array after both runs. Campus market displayed "No produce listed yet" before receipt. |
+| Access | Chrome denied the direct shop URL to a visitor and a buyer. The API returned 401 for anonymous and suspended sessions and 403 for a buyer. Foreign cursors returned no rows. The role policy denied cross-cooperative reads and staff pricing. Staff could not seed supplier payment or POST payment and price changes to the read-only endpoint. |
+| Financial controls | Tests rejected unbalanced entries, duplicate sources, conflicting retries and altered fixture terms. A forced rollback preserved the balance. |
+| Layout and paging | Inspected the expanded line at 360 x 800 and 1440 x 1024 without horizontal overflow. In a separate pagination check with 22 due lines, both widths showed 20, then 2, then the original 20. See [audit findings](docs/audit.md) for keyboard details. |
+
+**Reproduce.** On a fresh disposable demo, follow [local setup](docs/foundation.md) and [account setup](docs/identity.md). Check the empty staff queue, run `pnpm demo soko_demo supply` twice, reload Shop overview and expand Tomatoes. Compare Campus market before receiving any stock. Sign out and try `/?view=Shop%20overview` as a buyer. The walkthrough used the same fixture function directly on an isolated database. It left the regular demo unchanged.
+
+**Focused regression run.** Passed 16 tests in six suites with a migrated integration database. The Chrome checks above were performed separately from Jest.
+
+```sh
+pnpm compile
+pnpm exec jest --runInBand dist/tests/unit/posting.test.js dist/tests/unit/access.test.js dist/tests/unit/architecture.test.js dist/tests/integration/ledger.test.js dist/tests/integration/shop.test.js dist/tests/integration/identity.test.js --silent
+```
+
+**Remaining acceptance work.** The buyer's main navigation includes My orders as a third destination and shows Shop overview despite denied access. Align the [header destinations](apps/web/app/page.tsx) with the two-destination rule and retest each role. Direct URL denial for an unrelated cooperative account still needs a browser check. When returning to the first delivery page, restore keyboard focus to the heading and recheck both widths. Repeat mutation denials when pricing and payment routes exist.
+
+**Historical verification on 14 December 2026**
 
 - Added the internal posting service in `packages/db/infrastructure/ledger.ts` and `posting.ts`. Commands must authorise the actor, validate the source and call post inside the same READ COMMITTED transaction. Lock the cooperative Fund before posting. Journal rows carry one equal debit and credit, a unique source and entry type, and an actor-scoped retry fingerprint. No client posting route is exposed.
 - Applied `202612140003_ledger` to integration and all three migrations to a separate blank MySQL 8.4.11 database using Prisma schema-engine applyMigrations. Both schema diffs were clean. Use `pnpm db:migrate` and `pnpm db:test` for normal setup. Retain the additive tables on application rollback. Do not reset identities with journal references.
-- Passed `pnpm format:check`, `pnpm typecheck`, `pnpm test:unit` (13) and `pnpm exec jest --runInBand dist/tests/integration --silent` (6). Covered duplicate sources, key conflicts, rollback, concurrent retries, competing payments and protected deposits. These are ledger tests. The revised A/B fixtures and delivery screen still need verification.
+- Passed `pnpm format:check`, `pnpm typecheck`, `pnpm test:unit` (13) and `pnpm exec jest --runInBand dist/tests/integration --silent` (6). Covered duplicate sources, key conflicts, rollback, concurrent retries, competing payments and protected deposits. These are ledger tests. The revised A/B fixtures and delivery screen were pending at that time. See the 15 December checks above.
 
 ### T04 - Shop Overview inventory and Campus Market listings
 

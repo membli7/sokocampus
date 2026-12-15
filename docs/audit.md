@@ -2,9 +2,9 @@
 
 15 December 2026 · Campus Market and Shop Overview
 
-The review identified **2 high, 4 medium and 1 low** priority findings. No critical issue was confirmed within the scope reviewed. **H1, H2, M1, M3 and M4 are verified. M2 passed database and HTTP checks.** Its browser walkthrough remains open. One finding awaits implementation.
+The review identified **2 high, 4 medium and 1 low** priority findings. No critical issue was confirmed within the scope reviewed. **All seven original findings have been addressed.** The T03 milestone remains open.
 
-L1 is the next unstarted priority. T03 still requires its own acceptance checks.
+See [T03 acceptance evidence](../task.md#t03---shop-overview-supply-records-and-access) for the remaining navigation, keyboard focus and access checks.
 
 ## High priority
 
@@ -56,7 +56,7 @@ Changing quantity, total cost or opening contribution separately produced the co
 
 **Regression checks.** All 18 unit and 15 integration tests passed. Formatting, lint (informational findings), type checking, contract comparison and the threaded production build passed. Windows blocked the Prisma preflight and Playwright with `spawn EPERM`. Direct schema comparisons found no differences for demo, integration or E2E. The integration suite ran with `pnpm exec jest --runInBand dist/tests/integration --silent`. The registry refused the dependency audit connection. Browser and dependency checks remain unverified.
 
-### M2. Incoming delivery history — database and HTTP checks passed
+### M2. Incoming delivery history - filtering and pagination verified
 
 [Supply query](../packages/db/infrastructure/supply.ts) · [Incoming deliveries](../packages/db/application/incoming.ts) · [Shop screen](../apps/web/app/incoming.tsx) · [Regression tests](../tests/integration/shop.test.ts) · T03–T04
 
@@ -68,7 +68,7 @@ Changing quantity, total cost or opening contribution separately produced the co
 
 **Migration.** Applied [202612150001_incoming_index](../prisma/migrations/202612150001_incoming_index/migration.sql) on a fresh database and upgraded demo, integration and E2E. Direct schema comparisons found no differences. Use `pnpm db:migrate` and `pnpm db:test` for other local setups. Retain the additive index on application rollback. If missing, reapply the reviewed index in a forward migration after checking existing indexes.
 
-**HTTP and browser evidence.** The running Next.js proxy and NestJS API returned 20 then 2 distinct lines for a fictional treasurer, with no final cursor. To finish the screen check, use a disposable fixture with more than 20 outstanding lines. In Shop overview → Incoming deliveries, use Next deliveries and Previous deliveries at 360px and 1440px. Verify keyboard focus, line order and overflow. Windows blocked Playwright startup and Chromium closed before rendering, so visual and keyboard behavior remain unverified.
+**HTTP and browser evidence.** The running proxy and API returned 20 then 2 distinct lines with no final cursor. On 15 December, a fictional treasurer used Enter on Next deliveries and Previous deliveries in Chrome at 360 x 800 and 1440 x 1024. The first page ran from page-2 to page-21, the second showed page-22 and supply-001, and returning restored the original 20 rows. Neither width overflowed horizontally. Next focused the Incoming deliveries heading. Previous returned focus to the document on page one. This keyboard issue remains open in T03. The automated Playwright launch was blocked by Windows.
 
 **Regression checks.** All 33 unit and integration tests passed across 11 suites using direct Jest after Windows blocked Prisma preflight. Formatting, lint, type checking, OpenAPI contract comparison and the threaded production build passed. The npm registry refused the dependency audit connection.
 
@@ -100,15 +100,13 @@ Changing quantity, total cost or opening contribution separately produced the co
 
 **Regression checks.** All 21 unit and 15 integration tests passed. Formatting, lint, type checking, contract comparison, the production build and direct schema comparisons passed. Windows blocked Prisma preflight and Playwright with `spawn EPERM`. Integration tests ran directly with Jest. The automated browser suite, visual error and sold-out states, and online dependency audit remain unverified. The npm registry refused the audit connection.
 
-### L1. T03 progress notes omit existing implementation
+### L1. T03 progress notes - corrected and verified
 
-[Delivery checklist](../task.md#t03---shop-overview-supply-records-and-access) · [API test](../tests/integration/shop.test.ts) · [Browser test](../tests/browser/account.spec.ts)
+The [delivery checklist](../task.md#t03---shop-overview-supply-records-and-access) now separates implemented features, observed results, reproduction steps and outstanding acceptance work. The original ledger evidence remains dated for comparison.
 
-The checklist records ledger verification. The fixture, incoming-delivery screen and related tests also exist, but their presence alone cannot establish acceptance.
+**Verified on 15 December 2026.** All 16 focused tests passed. The fresh database matched the Prisma schema. Repeating setup preserved the same cash, advances, journal count and single delivery. Chrome confirmed the empty queue, staff and treasurer access, 40 outstanding boxes, an empty market and visitor and buyer denial. The [shop tests](../tests/integration/shop.test.ts) and [ledger tests](../tests/integration/ledger.test.ts) cover scope, replay and rollback.
 
-**Fix.** Record implementation progress separately from verified outcomes. Keep T03 open until its acceptance checks pass.
-
-**Verify.** Record the commands, results and phone and desktop evidence. Include repeat setup, restricted access, outstanding quantities and the absence of saleable stock.
+**T03 remains unchecked.** The buyer header shows three top-level links, including a restricted shop link. Returning to page one loses heading focus. The unrelated-cooperative browser check remains outstanding. Closing the documentation finding does not close those acceptance gaps.
 
 ## Original read-only audit scope and limitations
 
