@@ -5,7 +5,7 @@
 Use the [phase definitions and acceptance checks](docs/architecture.md) alongside the delivery milestones. The two numbering systems track architecture and product delivery separately.
 
 - [x] Phase 1 — Layer boundaries
-- [ ] Phase 2 — Authentication and authorisation
+- [x] Phase 2 — Authentication and authorisation
 - [ ] Phase 3 — Inventory and finance
 - [ ] Phase 4 — Outbox and workers
 - [ ] Phase 5 — Checkout and collection
@@ -31,6 +31,10 @@ Visitors can browse. Buyers see only their own orders, receipts and codes. Staff
 Moved session transactions and supply queries behind adapters. Pure supply, identity and posting rules live in packages/db/domain. The API and worker use a shared shutdown function. See tests/unit/architecture.test.ts for dependency checks and the isolated incoming-delivery use case.
 
 Passed format, lint (informational findings), typecheck, generated client comparison, build and 28 tests across nine suites using pnpm compile and pnpm exec jest --runInBand dist/tests/unit dist/tests/integration --silent. Direct Prisma engine comparisons against demo, integration and e2e returned zero differences. Windows blocked the standard schema preflight and Playwright launch with EPERM. Registry access failed during audit. No browser verification claimed.
+
+### Phase 2 verification
+
+Passed 31 tests in ten suites with the same direct Jest command as Phase 1. Formatting, lint, type checking and contract comparison passed. Access tests cover independent staff and treasurer rights, unknown actions, cross-cooperative requests, wrong account, malformed credentials, duplicate cookies, revoked sessions and expiry. Browser and external audit limitations from Phase 1 remain. This covers the current operations. Each future mutation still needs its own role and ownership checks.
 
 ## Delivery sequence after the account walkthrough
 
