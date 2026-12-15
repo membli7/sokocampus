@@ -1,3 +1,4 @@
+import { AttemptLimiter } from "./attempts";
 import { googleSubject } from "./google";
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import {
@@ -10,6 +11,7 @@ import {
   Req,
   Res,
   HttpCode,
+  type OnModuleDestroy,
 } from "@nestjs/common";
 import { ApiBody, ApiOkResponse, ApiHeader } from "@nestjs/swagger";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -104,7 +106,7 @@ function validate(req: Request, body: Command) {
   };
 }
 @Controller("identity")
-export class IdentityController {
+export class IdentityController implements OnModuleDestroy {
   // The local proxy shares one socket address across browsers. Authenticate the
   // existing nonce before using it as a client key, even on direct API calls.
   private readonly nonceKey = randomBytes(32);
@@ -117,12 +119,12 @@ export class IdentityController {
     const signed = this.signNonce(value.slice(0, 32));
     return timingSafeEqual(Buffer.from(value), Buffer.from(signed)) ? value : "";
   }
-  private attempts = new Map<string, number[]>();
+  private readonly attempts = new AttemptLimiter();
+  onModuleDestroy() {
+    this.attempts.close();
+  }
   private limit(req: Request, key: string, max: number) {
-    const now = Date.now();
-    const recent = (this.attempts.get(key) ?? []).filter((time) => time > now - 60000);
-    if (recent.length >= max) fail(req, 429, "TRY_LATER");
-    this.attempts.set(key, [...recent, now]);
+    if (!this.attempts.allow(key, max)) fail(req, 429, "TRY_LATER");
   }
   @Get()
   @ApiOkResponse({

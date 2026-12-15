@@ -16,6 +16,8 @@ The optional [incoming delivery demo](../README.md#review-incoming-deliveries) a
 
 Two browser profiles can use the same local proxy independently. Tabs sharing cookies share one allowance. In a rolling minute the API accepts up to 30 validated identity commands per browser, including separate limits of six registrations and six Google attempts. Logout is exempt. Password sign-in is also limited to six attempts per username across browsers, and password changes to six per signed-in account. Successful attempts count. On HTTP 429, wait a minute before retrying.
 
+The demo API stores up to 10,000 active rate-limit keys. One browser can use several keys for different actions and accounts. At capacity, an attempt requiring a new key receives HTTP 429 (`TRY_LATER`). Existing keys retain their limits. Each key expires one minute after its last accepted attempt, even if no new requests arrive. A refusal by that counter does not extend its lifetime. Shutdown clears all keys and stops the cleanup timer.
+
 The API signs the existing HttpOnly nonce cookie and ignores forwarded address headers. The signing key and counters are local to one API process. Refresh the page after a restart to obtain a new nonce and CSRF value. Clearing cookies starts a new browser allowance while the account limits remain in force. A public deployment would also need traffic controls at a trusted network boundary.
 
 ## Buyer registration

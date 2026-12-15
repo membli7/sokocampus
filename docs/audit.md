@@ -2,9 +2,9 @@
 
 15 December 2026 · Campus Market and Shop Overview
 
-The review identified **2 high, 4 medium and 1 low** priority findings. No critical issue was confirmed within the scope reviewed. **H1, H2 and M1 are verified. M2 passed database and HTTP checks.** Its browser walkthrough remains open. Three findings await implementation.
+The review identified **2 high, 4 medium and 1 low** priority findings. No critical issue was confirmed within the scope reviewed. **H1, H2, M1 and M3 are verified. M2 passed database and HTTP checks.** Its browser walkthrough remains open. Two findings await implementation.
 
-M3 is the next unstarted priority. T03 still requires its own acceptance checks.
+M4 is the next unstarted priority. T03 still requires its own acceptance checks.
 
 ## High priority
 
@@ -72,15 +72,19 @@ Changing quantity, total cost or opening contribution separately produced the co
 
 **Regression checks.** All 33 unit and integration tests passed across 11 suites using direct Jest after Windows blocked Prisma preflight. Formatting, lint, type checking, OpenAPI contract comparison and the threaded production build passed. The npm registry refused the dependency audit connection.
 
-### M3. Expired authentication counters remain in memory
+### M3. Expired authentication counters — fixed and verified
 
-[Identity controller, lines 107–113](../apps/api/identity.ts#L107-L113) · T02
+[Limiter](../apps/api/attempts.ts) · [Identity controller](../apps/api/identity.ts) · [Controlled-clock tests](../tests/unit/attempts.test.ts) · [Local limits](identity.md#authentication-limits-in-the-local-demo) · T02
 
-The limiter filters old timestamps only when a key is reused. It never removes inactive keys, so memory use can grow with distinct usernames.
+**Reproduced on 15 December 2026.** With a controlled clock, the old limiter retained all 12,000 fictional username keys after 61 seconds. One new attempt brought the total to 12,001.
 
-**Fix.** Expire inactive keys and bound storage while preserving limits for active accounts.
+**Resolution.** One timer removes inactive keys after a rolling minute, even without further traffic. The API also checks for expired keys before admitting attempts. The chosen local cap is 10,000 active keys per process. When full, the API returns HTTP 429 (`TRY_LATER`) for attempts requiring new keys. This can temporarily delay new users, but existing account limits remain in force. The cap counts keys, not people or bytes.
 
-**Verify.** Use a controlled clock to advance beyond the one-minute window. Confirm unused keys are removed and active limits still apply.
+**Verified.** Of 12,000 distinct keys, 10,000 were admitted. After 61 simulated seconds without traffic there were zero counters and zero timers. Tests also covered the exact 60-second boundary, renewed activity, capacity recovery and refusals that do not extend the key lifetime. A separate NestJS check confirmed HTTP 429 at capacity and removal of all counters and the timer on application shutdown.
+
+**Reproduce** with `pnpm compile` followed by `pnpm exec jest --runInBand dist/tests/unit/attempts.test.js dist/tests/integration/proxy-limits.test.js --silent`. The proxy test requires the migrated disposable integration database.
+
+**Regression checks.** All 21 unit and 15 integration tests passed. Formatting, lint, type checking, OpenAPI comparison and the threaded production build passed. Windows blocked the Prisma preflight and Playwright with `spawn EPERM`. Direct schema comparisons found no differences on demo, integration or E2E. The integration suite ran with `pnpm exec jest --runInBand dist/tests/integration --silent`. Browser checks and dependency advisories remain unverified because Playwright could not start and the registry refused the audit connection.
 
 ### M4. Campus Market always shows an empty catalogue
 

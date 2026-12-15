@@ -13,6 +13,8 @@ import {
 } from "@nestjs/swagger";
 import { ready } from "@soko/db";
 
+export { AttemptLimiter } from "./attempts";
+
 const statusSchema = (value: string) => ({
   type: "object",
   required: ["status"],
