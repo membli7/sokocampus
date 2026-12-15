@@ -246,7 +246,9 @@ export interface operations {
     };
     ShopController_incoming: {
         parameters: {
-            query?: never;
+            query?: {
+                cursor?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -255,6 +257,8 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    /** @description Last line ID when more deliveries are due */
+                    "X-Next-Cursor"?: string;
                     [name: string]: unknown;
                 };
                 content: {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, type components } from "@soko/client";
 import { Button, Empty, Status } from "@soko/ui";
 
@@ -62,22 +62,47 @@ function Delivery({ line }: { line: Line }) {
 
 export function Incoming() {
   const [attempt, retry] = useState(0);
-  return <DeliveryList key={attempt} retry={() => retry((value) => value + 1)} />;
+  const [history, setHistory] = useState<string[]>([]);
+  const cursor = history.at(-1);
+  return (
+    <DeliveryList
+      key={attempt + ":" + cursor}
+      cursor={cursor}
+      retry={() => retry((value) => value + 1)}
+      previous={() => setHistory(history.slice(0, -1))}
+      advance={(id) => setHistory([...history, id])}
+    />
+  );
 }
-function DeliveryList({ retry }: { retry: () => void }) {
+function DeliveryList({
+  retry,
+  cursor,
+  previous,
+  advance,
+}: {
+  retry: () => void;
+  cursor?: string;
+  previous: () => void;
+  advance: (id: string) => void;
+}) {
+  const title = useRef<HTMLHeadingElement>(null);
+  const [next, setNext] = useState<string | null>(null);
   const [rows, setRows] = useState<Line[]>();
   const [problem, setProblem] = useState("");
   useEffect(() => {
+    if (cursor) title.current?.focus();
     const controller = new AbortController();
     async function load() {
       try {
         const { data, response } = await api.GET("/api/v1/shop/incoming", {
+          params: { query: { cursor } },
           signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]),
         });
         if (controller.signal.aborted) return;
         if (response.status === 401 || response.status === 403)
           return setProblem("Sign in again with an active shop account.");
         if (!data) throw Error();
+        setNext(response.headers.get("X-Next-Cursor"));
         setRows(data);
       } catch {
         if (!controller.signal.aborted)
@@ -86,10 +111,12 @@ function DeliveryList({ retry }: { retry: () => void }) {
     }
     void load();
     return () => controller.abort();
-  }, []);
+  }, [cursor]);
   return (
     <div className="panel stack">
-      <h2 id="workspace-title">Incoming deliveries</h2>
+      <h2 ref={title} tabIndex={-1} id="workspace-title">
+        Incoming deliveries
+      </h2>
       {problem ? (
         <>
           <p role="alert" className="notice error">
@@ -100,7 +127,11 @@ function DeliveryList({ retry }: { retry: () => void }) {
       ) : !rows ? (
         <output>Loading deliveries…</output>
       ) : !rows.length ? (
-        <Empty>No deliveries due. Paid orders with outstanding units will appear here.</Empty>
+        <Empty>
+          {cursor
+            ? "No more deliveries due."
+            : "No deliveries due. Paid orders with outstanding units will appear here."}
+        </Empty>
       ) : (
         <>
           <p>Select a delivery to review the quantities before receiving goods.</p>
@@ -109,6 +140,8 @@ function DeliveryList({ retry }: { retry: () => void }) {
           ))}
         </>
       )}
+      {cursor && <Button onClick={previous}>Previous deliveries</Button>}
+      {next && <Button onClick={() => advance(next)}>Next deliveries</Button>}
     </div>
   );
 }

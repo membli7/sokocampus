@@ -337,6 +337,7 @@ model PurchaseLine {
 
   @@id([cooperativeId, id])
   @@unique([cooperativeId, purchaseId])
+  @@index([cooperativeId, createdAt, id], map: "PurchaseLine_incoming_idx")
 }
 
 model Delivery {

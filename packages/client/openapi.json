@@ -269,9 +269,26 @@
     "/api/v1/shop/incoming": {
       "get": {
         "operationId": "ShopController_incoming",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "cursor",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
+            "headers": {
+              "X-Next-Cursor": {
+                "description": "Last line ID when more deliveries are due",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
             "description": "",
             "content": {
               "application/json": {

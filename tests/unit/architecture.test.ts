@@ -48,6 +48,7 @@ test("the incoming use case authorises before reading and hides settled lines", 
   expect(await load("")).toBe("SIGN_IN");
   expect(await load("BUYER")).toBe("DENIED");
   expect(paidLines).not.toHaveBeenCalled();
-  expect(await load("STAFF")).toEqual([{ ...line, outstanding: 2 }]);
-  expect(paidLines).toHaveBeenCalledWith("campus");
+  expect(await load("STAFF", "invalid")).toBe("INVALID_CURSOR");
+  expect(await load("STAFF")).toEqual({ items: [{ ...line, outstanding: 2 }] });
+  expect(paidLines).toHaveBeenCalledWith("campus", undefined, 21);
 });

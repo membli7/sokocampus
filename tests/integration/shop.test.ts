@@ -1,7 +1,17 @@
 import "./environment";
+import { Prisma } from "@prisma/client";
 import request from "supertest";
 import { createApi } from "@soko/api";
-import { campus, database, manage, supplyFixture, token } from "@soko/db";
+import {
+  campus,
+  database,
+  manage,
+  supplyFixture,
+  token,
+  incomingQuery,
+  listIncoming,
+  post,
+} from "@soko/db";
 
 test("paid supplies are replay-safe, scoped, read-only and do not create inventory", async () => {
   process.env.WEB_PORT = "3100";
@@ -102,6 +112,11 @@ test("paid supplies are replay-safe, scoped, read-only and do not create invento
     const progressed = await snapshot();
     expect(await retry()).toBe(otherLine);
     expect(await snapshot()).toEqual(progressed);
+    await buyer.http.get(path + "?cursor=invalid").expect(403);
+    await staff.http.get(path + "?cursor=invalid").expect(400);
+    await staff.http.get(path + "?cursor=" + otherLine).expect(200, []);
+    await staff.http.get(path + "?cursor=" + id).expect(200, []);
+    await verifyPages(other, otherLine);
     const expected = [
       {
         id,
@@ -131,3 +146,90 @@ test("paid supplies are replay-safe, scoped, read-only and do not create invento
     await database.$disconnect();
   }
 }, 60000);
+
+async function verifyPages(cooperativeId: string, otherLine: string) {
+  const scope = { cooperativeId };
+  const rollback = new Error("rollback page fixtures");
+  await expect(
+    database.$transaction(
+      async (tx) => {
+        const original = await tx.proposal.findFirstOrThrow({ where: scope });
+        const actorId = original.treasurerId;
+        const ids: string[] = [];
+        // Sort ties by ID. Fully received and refunded records precede the first page.
+        for (let i = 0; i < 23; i++) {
+          const source = "page-" + i;
+          const payment = await post(tx, {
+            ...scope,
+            actorId,
+            source,
+            key: source,
+            command: source,
+            kind: "purchase",
+            amount: "1.00",
+          });
+          const proposal = await tx.proposal.create({
+            data: {
+              ...scope,
+              treasurerId: actorId,
+              quoteId: original.quoteId,
+              quantity: 2,
+              totalCost: "1.00",
+              sellingPrice: "2.00",
+              threshold: 1,
+              eligibleCount: 1,
+              state: "PURCHASED",
+              publishedAt: original.publishedAt,
+              deadline: original.deadline,
+            },
+          });
+          const purchase = await tx.purchase.create({
+            data: { ...scope, proposalId: proposal.id, paidById: actorId, journalId: payment.id },
+          });
+          const id = "00000000-0000-4000-8000-" + String(i).padStart(12, "0");
+          await tx.purchaseLine.create({
+            data: {
+              ...scope,
+              id,
+              createdAt: new Date("2020-01-01T00:00:00Z"),
+              purchaseId: purchase.id,
+              quantity: 2,
+              totalCost: "1.00",
+              received: i === 0 ? 2 : i % 2,
+              refunded: i === 1 ? 1 : 0,
+            },
+          });
+          if (i >= 2) ids.push(id);
+        }
+        const load = listIncoming({
+          session: async () => ({ id: actorId, cooperativeId, roles: ["TREASURER"] }),
+          paidLines: (scope, cursor, take) => tx.$queryRaw(incomingQuery(scope, cursor, take)),
+        });
+        const first = await load("test");
+        if (typeof first === "string" || !first.next) throw Error("Expected next page");
+        expect(first.items.map((item) => item.id)).toEqual(ids.slice(0, 20));
+        expect(first.next).toBe(ids[19]);
+        await tx.purchaseLine.update({
+          where: { cooperativeId_id: { ...scope, id: first.next } },
+          data: { received: 2 },
+        });
+        const last = await load("test", first.next);
+        if (typeof last === "string") throw Error(last);
+        expect(last.next).toBeUndefined();
+        expect(last.items.map((item) => item.id)).toEqual([ids[20], otherLine]);
+        expect(last.items.map((item) => item.outstanding)).toEqual([2, 36]);
+        for (const cursor of [undefined, first.next]) {
+          const plan = await tx.$queryRaw<Record<string, string>[]>(
+            Prisma.sql`EXPLAIN FORMAT=TREE ${incomingQuery(cooperativeId, cursor, 21)}`,
+          );
+          const tree = Object.values(plan[0] ?? {}).join("\n");
+          expect(tree).toContain("Limit: 21");
+          expect(tree).toContain("PurchaseLine_incoming_idx");
+          expect(tree).not.toContain("Sort:");
+        }
+        throw rollback;
+      },
+      { isolationLevel: "ReadCommitted", timeout: 20000 },
+    ),
+  ).rejects.toBe(rollback);
+}

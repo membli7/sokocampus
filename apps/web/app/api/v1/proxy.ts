@@ -16,6 +16,8 @@ export async function proxy(request: Request, path: string) {
       "Cache-Control": "private, no-store",
       "X-Request-Id": upstream.headers.get("x-request-id") ?? "",
     });
+    const next = upstream.headers.get("x-next-cursor");
+    if (next) out.set("X-Next-Cursor", next);
     for (const cookie of upstream.headers.getSetCookie()) out.append("Set-Cookie", cookie);
     return Response.json(await upstream.json(), { status: upstream.status, headers: out });
   } catch {
