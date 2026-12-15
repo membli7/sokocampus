@@ -16,3 +16,4 @@ export * from "./infrastructure/fixture";
 export { listIncoming } from "./application/incoming";
 export { outstanding } from "./domain/supply";
 export { incomingQuery } from "./infrastructure/supply";
+export { publishedStock } from "./infrastructure/market";

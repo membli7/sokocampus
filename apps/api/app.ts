@@ -1,4 +1,5 @@
 import "reflect-metadata";
+import { MarketController } from "./market";
 import { ShopController } from "./shop";
 import { IdentityController } from "./identity";
 import { randomUUID } from "node:crypto";
@@ -53,7 +54,7 @@ class HealthController {
   }
 }
 
-@Module({ controllers: [HealthController, IdentityController, ShopController] })
+@Module({ controllers: [HealthController, IdentityController, ShopController, MarketController] })
 class ApiModule {}
 
 export async function createApi() {
