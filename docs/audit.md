@@ -2,21 +2,27 @@
 
 15 December 2026 · Campus Market and Shop Overview
 
-The review identified **2 high, 4 medium and 1 low** priority findings. No critical issue was confirmed within the scope reviewed. All seven findings remain open.
+The review identified **2 high, 4 medium and 1 low** priority findings. No critical issue was confirmed within the scope reviewed. **H1 is fixed and verified.** Six findings remain open.
 
-Start with the demo fixture before closing T03. Address shared sign-in limits before a multi-user walkthrough. The market listing gap belongs to T04.3.
+H2 is the next open priority. T03 still requires its own acceptance checks.
 
 ## High priority
 
-### H1. Demo setup can accept an inconsistent supply order
+### H1. Inconsistent supply orders on repeat setup — fixed and verified
 
-[Supply fixture, lines 20–24](../packages/db/infrastructure/fixture.ts#L20-L24) · T03
+[Supply fixture](../packages/db/infrastructure/fixture.ts) · [Demo command](../scripts/demo.ts) · [MySQL regression test](../tests/integration/shop.test.ts) · T03
 
-Setup returns an existing line ID when the cooperative, purchase journal type and source match. It skips comparison of the original quantity, cost and related opening entry. A different purchase using the same reference could appear to satisfy cases A and B.
+**Reproduced on 15 December 2026.** Changing a disposable order from 40 to 39 boxes still returned the existing line ID. The new regression test failed against the old implementation.
 
-**Fix.** Compare the original linked records with the expected fixture. Report a conflict on mismatch and preserve existing history. Allow later receipts and other legitimate balance changes.
+**Resolution.** Under the cooperative lock, setup now checks the opening contribution, both journal entries, original actors, paid terms, supplier, product and approval before returning the line ID. Later receipt and refund counters and current balances are excluded from the comparison. On `SUPPLY_FIXTURE_CONFLICT`, review the original records against cases A and B. The command leaves them unchanged.
 
-**Verify.** On disposable data, run setup twice and concurrently. Expect one opening entry of KSh 15,000, one purchase of KSh 10,000 for 40 boxes, KSh 5,000 cash and no stock before receipt. A conflicting original quantity or cost must fail without writing anything.
+**Verified on MySQL 8.4.11.** Concurrent creation and sequential retries returned the same line. The fresh cooperative had one KSh 15,000 opening entry, one KSh 10,000 purchase and one setup audit record. The campus fixture showed 40 boxes outstanding, KSh 5,000 cash, KSh 10,000 advances, zero inventory and no batches or listings.
+
+Changing quantity, total cost or opening contribution separately produced the conflict. Snapshots of the line, contribution, journal, fund and setup audit count stayed unchanged on rejection. A valid retry preserved counters of three received and one refunded. This test simulated those counters only. Receiving and refund workflows remain outside H1.
+
+**Reproduce** with the disposable integration database configured and migrated. Run `pnpm compile` followed by `pnpm exec jest --runInBand dist/tests/integration/shop.test.js --silent`.
+
+**Regression checks.** Formatting, lint (informational findings), type checking, OpenAPI contract comparison and threaded production build passed. All 18 unit tests and 13 integration tests passed. Windows blocked Prisma preflight with `spawn EPERM`, so integration tests ran directly with `pnpm exec jest --runInBand dist/tests/integration --silent`. Direct schema-engine comparisons found no differences for demo, integration or E2E. Playwright also returned `spawn EPERM`. The npm registry connection was refused during `pnpm audit`. Browser and dependency checks remain unverified.
 
 ### H2. Users behind the web proxy share authentication limits
 
@@ -82,8 +88,8 @@ The checklist records ledger verification. The fixture, incoming-delivery screen
 
 **Verify.** Record the commands, results and phone and desktop evidence. Include repeat setup, restricted access, outstanding quantities and the absence of saleable stock.
 
-## Audit scope and limitations
+## Original read-only audit scope and limitations
 
 The read-only review covered source code, migrations, existing tests and project documentation. Root and web TypeScript checks passed with output and incremental writes disabled. Git reported a clean working tree and no whitespace errors during the audit.
 
-The review did not run the full test suite, query live balances, inspect rendered screens, verify Google sign-in or scan dependencies. The verification steps above are proposed checks. No fixes were applied.
+The original review did not run the full test suite, query live balances, inspect rendered screens, verify Google sign-in or scan dependencies. Subsequent fixes and results are recorded under each resolved finding. Verification steps for open findings remain proposed checks.
