@@ -1,0 +1,89 @@
+# SokoCampus audit findings
+
+15 December 2026 · Campus Market and Shop Overview
+
+The review identified **2 high, 4 medium and 1 low** priority findings. No critical issue was confirmed within the scope reviewed. All seven findings remain open.
+
+Start with the demo fixture before closing T03. Address shared sign-in limits before a multi-user walkthrough. The market listing gap belongs to T04.3.
+
+## High priority
+
+### H1. Demo setup can accept an inconsistent supply order
+
+[Supply fixture, lines 20–24](../packages/db/infrastructure/fixture.ts#L20-L24) · T03
+
+Setup returns an existing line ID when the cooperative, purchase journal type and source match. It skips comparison of the original quantity, cost and related opening entry. A different purchase using the same reference could appear to satisfy cases A and B.
+
+**Fix.** Compare the original linked records with the expected fixture. Report a conflict on mismatch and preserve existing history. Allow later receipts and other legitimate balance changes.
+
+**Verify.** On disposable data, run setup twice and concurrently. Expect one opening entry of KSh 15,000, one purchase of KSh 10,000 for 40 boxes, KSh 5,000 cash and no stock before receipt. A conflicting original quantity or cost must fail without writing anything.
+
+### H2. Users behind the web proxy share authentication limits
+
+[Identity controller, lines 195–219](../apps/api/identity.ts#L195-L219) · [Web proxy, lines 1–14](../apps/web/app/api/v1/proxy.ts#L1-L14) · T02
+
+The API counts requests by socket address. The web proxy connects to the API over loopback, so different users can exhaust the same allowance and temporarily block one another.
+
+**Fix.** Apply per-client limits where the client address is known. Retain per-account limits and accept forwarded identity only from a trusted proxy.
+
+**Verify.** Exercise two distinct clients through the web proxy. Exceeding one client's limit should leave the other able to sign in to a separate account. Confirm repeated attempts against one account remain limited.
+
+## Medium priority
+
+### M1. Readiness does not detect a stopped worker
+
+[Database adapter, lines 4–16](../packages/db/infrastructure/database.ts#L4-L16) · T05.1
+
+The readiness query succeeds even if the heartbeat table is empty or the last heartbeat is stale. Database connectivity alone cannot establish that expiry jobs are running.
+
+**Fix.** Track worker health separately using the named worker's last heartbeat and a documented freshness threshold. Keep API liveness independent.
+
+**Verify.** Cover absent, stale and fresh heartbeats. Confirm a restarted worker returns to healthy status after its next heartbeat.
+
+### M2. Incoming deliveries load completed purchase history
+
+[Supply query](../packages/db/infrastructure/supply.ts) · [Incoming deliveries](../packages/db/application/incoming.ts) · T03–T04
+
+The adapter loads every paid line in the cooperative. The application then removes fully received or refunded lines. Query and memory costs grow with historical purchases.
+
+**Fix.** Filter outstanding lines in the scoped database query before applying cursor pagination. Preserve deterministic ordering by creation time and ID.
+
+**Verify.** Mix open, partial, completed and refunded lines across two cooperatives. Check page boundaries for omissions or duplicates and inspect the query plan with EXPLAIN.
+
+### M3. Expired authentication counters remain in memory
+
+[Identity controller, lines 107–113](../apps/api/identity.ts#L107-L113) · T02
+
+The limiter filters old timestamps only when a key is reused. It never removes inactive keys, so memory use can grow with distinct usernames.
+
+**Fix.** Expire inactive keys and bound storage while preserving limits for active accounts.
+
+**Verify.** Use a controlled clock to advance beyond the one-minute window. Confirm unused keys are removed and active limits still apply.
+
+### M4. Campus Market always shows an empty catalogue
+
+[Market page, line 224](../apps/web/app/page.tsx#L224) · T04.3 · Planned feature
+
+The empty message is hardcoded. Seeing an empty market before receipt cannot prove that the application enforces listing rules.
+
+**Fix.** Use the generated client to fetch published, received and priced stock. Distinguish loading, failed requests, empty results and sold-out products.
+
+**Verify.** Follow one purchase through prepayment, receipt and pricing. The product should first become available after pricing, with the correct KSh price and available quantity.
+
+## Low priority
+
+### L1. T03 progress notes omit existing implementation
+
+[Delivery checklist](../task.md#t03---shop-overview-supply-records-and-access) · [API test](../tests/integration/shop.test.ts) · [Browser test](../tests/browser/account.spec.ts)
+
+The checklist records ledger verification. The fixture, incoming-delivery screen and related tests also exist, but their presence alone cannot establish acceptance.
+
+**Fix.** Record implementation progress separately from verified outcomes. Keep T03 open until its acceptance checks pass.
+
+**Verify.** Record the commands, results and phone and desktop evidence. Include repeat setup, restricted access, outstanding quantities and the absence of saleable stock.
+
+## Audit scope and limitations
+
+The read-only review covered source code, migrations, existing tests and project documentation. Root and web TypeScript checks passed with output and incremental writes disabled. Git reported a clean working tree and no whitespace errors during the audit.
+
+The review did not run the full test suite, query live balances, inspect rendered screens, verify Google sign-in or scan dependencies. The verification steps above are proposed checks. No fixes were applied.
