@@ -4,7 +4,7 @@
 
 Use the [phase definitions and acceptance checks](docs/architecture.md) alongside the delivery milestones. The two numbering systems track architecture and product delivery separately.
 
-- [ ] Phase 1 — Layer boundaries
+- [x] Phase 1 — Layer boundaries
 - [ ] Phase 2 — Authentication and authorisation
 - [ ] Phase 3 — Inventory and finance
 - [ ] Phase 4 — Outbox and workers
@@ -25,6 +25,12 @@ Build one Next.js and NestJS application with shared accounts, one MySQL/InnoDB 
 Visitors can browse. Buyers see only their own orders, receipts and codes. Staff manage deliveries, inventory, slots and handovers. Treasurers set prices, record supplier refunds and expenses, and approve losses. Keep these permissions separate within Shop Overview.
 
 **Scope boundary** — My Chama, contributions, farmer quotes, proposals, voting and investment management are outside this release. Start with fictional paid supply orders prepared by demo setup. Neither module initiates supplier purchases. Preserve existing records and access controls. Keep earlier schema and test evidence for reference.
+
+### Phase 1 verification
+
+Moved session transactions and supply queries behind adapters. Pure supply, identity and posting rules live in packages/db/domain. The API and worker use a shared shutdown function. See tests/unit/architecture.test.ts for dependency checks and the isolated incoming-delivery use case.
+
+Passed format, lint (informational findings), typecheck, generated client comparison, build and 28 tests across nine suites using pnpm compile and pnpm exec jest --runInBand dist/tests/unit dist/tests/integration --silent. Direct Prisma engine comparisons against demo, integration and e2e returned zero differences. Windows blocked the standard schema preflight and Playwright launch with EPERM. Registry access failed during audit. No browser verification claimed.
 
 ## Delivery sequence after the account walkthrough
 
@@ -120,7 +126,7 @@ Inspected /signup at 360 x 800 and 1440 x 1024. The isolated browser walkthrough
 
 **Partial verification on 14 December 2026**
 
-- Added the internal posting service in `packages/db/ledger.ts` and `posting.ts`. Commands must authorise the actor, validate the source and call post inside the same READ COMMITTED transaction. Lock the cooperative Fund before posting. Journal rows carry one equal debit and credit, a unique source and entry type, and an actor-scoped retry fingerprint. No client posting route is exposed.
+- Added the internal posting service in `packages/db/infrastructure/ledger.ts` and `posting.ts`. Commands must authorise the actor, validate the source and call post inside the same READ COMMITTED transaction. Lock the cooperative Fund before posting. Journal rows carry one equal debit and credit, a unique source and entry type, and an actor-scoped retry fingerprint. No client posting route is exposed.
 - Applied `202612140003_ledger` to integration and all three migrations to a separate blank MySQL 8.4.11 database using Prisma schema-engine applyMigrations. Both schema diffs were clean. Use `pnpm db:migrate` and `pnpm db:test` for normal setup. Retain the additive tables on application rollback. Do not reset identities with journal references.
 - Passed `pnpm format:check`, `pnpm typecheck`, `pnpm test:unit` (13) and `pnpm exec jest --runInBand dist/tests/integration --silent` (6). Covered duplicate sources, key conflicts, rollback, concurrent retries, competing payments and protected deposits. These are ledger tests. The revised A/B fixtures and delivery screen still need verification.
 
