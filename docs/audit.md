@@ -2,9 +2,9 @@
 
 15 December 2026 · Campus Market and Shop Overview
 
-The review identified **2 high, 4 medium and 1 low** priority findings. No critical issue was confirmed within the scope reviewed. **H1 and H2 are fixed and verified for the local demo.** Five findings remain open.
+The review identified **2 high, 4 medium and 1 low** priority findings. No critical issue was confirmed within the scope reviewed. **H1, H2 and M1 are fixed and verified for the local demo.** Four findings remain open.
 
-M1 is the next open priority. T03 still requires its own acceptance checks.
+M2 is the next open priority. T03 still requires its own acceptance checks.
 
 ## High priority
 
@@ -42,15 +42,19 @@ Changing quantity, total cost or opening contribution separately produced the co
 
 ## Medium priority
 
-### M1. Readiness does not detect a stopped worker
+### M1. Stopped worker detection — fixed and verified
 
-[Database adapter, lines 4–16](../packages/db/infrastructure/database.ts#L4-L16) · T05.1
+[Readiness query](../packages/db/infrastructure/database.ts) · [Worker](../apps/worker/main.ts) · [API regression tests](../tests/integration/api.test.ts) · [Health checks](foundation.md) · T05.1
 
-The readiness query succeeds even if the heartbeat table is empty or the last heartbeat is stale. Database connectivity alone cannot establish that expiry jobs are running.
+**Reproduced on 15 December 2026.** With the worker row absent, the original readiness endpoint returned HTTP 200. The new regression test expected 503 and failed before the fix.
 
-**Fix.** Track worker health separately using the named worker's last heartbeat and a documented freshness threshold. Keep API liveness independent.
+**Resolution.** Readiness requires the named worker's last heartbeat to be less than 45 seconds old, allowing two missed 15-second ticks. MySQL supplies the UTC clock. A missing row, unrelated worker alone, future timestamp, stale heartbeat or failed query returns HTTP 503 with `NOT_READY`. Liveness checks only the API process. Heartbeat freshness does not prove individual jobs completed.
 
-**Verify.** Cover absent, stale and fresh heartbeats. Confirm a restarted worker returns to healthy status after its next heartbeat.
+**Process restart drill.** On disposable MySQL integration data, the compiled worker and API ran as separate processes. Readiness returned 200 after startup, 503 after stopping the worker for 46 seconds and 200 after the restarted worker's first heartbeat. Liveness returned 200 at all three checks. The API process stayed running throughout.
+
+**Reproduce** with the migrated integration database and no other worker attached. Run `pnpm compile` followed by `pnpm exec jest --runInBand dist/tests/integration/api.test.js --silent`. All three API tests passed, including a 30-second heartbeat accepted and a 45-second heartbeat rejected.
+
+**Regression checks.** All 18 unit and 15 integration tests passed. Formatting, lint (informational findings), type checking, contract comparison and the threaded production build passed. Windows blocked the Prisma preflight and Playwright with `spawn EPERM`. Direct schema comparisons found no differences for demo, integration or E2E. The integration suite ran with `pnpm exec jest --runInBand dist/tests/integration --silent`. The registry refused the dependency audit connection. Browser and dependency checks remain unverified.
 
 ### M2. Incoming deliveries load completed purchase history
 
