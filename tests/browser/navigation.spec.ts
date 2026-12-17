@@ -96,7 +96,7 @@ test("treasurer reviews the real supply line without buyer privileges", async ({
   for (const [width, height] of [
     [390, 844],
     [720, 512],
-  ]) {
+  ] as const) {
     await page.setViewportSize({ width, height });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
       true,

@@ -11,7 +11,7 @@ SokoCampus connects one campus shop and its buyers through two views. Both use t
 
 ## Run the current demo
 
-Follow the [local setup guide](docs/foundation.md) and [account guide](docs/identity.md). Sign in as `buyer` for My orders or as `staff` or `treasurer` for Shop overview. The two shop roles retain separate permissions. Use fictional identities and simulated payments only.
+Follow the [local setup guide](docs/foundation.md) and [account guide](docs/identity.md). Sign in as `buyer` to browse Campus market and open **Account → My orders**. Sign in as `staff` or `treasurer` for Shop overview. On phones, open **Menu** to switch views. The two shop roles retain separate permissions. Use fictional identities and simulated payments only.
 
 Buyers can [sign up](http://127.0.0.1:3100/signup) with a username and password. [Google setup](docs/identity.md#optional-google-sign-up-and-sign-in) is optional. Use the header to switch between Campus market and Shop overview. Only staff and treasurers can access shop operations.
 

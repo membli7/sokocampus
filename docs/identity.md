@@ -2,13 +2,15 @@
 
 Follow [setup](foundation.md), apply all migrations and run `pnpm db:seed:demo`. The seed adds missing accounts without replacing passwords or grants. Only the authorised local operator should have access to the workspace, demo database and generated password in `.local/demo-password`. Keep this password out of screenshots and logs.
 
-Run `pnpm dev`, open http://127.0.0.1:3100 and sign in with one username below. Sign out before changing users. Use the navigation below the wordmark on a phone. To change your password, enter the current and new passwords and sign back in.
+Run `pnpm dev`, open http://127.0.0.1:3100 and sign in with one username below. Sign out before changing users. On a phone, open **Menu** for destinations and **Account** for personal actions. Press Escape to close either menu and return focus to its button. To change your password, enter the current and new passwords and sign back in.
 
 | Username | Destination |
 | --- | --- |
-| buyer | My orders |
+| buyer | Campus market. Open Account → My orders for the order history placeholder. |
 | treasurer | Shop overview |
 | staff | Shop overview |
+
+Accounts with a staff or treasurer role open Shop overview by default, including those that also have buyer access. An authorised link to My orders or Shop overview takes precedence at sign-in.
 
 The optional [incoming delivery demo](../README.md#review-incoming-deliveries) adds two inactive source identities without grants for the opening balance and supplier. Neither is a login. The fixture keeps historical procurement links internal. The staff and treasurer accounts may read incoming deliveries. Buyer registration does not grant this access.
 
