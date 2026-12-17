@@ -58,11 +58,10 @@ function Hold({ hold, deadline, send, busy }) {
     </div>
   );
 }
-function BasketLine({ line, held, busy, set }) {
-  const [quantity, change] = useState(String(line.quantity));
+function BasketLine({ line, held, busy, set, quantity, change }) {
   const unavailable = !held && line.quantity > line.available;
   return (
-    <div className="product-row stack">
+    <div className="basket-line stack">
       <div className="total">
         <strong>
           {line.name} · Grade {line.grade}
@@ -91,7 +90,8 @@ function BasketLine({ line, held, busy, set }) {
             {line.available > 0 && (
               <>
                 <Field
-                  label={"Quantity for " + line.name}
+                  label="Quantity"
+                  aria-label={"Quantity for " + line.name}
                   name="quantity"
                   type="number"
                   required
@@ -143,6 +143,7 @@ function Times({ view, send, busy, pages, navigate }) {
               <input
                 type="radio"
                 name="pickup"
+                value={s.id}
                 disabled={!left}
                 checked={selected === s.id}
                 onChange={() => choose(s.id)}
@@ -153,22 +154,24 @@ function Times({ view, send, busy, pages, navigate }) {
           );
         })}
       </fieldset>
-      <div className="actions">
-        {pages.length > 0 && (
-          <button className="quiet" type="button" onClick={() => navigate(pages.slice(0, -1))}>
-            Previous times
-          </button>
-        )}
-        {view.slots.next && (
-          <button
-            className="quiet"
-            type="button"
-            onClick={() => navigate([...pages, view.slots.next])}
-          >
-            More times
-          </button>
-        )}
-      </div>
+      {(pages.length > 0 || view.slots.next) && (
+        <div className="actions">
+          {pages.length > 0 && (
+            <button className="quiet" type="button" onClick={() => navigate(pages.slice(0, -1))}>
+              Previous times
+            </button>
+          )}
+          {view.slots.next && (
+            <button
+              className="quiet"
+              type="button"
+              onClick={() => navigate([...pages, view.slots.next])}
+            >
+              More times
+            </button>
+          )}
+        </div>
+      )}
       {slot && (
         <>
           <p>
@@ -204,9 +207,14 @@ export function BuyerMarket({ csrf }) {
   const [message, announce] = useState("");
   const [error, fail] = useState("");
   const [revision, refresh] = useState(0);
+  const [drafts, edit] = useState({});
+  const dirty = view?.items.some(
+    (item) => Number(drafts[item.listingId] ?? item.quantity) !== item.quantity,
+  );
   useEffect(() => {
     const controller = new AbortController();
     show(undefined);
+    edit({});
     api
       .GET(path, {
         params: { query: { cursor: pages.at(-1) } },
@@ -299,29 +307,35 @@ export function BuyerMarket({ csrf }) {
         ) : !view.items.length ? (
           <p>Add produce below to choose a pickup time.</p>
         ) : (
-          <>
-            {view.items.map((item) => (
-              <BasketLine
-                key={item.listingId}
-                line={item}
-                held={!!view.hold}
-                set={set}
-                busy={busy}
-              />
-            ))}
-            <div className="total">
-              <strong>Basket total</strong>
-              <Money amount={view.total} />
+          <div className="basket-review">
+            <div className="stack">
+              {view.items.map((item) => (
+                <BasketLine
+                  key={item.listingId}
+                  line={item}
+                  quantity={drafts[item.listingId] ?? String(item.quantity)}
+                  change={(value) => edit((current) => ({ ...current, [item.listingId]: value }))}
+                  held={!!view.hold}
+                  set={set}
+                  busy={busy}
+                />
+              ))}
+              <div className="total">
+                <strong>Basket total</strong>
+                <Money amount={view.total} />
+              </div>
             </div>
             {view.hold ? (
               <Hold hold={view.hold} deadline={view.deadline} send={send} busy={busy} />
+            ) : dirty ? (
+              <output>Select Update to recalculate the total before choosing a pickup time.</output>
             ) : (
               <Times view={view} pages={pages} navigate={navigate} send={send} busy={busy} />
             )}
-          </>
+          </div>
         )}
       </section>
-      <Market key={revision} purchase={purchase} />
+      <Market revision={revision} purchase={purchase} />
     </>
   );
 }

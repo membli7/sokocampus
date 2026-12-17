@@ -232,6 +232,12 @@ Disposable MySQL tests ran the Rust API and competing workers. They covered acce
 
 Passed formatting, lint with informational findings, type checking, contract comparison, build, three schema checks, 6 Rust tests, 26 Jest unit tests, 22 integration tests and 28 Chrome checks with one worker. The pnpm audit reported no known vulnerabilities. Native 200% zoom and load testing remain open.
 
+**T05.2 verified 17 December 2026.** [Buyer basket and reservations](docs/basket.md) use one active hold per buyer. Two independent MySQL buyer sessions raced for the final unit and then the final slot. Each race produced one successful hold and one conflict. The loser kept the basket with no partial hold. Checked ownership, supplied totals, blocked stock, stale prices and pickup times, frozen prices, mixed FIFO costs, replay and both expiry paths. The hold ends at the earlier of 15 minutes or slot start. No new migration.
+
+Inspected price review at [360px](docs/basket-360.png) and [1440px](docs/basket-1440.png) and the [phone](docs/hold-360.png) and [desktop](docs/hold-1440.png) countdown. The browser fixture changed KSh 350 to KSh 360.50 per box. Reserving three boxes held KSh 1,081.50 of produce and reduced availability from 40 to 37. Advancing the disposable order deadline restored 40 available and kept three in the basket. No payment or user trial occurred.
+
+Passed 7 Rust tests, 26 Jest unit tests, 23 integration tests and 30 Chrome checks with one worker. Format, lint (informational findings), type checking, contract, build and all three schema comparisons passed. The pnpm audit found no known vulnerabilities. Native 200% zoom and load trials remain open. T05 remains open for T05.3 payment, cancellation, refund and order history.
+
 ### T06 — Pickup and handover
 
 - [ ] After T05, build the staff queue ordered by slot. Track paid, packing, ready and collected states. Show each status in the buyer’s order history. Record arrival and handover separately. Support missed pickup review and cancellation of orders affected by confirmed stock loss. Keep codes out of logs and shared displays.

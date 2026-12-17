@@ -40,9 +40,15 @@ In **Shop overview → Products & prices**, staff can edit public product detail
 
 ### Browse Campus market
 
-Open **Campus market** after a treasurer publishes a received product. The weekly feature prioritises available boxes and crates, then other available produce. Within that group it prefers listings with photos. Selection rotates on Mondays in Nairobi and can change when availability changes. The pickup point is the campus cooperative shop. **Choose pickup time** currently explains that booking is unavailable. It creates no hold or payment.
+Open **Campus market** after a treasurer publishes a received product. The weekly feature prioritises available boxes and crates, then other available produce. Within that group it prefers listings with photos. Selection rotates on Mondays in Nairobi and can change when availability changes. The pickup point is the campus cooperative shop. Visitors can browse. Sign in as a buyer to reserve produce.
 
 Search by product, public farm label, grade or unit. **In stock only** hides sold-out items. **See available produce** clears the search and shows available alternatives. **Refresh market** retrieves updated prices and stock while retaining filters. **Clear filters** restores the full catalogue.
+
+### Reserve a basket
+
+After staff [schedule a pickup](#schedule-pickups), sign in as `buyer` and open **Campus market**. Choose **Add to basket**, enter a quantity and select **Update**. Use **Remove** to drop a line. Check the KSh total and Nairobi pickup time, then choose **Reserve for** the displayed amount. If a price changes, review the new total and select a time again.
+
+A buyer can have one unpaid hold at a time. It ends after 15 minutes or at pickup start, whichever comes first. Reload to check the remaining time. After expiry, choose another time with the saved basket. No payment is taken. See [reservation rules and tests](docs/basket.md).
 
 ### Reconcile a batch
 
@@ -70,13 +76,13 @@ The expected closing position is **KSh 15,000 cash and KSh 2,500 in stock**. Cas
 ## Demo assumptions
 
 - Use fictional accounts and simulated transactions only. No provider connection, live credentials or real funds are required.
-- A 15-minute unpaid hold and a slot with one place are configurable demo settings. One place accommodates one order. Display all pickup times in Africa/Nairobi.
+- The unpaid hold lasts at most 15 minutes. Staff set capacity per slot. One place accommodates one order. Display all pickup times in Africa/Nairobi.
 - Only accepted deliveries create stock. Protect customer deposits when spending.
 - Allocate the oldest available stock first. Keep paid orders reserved after a missed pickup until staff resolve them. Record damage, shortages and refunds against the original records.
 - Manage fictional memberships and account recovery locally. Additional campuses, dividend distribution, housing, jobs, loans, forecasting and payment providers are outside the core demonstration.
 
 ## Implementation and evaluation
 
-The workspace uses JavaScript, pnpm, Next.js, a Rust API and worker, MySQL/InnoDB and Prisma migrations. The connection check verifies the connection from the browser to the database. Receiving is available in Shop overview. Staff can schedule pickups. Buyer booking remains planned.
+The workspace uses JavaScript, pnpm, Next.js, a Rust API and worker, MySQL/InnoDB and Prisma migrations. The connection check verifies the connection from the browser to the database. Receiving is available in Shop overview. Staff can schedule pickups. Buyers can hold stock and a pickup time together.
 
 The [handoff checklist](task.md#t09--reproducible-handoff-and-bbit-evidence) covers the report, diagrams, test evidence and trial worksheet. Compare pickup waiting time, stock discrepancies and report preparation time with the paper process. Record sample sizes, methods and limitations. The figures above are test expectations. No trial results are claimed.

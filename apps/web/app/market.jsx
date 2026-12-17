@@ -108,14 +108,17 @@ function ListingTile({ item, showAvailable, purchase }) {
     </Product>
   );
 }
-export function Market({ purchase }) {
+export function Market({ purchase, revision = 0 }) {
   const searchBox = useRef(null);
-  const [items, setItems] = useState();
-  const [failed, setFailed] = useState(false);
+  const [attempt, retry] = useState(0);
+
+  const [result, setResult] = useState();
+  const items =
+    result?.revision === revision && result.attempt === attempt ? result.items : undefined;
+  const failed = items === null;
   const [search, setSearch] = useState("");
   const [available, setAvailable] = useState(false);
   useEffect(() => {
-    if (items || failed) return;
     const controller = new AbortController();
     async function load() {
       try {
@@ -123,17 +126,16 @@ export function Market({ purchase }) {
           signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]),
         });
         if (!data) throw Error();
-        if (!controller.signal.aborted) setItems(data);
+        if (!controller.signal.aborted) setResult({ items: data, revision, attempt });
       } catch {
-        if (!controller.signal.aborted) setFailed(true);
+        if (!controller.signal.aborted) setResult({ items: null, revision, attempt });
       }
     }
     void load();
     return () => controller.abort();
-  }, [items, failed]);
+  }, [attempt, revision]);
   function refresh() {
-    setItems(undefined);
-    setFailed(false);
+    retry((value) => value + 1);
   }
   if (failed)
     return (
