@@ -12,7 +12,7 @@ fn require(ok: bool) -> Result<()> {
     }
 }
 
-async fn expire(db: &mut Db, source: &str) -> Result<()> {
+pub(crate) async fn expire(db: &mut Db, source: &str) -> Result<()> {
     let order = q(
         "SELECT slotId,buyerId,state,CAST(expiresAt<=UTC_TIMESTAMP(3) AS SIGNED)
          FROM CustomerOrder

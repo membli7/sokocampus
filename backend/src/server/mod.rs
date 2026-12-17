@@ -1,3 +1,4 @@
+mod basket;
 mod catalogue;
 mod counts;
 mod goods;
@@ -197,10 +198,15 @@ async fn dispatch(
                 .map_err(|_| err(503, "MARKET_UNAVAILABLE"))?,
         )
         .into_response()),
-        ("GET", "shop/incoming" | "shop/products" | "shop/slots" | "shop/counts") => {
+        ("GET", "basket" | "shop/incoming" | "shop/products" | "shop/slots" | "shop/counts") => {
             let mut conn = db.acquire().await?;
             let actor = browser.require(&mut conn).await?;
-            if !actor.has("STAFF") && (path == "shop/slots" || !actor.has("TREASURER")) {
+            let allowed = match path {
+                "basket" => actor.has("BUYER"),
+                "shop/slots" => actor.has("STAFF"),
+                _ => actor.has("STAFF") || actor.has("TREASURER"),
+            };
+            if !allowed {
                 return Err(err(403, "DENIED"));
             }
             let mut cursors = params
@@ -218,6 +224,9 @@ async fn dispatch(
                 ));
             }
             match path {
+                "basket" => {
+                    Ok(Json(basket::read(&mut conn, &actor.id, cursor).await?).into_response())
+                }
                 "shop/slots" => Ok(Json(slots::list(&mut conn, cursor).await?).into_response()),
                 "shop/incoming" => shop::incoming(&mut conn, cursor).await,
                 "shop/products" => {
@@ -228,7 +237,8 @@ async fn dispatch(
         }
         (
             "POST",
-            "identity" | "shop/products" | "shop/slots" | "shop/counts" | "shop/receiving",
+            "identity" | "basket" | "shop/products" | "shop/slots" | "shop/counts"
+            | "shop/receiving",
         ) => {
             browser.verify(app, headers)?;
             let input: V = serde_json::from_slice(&body).map_err(|_| invalid())?;

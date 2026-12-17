@@ -15,7 +15,7 @@ function weeklyPick(items) {
   const week = Math.floor((Date.now() - Date.UTC(1970, 0, 4, 21)) / 604800000);
   return choices[week % choices.length];
 }
-function Feature({ item }) {
+function Feature({ item, purchase }) {
   const [failed, markFailed] = useState(false);
   const [open, setOpen] = useState(false);
   return (
@@ -63,22 +63,28 @@ function Feature({ item }) {
           </svg>
           Campus cooperative shop
         </div>
-        <Button
-          type="button"
-          aria-expanded={open}
-          aria-controls="pickup-info"
-          onClick={() => setOpen(!open)}
-        >
-          Choose pickup time
-        </Button>
-        <p id="pickup-info" hidden={!open}>
-          Pickup times aren’t open yet. No stock has been reserved.
-        </p>
+        {purchase ? (
+          purchase(item)
+        ) : (
+          <>
+            <Button
+              type="button"
+              aria-expanded={open}
+              aria-controls="pickup-info"
+              onClick={() => setOpen(!open)}
+            >
+              Choose pickup time
+            </Button>
+            <p id="pickup-info" hidden={!open}>
+              Sign in as a buyer to add produce and choose a time. No stock has been reserved.
+            </p>
+          </>
+        )}
       </div>
     </section>
   );
 }
-function ListingTile({ item, showAvailable }) {
+function ListingTile({ item, showAvailable, purchase }) {
   const [failed, setFailed] = useState(false);
   return (
     <Product
@@ -93,6 +99,7 @@ function ListingTile({ item, showAvailable }) {
         <span>Grade {item.grade}</span>
         <Status>{item.available ? item.available + " available" : "Sold out"}</Status>
       </div>
+      {item.available > 0 && purchase?.(item)}
       {!item.available && showAvailable && (
         <button className="text-link" type="button" onClick={showAvailable}>
           See available produce
@@ -101,7 +108,7 @@ function ListingTile({ item, showAvailable }) {
     </Product>
   );
 }
-export function Market() {
+export function Market({ purchase }) {
   const searchBox = useRef(null);
   const [items, setItems] = useState();
   const [failed, setFailed] = useState(false);
@@ -164,7 +171,7 @@ export function Market() {
   }
   return (
     <>
-      {!query && !available && pick && <Feature key={pick.id} item={pick} />}
+      {!query && !available && pick && <Feature purchase={purchase} key={pick.id} item={pick} />}
       {!pick && (
         <p className="notice">
           All produce is sold out. Refresh the market to check for new stock.
@@ -210,6 +217,7 @@ export function Market() {
         <div className="produce-grid">
           {results.map((item) => (
             <ListingTile
+              purchase={purchase}
               key={item.id}
               item={item}
               showAvailable={pick ? () => filters(true) : undefined}

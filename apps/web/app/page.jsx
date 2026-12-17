@@ -2,6 +2,7 @@
 import { usePanelFocus } from "./use-panel-focus";
 import { useEffect, useState, useRef } from "react";
 import { Shop } from "./products";
+import { BuyerMarket } from "./buyer-market";
 import { Market } from "./market";
 import { GoogleButton } from "./google-button";
 import { api } from "@soko/client";
@@ -229,7 +230,11 @@ export default function Page() {
         <div className="columns market-layout">
           <section className="stack" aria-labelledby="workspace-title">
             {view === market ? (
-              <Market />
+              buyer ? (
+                <BuyerMarket key={user.username} csrf={user.csrf} />
+              ) : (
+                <Market />
+              )
             ) : !user && !error ? (
               <output id="workspace-title">Checking permissions…</output>
             ) : shop && allowed(view) ? (

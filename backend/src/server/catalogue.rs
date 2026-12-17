@@ -8,6 +8,7 @@ macro_rules! source {()=>{" FROM Product t
  JOIN Delivery d ON d.cooperativeId=pl.cooperativeId AND d.lineId=pl.id AND d.accepted>0
  JOIN Batch b ON b.cooperativeId=d.cooperativeId AND b.deliveryId=d.id AND b.quantity=d.accepted
  LEFT JOIN Listing l ON l.cooperativeId=t.cooperativeId AND l.productId=t.id WHERE t.cooperativeId='campus' "};}
+pub(super) use source;
 macro_rules! labels {()=>{"COALESCE(t.marketName,t.name) AS name,COALESCE(t.marketGrade,t.grade) AS grade,COALESCE(t.marketUnit,t.unit) AS unit,COALESCE(t.farmLabel,'') AS farm,COALESCE(t.photoPath,'') AS photo,CAST(l.price AS CHAR) AS price"};}
 pub async fn market(db: &MySqlPool) -> Result<Vec<V>> {
     let sql = concat!(

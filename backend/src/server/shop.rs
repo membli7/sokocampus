@@ -39,6 +39,7 @@ pub(super) async fn write(pool: &MySqlPool, browser: &Browser, path: &str, b: &V
     let mut tx = pool.begin().await?;
     let actor = browser.locked(&mut tx).await?;
     let (op, role, payload) = match path {
+        "basket" => basket::parse(b)?,
         "shop/products" => catalogue::parse(b)?,
         "shop/slots" => slots::parse(b)?,
         "shop/counts" => counts::parse(b)?,
@@ -83,6 +84,7 @@ pub(super) async fn write(pool: &MySqlPool, browser: &Browser, path: &str, b: &V
         }
     }
     let outcome = match path {
+        "basket" => basket::save(&mut tx, &cmd, &payload).await?,
         "shop/products" => catalogue::save(&mut tx, &cmd, &payload).await?,
         "shop/slots" => slots::save(&mut tx, &cmd, &payload).await?,
         "shop/counts" => counts::save(&mut tx, &cmd, &payload).await?,
