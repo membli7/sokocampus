@@ -78,7 +78,11 @@ Use a separate disposable run for this example so the planned demonstration keep
 
 Sign in as `staff` and open **Shop overview → Pickup times**. Set a future start and end in Nairobi time, enter the number of orders and choose **Add pickup time**. Use **Edit** to change capacity. Booked times are fixed. See [worker processing and recovery](docs/pickup.md) for the local commands and expiry tests.
 
-## Planned demonstration
+## Integrated acceptance
+
+After `pnpm build`, run `pnpm test:acceptance` to follow one delivery through both modules on phone and desktop. The [acceptance guide](docs/acceptance.md) describes the disposable MySQL databases, required local permissions and regression checks.
+
+## Demonstration
 
 1. Start with KSh 15,000 in opening funds and a prepaid delivery of 40 boxes costing KSh 10,000. The shop has KSh 5,000 left in cash.
 2. Receive the boxes as staff. Set the selling price to KSh 350 each as treasurer.

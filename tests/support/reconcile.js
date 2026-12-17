@@ -2,10 +2,10 @@ import { backend } from "../../scripts/backend.js";
 import { config } from "../../scripts/config.js";
 import { once } from "node:events";
 
-export async function reconcile(expectedExit = 0, scope = "campus") {
+export async function reconcile(expectedExit = 0, scope = "campus", target = "integration") {
   const child = backend(
     "reconcile",
-    { ...process.env, ...config("integration"), SOKO_TEST_SCOPE: scope },
+    { ...process.env, ...config(target), SOKO_TEST_SCOPE: scope },
     ["ignore", "pipe", "inherit"],
   );
   let output = "";

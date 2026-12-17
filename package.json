@@ -26,6 +26,7 @@
     "finance:reconcile": "node scripts/reconcile.js",
     "jobs": "node scripts/jobs.js",
     "dev": "pnpm compile && node scripts/start.js demo",
+    "test:acceptance": "pnpm compile && node scripts/acceptance.js",
     "test:e2e": "node scripts/database.js e2e check && pnpm compile && playwright test",
     "receipt:key": "node scripts/receipt-key.js",
     "env:init": "node scripts/setup.js"

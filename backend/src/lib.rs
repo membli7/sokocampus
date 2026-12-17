@@ -1,5 +1,15 @@
 use sqlx::{MySqlPool, mysql::MySqlPoolOptions};
 use std::{env, time::Duration};
+pub fn acceptance_db(name: Option<&str>) -> bool {
+    cfg!(debug_assertions)
+        && name
+            .and_then(|s| s.strip_prefix("sokoaccept"))
+            .is_some_and(|s| {
+                s.len() == 24
+                    && s.bytes()
+                        .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+            })
+}
 pub async fn connect() -> MySqlPool {
     let url = env::var("DATABASE_URL").expect("DATABASE_URL required");
     let (base, _) = url.split_once('?').unwrap_or((&url, ""));
@@ -8,10 +18,11 @@ pub async fn connect() -> MySqlPool {
         .expect("Invalid database configuration");
     assert!(
         options.get_host() == "127.0.0.1"
-            && matches!(
-                options.get_database(),
-                Some("soko_demo" | "soko_integration" | "soko_e2e")
-            ),
+            && (acceptance_db(options.get_database())
+                || matches!(
+                    options.get_database(),
+                    Some("soko_demo" | "soko_integration" | "soko_e2e")
+                )),
         "Expected local SokoCampus database"
     );
     // Never take clock values from a request. Only the disposable integration

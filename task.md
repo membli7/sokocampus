@@ -294,9 +294,13 @@ Passed 13 Rust, 26 Jest unit, 27 MySQL integration and 32 Chrome checks, formatt
 
 ### T08 — Integrated acceptance
 
-- [ ] After T07a, automate the full A–E sequence below against a fresh fixture. Add regression tests for each failure path above. Use MySQL transaction tests with independent connections for races. Run the complete suite and check both modules on phone and desktop.
+- [x] After T07a, automate the full A–E sequence below against a fresh fixture. Add regression tests for each failure path above. Use MySQL transaction tests with independent connections for races. Run the complete suite and check both modules on phone and desktop.
 
 **Acceptance checks** — Navigate from incoming delivery through receipt, listing, checkout, pickup and report using the correct roles. Check keyboard navigation, visible focus, validation messages, empty states and narrow layouts. Record tested viewport sizes and any unverified checks. Fix regressions before closing this task.
+
+**T08 verified 18 December 2026.** The [integrated acceptance guide](docs/acceptance.md) includes Chrome evidence at 360 × 800 and 1440 × 1024. Each run migrated a separate empty MySQL database and followed one 40-box purchase through receipt, pricing, checkout, collection and expense review. A rejected expense preserved customer deposits and valid inputs. Seven entries reconciled after E. Dashboard and CSV agreed on KSh 15,000 cash, ten remaining boxes worth KSh 2,500 and KSh 2,500 retained profit. Cleanup left no acceptance databases or grants.
+
+Passed 13 Rust tests, 27 Jest unit tests, 27 MySQL integration tests, 32 browser regressions and two fresh A–E journeys. The build, formatting, lint, type checks, client contract, schema comparisons, demo reconciliation and pnpm audit passed. Tested visible keyboard focus, Tab order, empty basket, invalid price, collection focus and narrow reflow. Pickup timing was simulated. Native zoom, screen readers, physical devices and human trials remain unverified.
 
 ### T08a — Visual and accessibility review
 

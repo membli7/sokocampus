@@ -9,6 +9,12 @@ export function config(target, env = parseEnv(readFileSync(".env", "utf8"))) {
       throw Error("Invalid " + key);
     return Number(value);
   }
+  const database =
+    target === "e2e" && process.env.SOKO_ACCEPTANCE_DB
+      ? process.env.SOKO_ACCEPTANCE_DB
+      : "soko_" + target;
+  if (database !== "soko_" + target && !/^sokoaccept[a-f0-9]{24}$/.test(database))
+    throw Error("Invalid disposable acceptance database");
   const mysql = port("MYSQL_PORT"),
     api = port("API_PORT"),
     web = port("WEB_PORT");
@@ -30,8 +36,8 @@ export function config(target, env = parseEnv(readFileSync(".env", "utf8"))) {
       password +
       "@127.0.0.1:" +
       mysql +
-      "/soko_" +
-      target +
+      "/" +
+      database +
       "?connect_timeout=3&pool_timeout=3&socket_timeout=3",
     API_PORT: String(target === "e2e" ? 3201 : api),
     WEB_PORT: String(target === "e2e" ? 3200 : web),

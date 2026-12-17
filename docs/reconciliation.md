@@ -26,7 +26,7 @@ EXPLAIN on disposable MySQL used cooperative keys and indexed batch, movement, p
 
 ## Acceptance sequence
 
-Use the [walkthrough](../README.md#planned-demonstration) and compare these KSh results. The normal supply fixture commits opening funds and supplier payment together. The opening-only test uses a separate cooperative.
+Use the [walkthrough](../README.md#demonstration) and compare these KSh results. The normal supply fixture commits opening funds and supplier payment together. The opening-only test uses a separate cooperative.
 
 | Step | Cash | Advances | Inventory | Deposits | Profit |
 | --- | ---: | ---: | ---: | ---: | ---: |

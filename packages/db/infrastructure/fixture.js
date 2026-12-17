@@ -7,7 +7,7 @@ const productTerms = { name: "Tomatoes", grade: "A", unit: "box" };
 const quoteTerms = { revision: 1, maximum: terms.quantity, unitPrice: "250.00", delivery: "0.00" };
 const proposalTerms = { ...terms, sellingPrice: "350.00", threshold: 1, eligibleCount: 1 };
 // Called only from the local demo command and isolated tests. No public purchase route.
-export async function supplyFixture(cooperativeId, treasurer, operator) {
+export async function supplyFixture(cooperativeId, treasurer, operator, inspectOpening) {
   const scope = { cooperativeId };
   const source = "supply-001";
   const suffix = cooperativeId === "campus" ? "" : " " + cooperativeId.slice(0, 12);
@@ -114,6 +114,7 @@ export async function supplyFixture(cooperativeId, treasurer, operator) {
           journalId: capital.id,
         },
       });
+      if (inspectOpening) await inspectOpening(tx);
       const product = await tx.product.create({
         data: { ...scope, ...productTerms },
       });

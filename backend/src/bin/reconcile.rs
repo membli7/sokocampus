@@ -17,7 +17,10 @@ async fn read(pool: &MySqlPool) -> Result<Snapshot, sqlx::Error> {
     let name: String = sqlx::query_scalar("SELECT DATABASE()")
         .fetch_one(&mut *conn)
         .await?;
-    if !(name == "soko_demo" || cfg!(debug_assertions) && name == "soko_integration") {
+    if !(name == "soko_demo"
+        || soko::acceptance_db(Some(&name))
+        || cfg!(debug_assertions) && name == "soko_integration")
+    {
         return Err(sqlx::Error::Protocol("invalid database".into()));
     }
     query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
