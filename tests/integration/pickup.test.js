@@ -164,16 +164,21 @@ test("staff scheduling, slot-start recovery and fenced expiry under competing wo
     await db.outboxJob.delete({ where: key(early.id) });
     // Crash after claim. A live lease must be respected.
     const change = (data) => db.outboxJob.update({ where: key(job.id), data });
-    await change({
-      state: "LEASED",
-      leaseToken: uuid(),
-      leaseUntil: new Date(Date.now() + 60000),
-      attempts: 1,
-      dueAt: past,
-    });
-    await worker();
-    expect((await slot()).committed).toBe(2);
     await db.pickupSlot.update({ where: key(slotId), data: { startsAt: past } });
+    await change({ dueAt: past });
+    await expect(
+      promisify(execFile)(process.execPath, ["scripts/jobs.js", "integration", "once"], {
+        env: { ...process.env, SOKO_TEST_CRASH_JOB: job.id },
+      }),
+    ).rejects.toMatchObject({ code: 86 });
+    const claimed = await db.outboxJob.findUniqueOrThrow({ where: key(job.id) });
+    expect(claimed).toMatchObject({ state: "LEASED", attempts: 1, leaseToken: expect.any(String) });
+    expect(
+      await db.outboxJob.count({ where: { ...scope, operation: "hold-expiry", source: orderId } }),
+    ).toBe(0);
+    await worker();
+    expect(await db.outboxJob.findUniqueOrThrow({ where: key(job.id) })).toEqual(claimed);
+    expect((await slot()).committed).toBe(2);
     await change({ leaseUntil: past });
     await Promise.all([worker(), worker()]);
     expect(await db.outboxJob.findUnique({ where: key(job.id) })).toMatchObject({

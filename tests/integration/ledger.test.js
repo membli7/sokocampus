@@ -1,4 +1,5 @@
 import "./environment.js";
+import { reconcile } from "../support/reconcile.js";
 import { database, post, token } from "@soko/db";
 afterAll(async () => {
   await database.$disconnect();
@@ -31,6 +32,26 @@ test("concurrent retries and competing purchases share one locked balance", asyn
   }
   const [a, b] = await Promise.all([apply(capital), apply(capital)]);
   expect(a.id).toBe(b.id);
+  await database.contribution.create({
+    data: {
+      cooperativeId,
+      memberId: actorId,
+      recordedById: actorId,
+      amount: a.amount,
+      reference: capital.source,
+      journalId: a.id,
+    },
+  });
+  const opening = await reconcile(0, cooperativeId);
+  expect(opening.postings).toBe(1);
+  expect(opening.expected).toMatchObject({
+    cash: "15000.00",
+    capital: "15000.00",
+    inventory: "0.00",
+    sales: "0.00",
+    deposits: "0.00",
+    advances: "0.00",
+  });
   await expect(apply({ ...capital, amount: "1.00" })).rejects.toThrow("IDEMPOTENCY_CONFLICT");
   await expect(apply({ ...capital, key: "another" })).rejects.toMatchObject({ code: "P2002" });
   await expect(
@@ -52,4 +73,8 @@ test("concurrent retries and competing purchases share one locked balance", asyn
   expect(fund.cash.toFixed(2)).toBe("5000.00");
   expect(fund.advances.toFixed(2)).toBe("10000.00");
   expect(await database.journal.count({ where: { cooperativeId } })).toBe(2);
+  // The ledger-only race creates no business document. Its winning entry is an orphan.
+  const orphan = results.find((r) => r.status === "fulfilled").value;
+  const audit = await reconcile(1, cooperativeId);
+  expect(audit.issues).toContainEqual({ journal: orphan.id, problem: "no source event" });
 });

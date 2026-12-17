@@ -214,6 +214,17 @@ pub async fn process_one(pool: &MySqlPool) -> Result<bool> {
         .fetch_one(&mut *tx)
         .await?;
         if handle(&mut tx, &operation, &source).await.is_ok() {
+            // Exit without unwinding. MySQL must roll back the handler, leaving the
+            // separately committed lease for another worker to reclaim.
+            #[cfg(debug_assertions)]
+            if std::env::var("SOKO_TEST_CRASH_JOB").as_deref() == Ok(id.as_str())
+                && scalar::<_, String>("SELECT DATABASE()")
+                    .fetch_one(&mut *tx)
+                    .await?
+                    == "soko_integration"
+            {
+                std::process::exit(86);
+            }
             require(
                 q("UPDATE OutboxJob
                  SET state='DONE',leaseToken=NULL,leaseUntil=NULL

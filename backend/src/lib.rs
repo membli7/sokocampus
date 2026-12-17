@@ -53,5 +53,6 @@ pub mod finance;
 pub mod handover;
 pub mod outbox;
 pub mod pickup;
+pub mod reconcile;
 pub mod reservation;
 pub mod server;

@@ -1,4 +1,5 @@
 import "./environment.js";
+import { reconcile } from "../support/reconcile.js";
 import { randomUUID } from "node:crypto";
 import {
   database,
@@ -129,6 +130,11 @@ test("supplier refund closes only the missing advance and replays once", async (
   expect(await submit(refund(1))).toBe("EXCEEDS_OUTSTANDING");
   expect(await balances()).toEqual(["5500.00", "9500.00", "0.00"]);
   expect(await database.supplierRefund.count({ where: scope })).toBe(1);
+  expect((await reconcile(0, scope.cooperativeId)).expected).toMatchObject({
+    cash: "5500.00",
+    inventory: "9500.00",
+    advances: "0.00",
+  });
 });
 test("receipt and refund cannot both settle the last two boxes", async () => {
   const { receipt, refund, review, submit, balances } = await fixture();

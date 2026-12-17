@@ -1,4 +1,5 @@
 import "./environment.js";
+import { reconcile } from "../support/reconcile.js";
 import { randomUUID as uuid } from "node:crypto";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -74,6 +75,14 @@ async function scenario(mode) {
     supply = await supplyFixture(campus, finance.username, "tests");
     original = await fund();
     expect(original.cash.toFixed(2)).toBe("5000.00");
+    if (mode === "caseD")
+      expect((await reconcile()).expected).toMatchObject({
+        cash: "5000.00",
+        capital: "15000.00",
+        advances: "10000.00",
+        sales: "0.00",
+        inventory: "0.00",
+      });
     const quote = await db.farmerQuote.findFirstOrThrow({
       where: { ...scope, series: "supply-001" },
     });
@@ -288,8 +297,21 @@ async function scenario(mode) {
       return;
     }
     if (mode === "caseD") {
+      expect((await reconcile()).expected).toMatchObject({
+        cash: "5000.00",
+        advances: "0.00",
+        inventory: "10000.00",
+        profit: "0.00",
+      });
       const id = await hold();
+      expect((await reconcile()).expected.deposits).toBe("0.00");
       await buyer.command(cmd(id, "pay")).expect(200);
+      expect((await reconcile()).expected).toMatchObject({
+        cash: "15500.00",
+        deposits: "10500.00",
+        spendable: "5000.00",
+        sales: "0.00",
+      });
       const bill = {
         action: "record",
         key: uuid(),
@@ -336,6 +358,14 @@ async function scenario(mode) {
         await staff.shop("queue", cmd(id, step)).expect(200);
       const { body } = await buyer.http.get("/api/v1/receipt?orderId=" + id).expect(200);
       await staff.shop("queue", { ...cmd(id, "collect"), code: body.code }).expect(200);
+      expect((await reconcile()).expected).toMatchObject({
+        cash: "15500.00",
+        deposits: "0.00",
+        sales: "10500.00",
+        cost: "7500.00",
+        profit: "3000.00",
+        inventory: "2500.00",
+      });
       const posted = await db.journal.findMany({ where: { ...scope, source: id } });
       const sale = posted.find((j) => j.kind === "sale");
       const cost = posted.find((j) => j.kind === "cost");
@@ -353,12 +383,47 @@ async function scenario(mode) {
       expect(movements).toHaveLength(1);
       expect(movements[0].quantity).toBe(30);
       expect(movements[0].cost.toFixed(2)).toBe("7500.00");
+      const movementKey = key(movements[0].id);
+      try {
+        await db.stockMovement.update({ where: movementKey, data: { cost: "7500.01" } });
+        const mismatch = await reconcile(1);
+        expect(mismatch.issues).toContainEqual(expect.objectContaining({ event: movements[0].id }));
+        expect(
+          (await db.stockMovement.findUniqueOrThrow({ where: movementKey })).cost.toFixed(2),
+        ).toBe("7500.01");
+      } finally {
+        await db.stockMovement.update({ where: movementKey, data: { cost: movements[0].cost } });
+      }
       await record({ ...bill, confirmation: stale.confirmation }).expect(409);
       const preview = (await record(bill).expect(200)).body;
       expect(preview.after).toBe("15000.00");
       const pay = { ...bill, confirmation: preview.confirmation };
       const [a, b] = await Promise.all([record(pay).expect(200), record(pay).expect(200)]);
       expect(a.body).toEqual(b.body);
+      const result = await reconcile();
+      expect(result.expected).toMatchObject({
+        cash: "15000.00",
+        inventory: "2500.00",
+        capital: "15000.00",
+        profit: "2500.00",
+      });
+      const billKey = key(a.body.expenseId);
+      const correct = await db.expense.findUniqueOrThrow({ where: billKey });
+      try {
+        const changed = await db.expense.update({ where: billKey, data: { amount: "500.01" } });
+        const mismatch = await reconcile(1);
+        expect(mismatch.issues).toContainEqual(
+          expect.objectContaining({
+            event: a.body.expenseId,
+            journal: a.body.journalId,
+            problem: ["amount"],
+          }),
+        );
+        expect(await db.expense.findUniqueOrThrow({ where: billKey })).toEqual(changed);
+        expect((await fund()).cash.toFixed(2)).toBe("15000.00");
+      } finally {
+        await db.expense.update({ where: billKey, data: { amount: correct.amount } });
+      }
       await record({ ...pay, amount: "100.00" }).expect(409);
       await record({ ...bill, key: uuid() }).expect(409);
       const screen = (await staff.http.get(report).expect(200)).body;
@@ -405,6 +470,7 @@ async function scenario(mode) {
       const reversal = { ...undo, confirmation: review.confirmation };
       await record(reversal).expect(200);
       await record(reversal).expect(200);
+      expect((await reconcile()).expected.profit).toBe("3000.00");
       await record({ ...undo, key: uuid(), reference: expenseRef + "-again" }).expect(409);
       expect(await db.journal.count({ where: { ...scope, reversalOf: a.body.journalId } })).toBe(1);
       expect((await staff.http.get(report + "?scope=retained")).body.summary).toMatchObject({
@@ -720,6 +786,21 @@ async function exerciseQueue({
   await save({ ...collect, code: wrong })
     .expect(409)
     .expect((r) => expect(r.body.code).toBe("INVALID_CODE"));
+  // Force the first posting to fail after the allocation and movement writes.
+  await db.fund.update({ where: scope, data: { deposits: "0.00" } });
+  try {
+    await save(collect).expect(409);
+    expect(await batch()).toMatchObject({ reserved: 30, onHand: 40 });
+    expect(await status()).toBe("READY");
+    expect(await db.stockMovement.count({ where: { ...scope, batchId, kind: "CONSUME" } })).toBe(0);
+    expect(
+      await db.journal.count({ where: { ...scope, source: id, kind: { in: ["sale", "cost"] } } }),
+    ).toBe(0);
+    expect(await db.handover.count({ where: { ...scope, orderId: id } })).toBe(0);
+  } finally {
+    await db.fund.update({ where: scope, data: { deposits: "10500.00" } });
+  }
+  await reconcile();
   await db.fund.update({ where: scope, data: { inventory: "0.00" } });
   await save(collect).expect(409);
   expect(await batch()).toMatchObject({ reserved: 30, onHand: 40 });
@@ -812,4 +893,5 @@ async function exerciseQueue({
   expect((await batch()).reserved).toBe(0);
   expect((await fund()).deposits.toFixed(2)).toBe("0.00");
   if (!collected) await released(race.orderId);
+  await reconcile();
 }

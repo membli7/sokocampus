@@ -18,6 +18,8 @@ export function backend(name, env, stdio = "inherit") {
     const forward = [
       "DATABASE_URL",
       "API_PORT",
+      ...(name === "reconcile" && env.SOKO_TEST_SCOPE ? ["SOKO_TEST_SCOPE"] : []),
+      ...(name === "worker" && env.SOKO_TEST_CRASH_JOB ? ["SOKO_TEST_CRASH_JOB"] : []),
       ...(env.SOKO_TEST_NOW ? ["SOKO_TEST_NOW"] : []),
       ...(name === "api" ? ["RECEIPT_KEY"] : []),
       ...(env.SOKO_JOB ? ["SOKO_JOB"] : []),

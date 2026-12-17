@@ -86,6 +86,8 @@ Sign in as `staff` and open **Shop overview → Pickup times**. Set a future sta
 4. Confirm collection as staff. Recognise KSh 10,500 in sales and KSh 7,500 in cost of goods sold.
 5. As treasurer, open Shop overview → Shop report. Enter a KSh 500 expense, review the cash balance and confirm. Compare the dashboard and CSV with the [expected balances](task.md#financial-acceptance-fixture).
 
+Run `pnpm finance:reconcile` after each step to compare the journal with the original records. See [reconciliation and worker recovery](docs/reconciliation.md) for exit codes, mismatch handling and replay.
+
 The expected closing position is **KSh 15,000 cash and KSh 2,500 in stock**. Cash is back at its starting level because the cooperative still owns ten boxes. The KSh 2,500 operating profit is retained in the cooperative.
 
 ## Demo assumptions
