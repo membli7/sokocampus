@@ -77,3 +77,53 @@ test("treasurer and buyer permissions coexist and both paging directions restore
   await page.screenshot({ path: info.outputPath("partial-390.png") });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
+
+test("treasurer reviews the real supply line without buyer privileges", async ({ page }, info) => {
+  process.env.DATABASE_URL = config("e2e").DATABASE_URL;
+  const { manage, token, supplyFixture, campus } = await import("@soko/db");
+  const username = "books-" + token().slice(0, 8),
+    password = token();
+  await manage("browser", "create", username, ["TREASURER"], password);
+  await supplyFixture(campus, username, "browser");
+  await page.goto("/");
+  await page.getByLabel("Username").fill(username);
+  await page.getByLabel("Password", { exact: true }).fill(password);
+  await page.locator("form").getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByRole("heading", { name: "Shop overview" })).toBeFocused();
+  await expect(page.locator("header a", { hasText: "My orders" })).toHaveCount(0);
+  await page.locator(".delivery summary", { hasText: "Tomatoes" }).press("Enter");
+  await expect(page.getByText("Outstanding", { exact: true })).toBeVisible();
+  for (const [width, height] of [
+    [390, 844],
+    [720, 512],
+  ]) {
+    await page.setViewportSize({ width, height });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true,
+    );
+    await page.screenshot({ path: info.outputPath("treasurer-" + width + ".png"), fullPage: true });
+  }
+  await page.goto("/?view=My%20orders");
+  await expect(page.getByRole("heading", { name: "Access restricted" })).toBeVisible();
+});
+
+test("navigation depends on grants independently of their order", async ({ page }) => {
+  const roles = ["STAFF", "TREASURER", "BUYER"];
+  for (let mask = 0; mask < 8; mask++) {
+    const grants = ["MEMBER", "FARMER", ...roles.filter((_, i) => mask & (1 << i))];
+    await page.route(
+      "**/api/v1/identity",
+      (route) => route.fulfill({ json: { username: "fictional", roles: grants, csrf: "fixture" } }),
+      { times: 1 },
+    );
+    await page.goto("/");
+    await expect(page.getByText("Account", { exact: true })).toBeVisible();
+    const links = page.locator("header nav a");
+    await expect(links).toHaveText(
+      mask & 3 ? ["Campus market", "Shop overview"] : ["Campus market"],
+    );
+    await expect(page.locator(".account a", { hasText: "My orders" })).toHaveCount(
+      mask & 4 ? 1 : 0,
+    );
+  }
+});
