@@ -24,3 +24,10 @@ export const recordGoods = receiving(receivingTransaction);
 export * from "./domain/receiving";
 export { receiving } from "./application/receiving";
 export { createReceivingTransaction } from "./infrastructure/receiving";
+
+import {catalogueReads,catalogueWrites} from "./application/catalogue";
+import {catalogueTransaction,productCards} from "./infrastructure/catalogue";
+export const shopProducts=catalogueReads(resolveSession,productCards);
+export const updateProduct=catalogueWrites(catalogueTransaction);
+export * from "./domain/catalogue";
+export {catalogueQuery} from "./infrastructure/catalogue";
