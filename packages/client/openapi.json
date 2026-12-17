@@ -695,6 +695,9 @@
           "onHand": {
             "type": "number"
           },
+          "collected": {
+            "type": "number"
+          },
           "reserved": {
             "type": "number"
           },
@@ -719,6 +722,7 @@
           "createdAt",
           "version",
           "onHand",
+          "collected",
           "reserved",
           "blocked"
         ]

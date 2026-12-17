@@ -884,14 +884,40 @@ th:last-child {
   overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums;
 }
+.count-row small {
+  background: transparent;
+  color: var(--secondary);
+}
+.count-row[data-blocked="true"] .badge {
+  background: var(--peach);
+  color: var(--accent);
+}
 .count-row summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto 16px;
+  gap: 12px;
+  width: 100%;
   cursor: pointer;
   padding-block: 16px;
 }
-.count-row summary span {
-  display: inline-block;
-  margin-inline-start: 12px;
+.count-row summary::after {
+  content: "";
+  width: 9px;
+  height: 9px;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: rotate(45deg);
 }
+.count-row[open] summary::after {
+  transform: rotate(225deg);
+}
+.count-row summary span {
+  font-size: 14px;
+}
+.count-row summary .badge {
+  white-space: nowrap;
+}
+
 .count-row > div {
   padding-bottom: 16px;
 }
@@ -905,8 +931,17 @@ th:last-child {
   border-radius: var(--radius);
   background: var(--peach);
 }
-@media (max-width: 700px) {
+@media (max-width: 960px) {
+  .count-row summary {
+    grid-template-columns: minmax(0, 1fr) 16px;
+    gap: 4px;
+  }
+  .count-row summary::after {
+    grid-column: 2;
+    grid-row: 1;
+  }
   .count-row summary span {
+    grid-column: 1 / -1;
     display: block;
     width: fit-content;
     margin: 8px 0 0;

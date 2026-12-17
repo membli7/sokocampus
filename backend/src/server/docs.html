@@ -1,0 +1,11 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>SokoCampus API</title><h1>SokoCampus API v1</h1><a href="/api/v1/openapi.json">OpenAPI schema</a><main></main><script>
+fetch("/api/v1/openapi.json").then(r=>r.json()).then(api=>{
+for(const [path,verbs] of Object.entries(api.paths)){
+ for(const [verb,op] of Object.entries(verbs)){
+ const details=document.createElement("details"), title=document.createElement("summary"), pre=document.createElement("pre");
+ title.textContent=verb.toUpperCase()+" "+path;
+ pre.textContent=JSON.stringify(op,null,2);
+ details.append(title,pre);document.querySelector("main").append(details);
+ }
+}
+});</script></html>

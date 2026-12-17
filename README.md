@@ -42,6 +42,15 @@ Open **Campus market** after a treasurer publishes a received product. The weekl
 
 Search by product, public farm label, grade or unit. **In stock only** hides sold-out items. **See available produce** clears the search and shows available alternatives. **Refresh market** retrieves updated prices and stock while retaining filters. **Clear filters** restores the full catalogue.
 
+### Reconcile a batch
+
+Use a separate disposable run for this example so the planned demonstration keeps its original quantities. Receive and publish 40 boxes in one batch. Follow the [stock-count setup and safeguards](docs/counts.md).
+
+1. As **staff**, open **Shop overview → Stock counts** and expand the delivery note. Enter 41 as the physical total, explain the extra box and record the count. Refresh Campus market. The disputed batch contributes no stock.
+2. Count again. If the extra box was an empty carton, record 40 with zero spoiled and explain the correction. The 40 boxes return to sale.
+3. To record damage, enter 40 physical boxes including one spoiled box. Describe the damage and record the count.
+4. As **treasurer**, expand the paused batch, choose **Review loss** and check the cost and remaining quantity. Choose **Approve loss of KSh 250.00**. Refresh Campus market to see 39 available boxes.
+
 ## Planned demonstration
 
 1. Start with KSh 15,000 in opening funds and a prepaid delivery of 40 boxes costing KSh 10,000. The shop has KSh 5,000 left in cash.

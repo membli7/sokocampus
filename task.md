@@ -166,7 +166,7 @@ Formatting, lint (informational findings), type checking, generated client compa
 
 ### T04 - Shop Overview inventory and Campus Market listings
 
-- [ ] After T03, record accepted and rejected deliveries, outstanding advances, replacements and supplier refunds. Let staff manage product names, units, farm details and photos. Add batch movements, selling price management, stock counts, discrepancy review and approved write-offs. Publish received, priced stock only.
+- [x] After T03, record accepted and rejected deliveries, outstanding advances, replacements and supplier refunds. Let staff manage product names, units, farm details and photos. Add batch movements, selling price management, stock counts, discrepancy review and approved write-offs. Publish received, priced stock only.
 
 - [x] T04.1 — Receive goods, record rejected units, receive replacements and simulate supplier refunds. See the [walkthrough](README.md#receive-a-delivery) and [command contract](docs/receiving.md).
 
@@ -186,7 +186,14 @@ Applied six migrations on a blank MySQL 8.4 database and upgraded the local demo
 
 A signed-out Chrome session saw the [received product at 360px](docs/market-360.png) from the disposable E2E database. The feature and grid both reflected the price change from KSh 350 to KSh 360.50 on refresh. A separate four-product browser fixture checked one, two and three columns at 360, [800](docs/market-800.png) and [1440](docs/market-1440.png) pixels, 4:3 crops, a broken image, farm search, sold-out recovery and filter persistence. The weekly selection uses Nairobi Monday boundaries. Pickup time selection displays an availability notice until T05.
 
-Passed 25 unit, 19 integration and 26 browser checks, formatting, lint (informational findings), type checking, contract comparison, build and all three schema comparisons. Audit reported no known vulnerabilities. Reproduce with the root checks and `PLAYWRIGHT_CHANNEL=chrome` using `pnpm test:e2e --workers=1`. No migration required. T04 stays open for counts and losses.
+Passed 25 unit, 19 integration and 26 browser checks, formatting, lint (informational findings), type checking, contract comparison, build and all three schema comparisons. Audit reported no known vulnerabilities. Reproduce with the root checks and `PLAYWRIGHT_CHANNEL=chrome` using `pnpm test:e2e --workers=1`. No migration required. Counts and losses follow in T04.4.
+
+- [x] T04.4 — Record physical counts, pause disputed batches, reconcile recounts and approve stock losses. See the [command contract](docs/counts.md), [desktop staff form](docs/counts-staff.png) and [phone approval](docs/counts-approval.png).
+- [ ] After T06, repeat with paid holds. Verify blocked handover, release and refund before loss, then reconcile stock and deposits.
+
+**Verified 17 December 2026.** A count of 41 against 40 paused sales without increasing inventory. A documented recount restored 40 available. Approving one missing box at KSh 250 reduced inventory to KSh 9,750, left cash at KSh 5,000 and reduced operating profit by KSh 250 once, calculated from journal entries. Tests covered rollback, concurrent retries, competing approval and recount, a synthetic reserved counter and cross-cooperative denial. A separate Chrome journey recorded one spoiled box among 40, checked that the visitor listing disappeared and saw 39 available after approval.
+
+Seven migrations applied on an empty MySQL database and existing local databases upgraded without drift. Passed 28 unit tests, 21 integration tests and 26 Chrome checks at 360 and 1440px. A focused rerun verified keyboard access to approval at a 720 × 512 CSS viewport equivalent to 200% desktop zoom. Formatting, lint, type checking, client comparison and build passed. The dependency audit found no known vulnerabilities.
 
 **Shop Overview** — Select a delivery, enter accepted and rejected units, then review the batch and outstanding balance. Show on-hand, reserved, available and collected quantities separately. Let a treasurer set a positive price. Reflect availability and price changes in Campus Market.
 

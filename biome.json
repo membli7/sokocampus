@@ -7,7 +7,7 @@
       "!!**/.local",
       "!!**/node_modules",
       "!!**/next-env.d.ts",
-      "!!packages/client/schema.ts",
+      "!!backend/target",
       "!!packages/client/openapi.json",
       "!!test-results",
       "!!.vscode",
