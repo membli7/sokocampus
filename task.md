@@ -122,13 +122,13 @@ Inspected /signup at 360 x 800 and 1440 x 1024. The isolated browser walkthrough
 
 ### T03 - Shop Overview supply records and access
 
-- [ ] After T02, prepare cases A and B through repeatable, disposable demo fixtures. Use the existing ledger and valid linked source records. Keep legacy procurement prerequisites internal to setup. List incoming deliveries with supplier, reference, product, unit, ordered quantity and outstanding quantity.
+- [x] After T02, prepare cases A and B through repeatable, disposable demo fixtures. Use the existing ledger and valid linked source records. Keep legacy procurement prerequisites internal to setup. List incoming deliveries with supplier, reference, product, unit, ordered quantity and outstanding quantity.
 
 **Screen** — Open Shop Overview and select an incoming delivery to receive. Show a clear empty state when nothing is due. Use one header with only Campus Market and Shop Overview as top-level destinations, subject to permissions.
 
 **Acceptance checks** — Verify [cases A and B](#financial-acceptance-fixture). Run setup twice without duplicating cash, advances or deliveries. Confirm no stock is for sale before receipt. Deny buyers and unrelated accounts access to deliveries by direct URL and API. Confirm staff cannot change supplier payments or prices. Test unbalanced entries, duplicate sources, changed retry inputs and rollback. Complete the walkthrough without a member or farmer login.
 
-**Status on 15 December 2026 - implemented, acceptance still open**
+**Initial verification on 15 December 2026**
 
 The [demo fixture](packages/db/infrastructure/fixture.ts) creates the opening contribution and prepaid purchase in one transaction. The [shop API](apps/api/shop.ts) serves scoped, outstanding lines to the [incoming deliveries screen](apps/web/app/incoming.tsx). Expanding a line is read-only. Recording a receipt belongs to T04.1.
 
@@ -150,7 +150,13 @@ pnpm compile
 pnpm exec jest --runInBand dist/tests/unit/posting.test.js dist/tests/unit/access.test.js dist/tests/unit/architecture.test.js dist/tests/integration/ledger.test.js dist/tests/integration/shop.test.js dist/tests/integration/identity.test.js --silent
 ```
 
-**Remaining acceptance work.** The buyer's main navigation includes My orders as a third destination and shows Shop overview despite denied access. Align the [header destinations](apps/web/app/page.tsx) with the two-destination rule and retest each role. Direct URL denial for an unrelated cooperative account still needs a browser check. When returning to the first delivery page, restore keyboard focus to the heading and recheck both widths. Repeat mutation denials when pricing and payment routes exist.
+**T03 accepted on 17 December 2026.** The [buyer](docs/buyer-360.png) opens Campus market and reaches My orders through Account. [Staff](docs/shop-1440.png) and [treasurers](docs/treasurer-390.png) open Shop overview. The mobile Menu and Account disclosures restore focus on Escape. Both paging directions return focus to Incoming deliveries, including page one.
+
+Chrome verified the seeded delivery and directly denied shop access to visitors, buyers and a session belonging only to another cooperative. The buyer API request returned 403 and the unrelated session returned 401. A fictional buyer with treasurer rights opened Shop overview and retained My orders. Browser fixtures isolated all eight grant combinations and 22-row keyboard pagination. The integration suite independently exercised MySQL pagination and repeat setup. Repeat mutation denials when pricing and payment endpoints exist.
+
+Reproduce with the pinned tools, migrated disposable databases and installed Chrome. Run `pnpm build`, set `$env:PLAYWRIGHT_CHANNEL="chrome"` in PowerShell, then run `pnpm test:e2e --workers=1` and `pnpm exec playwright test --config playwright.preview.ts --output=.local/nav-preview`. All 20 production checks and the development preview passed. Inspected 360, 390 and 1440px screenshots plus 720 × 512 reflow. Native 200% browser zoom remains unverified for T08a.
+
+Formatting, lint (informational findings), type checking, generated client comparison, build, 21 unit tests, 15 integration tests and schema checks on all three databases passed. The dependency audit reported no known vulnerabilities. No migration was required.
 
 **Historical verification on 14 December 2026**
 

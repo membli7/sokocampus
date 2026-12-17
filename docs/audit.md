@@ -2,9 +2,9 @@
 
 15 December 2026 · Campus Market and Shop Overview
 
-The review identified **2 high, 4 medium and 1 low** priority findings. No critical issue was confirmed within the scope reviewed. **All seven original findings have been addressed.** The T03 milestone remains open.
+The review identified **2 high, 4 medium and 1 low** priority findings. No critical issue was confirmed within the scope reviewed. **All seven original findings have been addressed.** T03 passed the follow-up checks on 17 December 2026.
 
-See [T03 acceptance evidence](../task.md#t03---shop-overview-supply-records-and-access) for the remaining navigation, keyboard focus and access checks.
+See [T03 acceptance evidence](../task.md#t03---shop-overview-supply-records-and-access) for the follow-up navigation, keyboard focus and access checks.
 
 ## High priority
 
@@ -68,7 +68,7 @@ Changing quantity, total cost or opening contribution separately produced the co
 
 **Migration.** Applied [202612150001_incoming_index](../prisma/migrations/202612150001_incoming_index/migration.sql) on a fresh database and upgraded demo, integration and E2E. Direct schema comparisons found no differences. Use `pnpm db:migrate` and `pnpm db:test` for other local setups. Retain the additive index on application rollback. If missing, reapply the reviewed index in a forward migration after checking existing indexes.
 
-**HTTP and browser evidence.** The running proxy and API returned 20 then 2 distinct lines with no final cursor. On 15 December, a fictional treasurer used Enter on Next deliveries and Previous deliveries in Chrome at 360 x 800 and 1440 x 1024. The first page ran from page-2 to page-21, the second showed page-22 and supply-001, and returning restored the original 20 rows. Neither width overflowed horizontally. Next focused the Incoming deliveries heading. Previous returned focus to the document on page one. This keyboard issue remains open in T03. The automated Playwright launch was blocked by Windows.
+**HTTP and browser evidence.** The running proxy and API returned 20 then 2 distinct lines with no final cursor. On 15 December, a fictional treasurer used Enter on Next deliveries and Previous deliveries in Chrome at 360 x 800 and 1440 x 1024. The first page ran from page-2 to page-21, the second showed page-22 and supply-001, and returning restored the original 20 rows. Neither width overflowed horizontally. Next focused the Incoming deliveries heading. Previous returned focus to the document on page one. The automated Playwright launch was blocked by Windows during this initial check.
 
 **Regression checks.** All 33 unit and integration tests passed across 11 suites using direct Jest after Windows blocked Prisma preflight. Formatting, lint, type checking, OpenAPI contract comparison and the threaded production build passed. The npm registry refused the dependency audit connection.
 
@@ -106,7 +106,7 @@ The [delivery checklist](../task.md#t03---shop-overview-supply-records-and-acces
 
 **Verified on 15 December 2026.** All 16 focused tests passed. The fresh database matched the Prisma schema. Repeating setup preserved the same cash, advances, journal count and single delivery. Chrome confirmed the empty queue, staff and treasurer access, 40 outstanding boxes, an empty market and visitor and buyer denial. The [shop tests](../tests/integration/shop.test.ts) and [ledger tests](../tests/integration/ledger.test.ts) cover scope, replay and rollback.
 
-**T03 remains unchecked.** The buyer header shows three top-level links, including a restricted shop link. Returning to page one loses heading focus. The unrelated-cooperative browser check remains outstanding. Closing the documentation finding does not close those acceptance gaps.
+**T03 follow-up, 17 December 2026.** The header now lists only permitted destinations. Buyers open My orders through Account. Chrome confirmed that returning to page one restores heading focus and that a staff session from another cooperative cannot read campus deliveries. See the [browser checks](../tests/browser/navigation.spec.ts) and [acceptance evidence](../task.md#t03---shop-overview-supply-records-and-access).
 
 ## Original read-only audit scope and limitations
 
