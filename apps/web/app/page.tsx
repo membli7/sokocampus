@@ -4,7 +4,7 @@ import { Incoming } from "./incoming";
 import { Market } from "./market";
 import { GoogleButton } from "./google-button";
 import { api } from "@soko/client";
-import { Header, Heading, Button, Field, Alert, Status, Empty } from "@soko/ui";
+import { HeaderMenu, Header, Heading, Button, Field, Alert, Status, Empty } from "@soko/ui";
 const labels = {
   BUYER: "Buyer",
   FARMER: "Farmer",
@@ -105,6 +105,7 @@ export default function Page() {
               ? "Shop overview"
               : market;
       select(destination);
+      requestAnimationFrame(() => document.querySelector<HTMLElement>("main h1")?.focus());
       history.replaceState(
         null,
         "",
@@ -167,7 +168,7 @@ export default function Page() {
         current={view}
         account={
           signed ? (
-            <details name="header-menu">
+            <HeaderMenu>
               <summary>Account</summary>
               <div className="popover">
                 <strong>{google ? "Google account" : user.username}</strong>
@@ -203,7 +204,7 @@ export default function Page() {
                   Sign out
                 </button>
               </div>
-            </details>
+            </HeaderMenu>
           ) : (
             <button
               type="button"
@@ -266,7 +267,9 @@ export default function Page() {
                       ? signed
                         ? "Only shop staff and treasurers can view this workspace."
                         : "Sign in with a staff or treasurer account to manage the shop."
-                      : "Sign in with an account that has access to this area."}
+                      : signed
+                        ? "This account does not have access to this area."
+                        : "Sign in with an account that has access to this area."}
                 </Empty>
                 <a href="/">Back to Campus market</a>
               </div>

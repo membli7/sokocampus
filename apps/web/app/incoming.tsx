@@ -63,23 +63,23 @@ function Delivery({ line }: { line: Line }) {
 export function Incoming() {
   const [attempt, retry] = useState(0);
   const [history, setHistory] = useState<string[]>([]);
-  const interacted = useRef(false);
+  const [interacted, setInteracted] = useState(false);
   const cursor = history.at(-1);
   return (
     <DeliveryList
       key={attempt + ":" + cursor}
       cursor={cursor}
-      focusHeading={interacted.current}
+      focusHeading={interacted}
       retry={() => {
-        interacted.current = true;
+        setInteracted(true);
         retry((value) => value + 1);
       }}
       previous={() => {
-        interacted.current = true;
+        setInteracted(true);
         setHistory(history.slice(0, -1));
       }}
       advance={(id) => {
-        interacted.current = true;
+        setInteracted(true);
         setHistory([...history, id]);
       }}
     />

@@ -62,11 +62,7 @@ export default function Signup() {
 
   return (
     <>
-      <Header
-        links={["Campus market"]}
-        current=""
-        account={<a href="/#account">Sign in</a>}
-      />
+      <Header links={["Campus market"]} current="" account={<a href="/#account">Sign in</a>} />
       <main className="wrap signup">
         <aside className="join-art">
           <ProduceBasket />

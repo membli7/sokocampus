@@ -1,6 +1,23 @@
 "use client";
 import type { ComponentProps, ReactNode } from "react";
 import { Wordmark } from "./index";
+export function HeaderMenu({ children }: { children: ReactNode }) {
+  return (
+    <details
+      name="header-menu"
+      onKeyDown={(event) => {
+        if (event.key !== "Escape" || !event.currentTarget.open) return;
+        event.currentTarget.open = false;
+        event.currentTarget.querySelector("summary")?.focus();
+      }}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
+      }}
+    >
+      {children}
+    </details>
+  );
+}
 export function Header({
   links,
   current,
@@ -11,20 +28,7 @@ export function Header({
   account: ReactNode;
 }) {
   return (
-    <header
-      onKeyDown={(event) => {
-        if (event.key !== "Escape") return;
-        const menu = event.currentTarget.querySelector<HTMLDetailsElement>("details[open]");
-        if (menu) {
-          menu.open = false;
-          menu.querySelector("summary")?.focus();
-        }
-      }}
-      onBlur={(event) => {
-        const menu = event.target.closest("details");
-        if (menu && !menu.contains(event.relatedTarget)) menu.open = false;
-      }}
-    >
+    <header>
       <div className="wrap bar">
         <Wordmark />
         <nav aria-label="Main">
@@ -38,7 +42,7 @@ export function Header({
             </a>
           ))}
         </nav>
-        <details name="header-menu">
+        <HeaderMenu>
           <summary>Menu</summary>
           <div className="popover">
             {links.map((label) => (
@@ -51,7 +55,7 @@ export function Header({
               </a>
             ))}
           </div>
-        </details>
+        </HeaderMenu>
         <div className="account">{account}</div>
       </div>
     </header>
@@ -60,7 +64,7 @@ export function Header({
 export function Heading({ title, detail }: { title: string; detail: string }) {
   return (
     <div className="heading">
-      <h1>{title}</h1>
+      <h1 tabIndex={-1}>{title}</h1>
       <p>{detail}</p>
     </div>
   );
