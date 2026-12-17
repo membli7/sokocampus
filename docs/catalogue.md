@@ -26,4 +26,3 @@ Both original JPEGs are bundled unchanged in `apps/web/public/produce`. The inte
 | --- | --- | --- |
 | tomatoes.jpg | Softeis, [Tomato je.jpg](https://commons.wikimedia.org/wiki/File:Tomato_je.jpg) | [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/) |
 | carrots.jpg | Medved', [Carrots.jpg](https://commons.wikimedia.org/wiki/File:Carrots.jpg) | Public domain as recorded on the source page |
-

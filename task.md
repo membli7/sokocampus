@@ -174,6 +174,12 @@ Formatting, lint (informational findings), type checking, generated client compa
 
 All 23 unit, 19 MySQL integration and 22 Chrome tests passed. The Chrome journey used a separate fictional purchase including delivery charges, retried a lost confirmation response and checked that unpriced stock stayed off sale. Format, lint, typecheck, client comparison, production build and schema checks passed. The audit reported no known vulnerabilities. No migration was needed. Pricing, publication, counts, losses and full case C remain open.
 
+- [x] T04.2 — Manage public product details and treasurer pricing. See [setup, permissions and photo credits](docs/catalogue.md).
+
+**Verified 17 December 2026.** Staff edited public labels and selected a local photo after receiving 40 units. The treasurer rejected a zero price in the form, published at KSh 350.00 and changed the price to KSh 360.50. A signed-out browser observed both prices after refresh. Withdrawal removed the listing from the market API. Replays returned the saved outcome, while conflicting retries and stale versions returned 409. See the [desktop staff editor](docs/catalogue-details.png), [phone price confirmation](docs/catalogue-pricing.png) and [visitor market](docs/catalogue-market.png).
+
+Applied six migrations on a blank MySQL 8.4 database and upgraded the local demo, integration and E2E databases with no schema drift. Passed format, lint, typecheck, generated client comparison, build, 25 unit tests, 19 integration tests and 24 Chrome tests at 360 and 1440px. The dependency audit reported no known vulnerabilities. Reproduce with the pinned tools and `PLAYWRIGHT_CHANNEL=chrome` using `pnpm test:e2e --workers=1`. Full case C and the remaining T04 checks stay open.
+
 **Shop Overview** — Select a delivery, enter accepted and rejected units, then review the batch and outstanding balance. Show on-hand, reserved, available and collected quantities separately. Let a treasurer set a positive price. Reflect availability and price changes in Campus Market.
 
 **Campus Market** — Lead with the campus location and a featured weekly box. Pair an editorial produce photo with the seller, price, pickup location and “Choose pickup time”. Below it, provide search, availability filtering and a product grid using consistent 4:3 photos. Use three columns on wide screens, two where they fit and one on small phones. Stack the feature on mobile. Keep a sold-out listing informative and offer a way back to available products.
