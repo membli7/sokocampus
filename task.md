@@ -7,7 +7,7 @@ Use the [phase definitions and acceptance checks](docs/architecture.md) alongsid
 - [x] Phase 1 — Layer boundaries
 - [x] Phase 2 — Authentication and authorisation
 - [ ] Phase 3 — Inventory and finance
-- [ ] Phase 4 — Outbox and workers
+- [x] Phase 4 — Outbox and workers
 - [ ] Phase 5 — Checkout and collection
 - [ ] Phase 6 — Reconciliation
 - [ ] Phase 7 — Live notifications
@@ -15,7 +15,7 @@ Use the [phase definitions and acceptance checks](docs/architecture.md) alongsid
 - [ ] Phase 9 — Operations and recovery
 - [ ] Phase 10 — Performance and selective caching
 
-Build one Next.js and NestJS application with shared accounts, one MySQL/InnoDB database and one campus pickup point. Trace each batch from receipt in Shop Overview through checkout in Campus Market to collection and the shop's profit report.
+Build one Next.js JavaScript application with a Rust API and worker with shared accounts, one MySQL/InnoDB database and one campus pickup point. Trace each batch from receipt in Shop Overview through checkout in Campus Market to collection and the shop's profit report.
 
 | Module | Users | Workflow |
 | --- | --- | --- |
@@ -25,6 +25,18 @@ Build one Next.js and NestJS application with shared accounts, one MySQL/InnoDB 
 Visitors can browse. Buyers see only their own orders, receipts and codes. Staff manage deliveries, inventory, slots and handovers. Treasurers set prices, record supplier refunds and expenses, and approve losses. Keep these permissions separate within Shop Overview.
 
 **Scope boundary** — My Chama, contributions, farmer quotes, proposals, voting and investment management are outside this release. Start with fictional paid supply orders prepared by demo setup. Neither module initiates supplier purchases. Preserve existing records and access controls. Keep earlier schema and test evidence for reference.
+
+### Backend and web migration
+
+The current stack uses JavaScript and JSX in Next.js and Rust with Axum and SQLx for both server processes. See the [local setup](docs/foundation.md) and [architecture](docs/architecture.md). Historical milestone evidence below describes the tools in use at the time. Use the current root commands for new runs.
+
+**Migration verification, 17 December 2026.** Rust 1.100.1 in Ubuntu WSL built the API and worker. Windows Application Control blocked native Rust build scripts. Chrome, Next.js and local MySQL ran on Windows. The Rust binaries used the documented loopback relay. The frozen JavaScript lockfile installed offline with lifecycle scripts disabled. The staged MySQL upgrade applied the first three migrations to an empty database and then the remaining four with no schema drift. The language change required no new migration.
+
+Rustfmt, Biome, Clippy with warnings denied, Cargo checks, OpenAPI client comparison, five Rust tests, 26 JavaScript unit tests and 21 integration tests passed. The integration suite combines API requests to the Rust process with direct Prisma fixture tests. Google identity uses a locally signed test token. Live Google authentication remains unverified.
+
+The production build and 26 Chrome checks passed at 360 and 1440px. The refund form moved focus before input and the sign-up return link focused the username. Replaying a loss approval returned the stored result, a fresh key was refused and MySQL showed one KSh 250 loss. A receipt preview and confirmation token from the Rust API matched the JavaScript reference implementation. An isolated install of the web dependencies also built successfully.
+
+The JavaScript dependency audit found no known vulnerabilities. Trivy flagged CVE-2026-25537 and CVE-2023-49092 in the initial Rust lockfile. Updating jsonwebtoken to 12.0.0 and SQLx to 0.9.1 selected rsa 0.10.0. The repeat scan found zero vulnerabilities with the 15 December 2026 database. A live database refresh timed out.
 
 ### Phase 1 verification
 
@@ -74,7 +86,7 @@ Apply the [business rules](AGENTS.md#business-rules) for receiving, stock, check
 
 ### T01 — Runnable foundation
 
-- [x] Set up the strict TypeScript pnpm workspace, pinned runtimes, lockfile, Next.js web app, NestJS API, worker, shared UI and generated OpenAPI client. Add Docker Compose for MySQL/InnoDB, Prisma migrations, sample configuration and local startup instructions. Provide versioned routes, health checks and a browser-to-API smoke test.
+- [x] Set up the JavaScript pnpm workspace, pinned runtimes, lockfiles, Next.js web app, Rust API, worker, shared UI and generated OpenAPI client. Add Docker Compose for MySQL/InnoDB, Prisma migrations, sample configuration and local startup instructions. Provide versioned routes, health checks and a browser-to-API smoke test.
 
 **Acceptance checks** — Verify a clean install, configuration validation, database readiness, migrations and the smoke test. Record exact commands. Add each [root command](#verification-commands) with its implementation. A placeholder that always succeeds cannot satisfy a check.
 
@@ -88,7 +100,7 @@ Apply the [business rules](AGENTS.md#business-rules) for receiving, stock, check
 
 **Verification reopened on 14 December 2026 at 68adac3**
 
-- Fixed the formatting failure in `playwright.preview.ts`. Passed `pnpm format:check`, `pnpm lint` (informational findings), `pnpm typecheck`, `pnpm contract:check` and `pnpm test:unit` (10 tests).
+- Fixed the formatting failure in `playwright.preview.js`. Passed `pnpm format:check`, `pnpm lint` (informational findings), `pnpm typecheck`, `pnpm contract:check` and `pnpm test:unit` (10 tests).
 - Portable MySQL 8.4.11 reported InnoDB and completed foundation and identity migrations in the demo, integration and E2E migration histories. Ran `pnpm exec jest --runInBand dist/tests/integration/api.test.js` directly (2 passed). Migration history alone cannot establish schema parity.
 - Docker was unavailable. The Prisma download was blocked and the local schema engine returned `spawn EPERM` during `pnpm db:check` and the preflight checks for both test suites. The Next.js build worker and direct Playwright smoke run also returned `spawn EPERM`. The registry refused the audit connection. Earlier results above remain historical.
 - Follow-up on the same checkout confirmed the earlier clean install evidence and resolved the application checks using local MySQL. Prisma 6.19.2 schema-engine JSON-RPC diff from schemaDatasource to schemaDatamodel returned no differences and exit code 0 for all three databases. Both migrations were recorded on each. All five tests passed with `pnpm exec jest --runInBand dist/tests/integration --silent`.
@@ -100,7 +112,7 @@ Apply the [business rules](AGENTS.md#business-rules) for receiving, stock, check
 
 **Acceptance checks** — Inspect the preview at 390px and 1440px. Exercise hover, keyboard focus, pending, disabled, error and success states. Include a long name, missing photo, KSh 1,250,000.00 and empty list. Record component paths and screenshots. Reuse these components in feature screens.
 
-Verified 14 December 2026. Reviewed `packages/ui/{components.tsx,index.tsx,styles.css}` and `apps/web/app/preview`. The existing development Playwright run passed `tests/browser/preview.spec.ts` including hover, keyboard focus, pending, disabled, validation and success. Both saved captures matched the run by SHA-256. Inspected [390px](docs/preview-390.png) and [1440px](docs/preview-1440.png) for the long name, photo fallback, large balance, table and empty state. Production /preview returned 404 on recheck. Reproduce with `pnpm exec playwright test --config playwright.preview.ts` on demo port 3100. No fresh automated browser launch in this environment.
+Verified 14 December 2026. Reviewed `packages/ui/{components.tsx,index.tsx,styles.css}` and `apps/web/app/preview`. The existing development Playwright run passed `tests/browser/preview.spec.ts` including hover, keyboard focus, pending, disabled, validation and success. Both saved captures matched the run by SHA-256. Inspected [390px](docs/preview-390.png) and [1440px](docs/preview-1440.png) for the long name, photo fallback, large balance, table and empty state. Production /preview returned 404 on recheck. Reproduce with `pnpm exec playwright test --config playwright.preview.js` on demo port 3100. No fresh automated browser launch in this environment.
 
 ### T02 — Identity and demo records
 
@@ -122,15 +134,15 @@ Inspected /signup at 360 x 800 and 1440 x 1024. The isolated browser walkthrough
 
 ### T03 - Shop Overview supply records and access
 
-- [ ] After T02, prepare cases A and B through repeatable, disposable demo fixtures. Use the existing ledger and valid linked source records. Keep legacy procurement prerequisites internal to setup. List incoming deliveries with supplier, reference, product, unit, ordered quantity and outstanding quantity.
+- [x] After T02, prepare cases A and B through repeatable, disposable demo fixtures. Use the existing ledger and valid linked source records. Keep legacy procurement prerequisites internal to setup. List incoming deliveries with supplier, reference, product, unit, ordered quantity and outstanding quantity.
 
 **Screen** — Open Shop Overview and select an incoming delivery to receive. Show a clear empty state when nothing is due. Use one header with only Campus Market and Shop Overview as top-level destinations, subject to permissions.
 
 **Acceptance checks** — Verify [cases A and B](#financial-acceptance-fixture). Run setup twice without duplicating cash, advances or deliveries. Confirm no stock is for sale before receipt. Deny buyers and unrelated accounts access to deliveries by direct URL and API. Confirm staff cannot change supplier payments or prices. Test unbalanced entries, duplicate sources, changed retry inputs and rollback. Complete the walkthrough without a member or farmer login.
 
-**Status on 15 December 2026 - implemented, acceptance still open**
+**Initial verification on 15 December 2026**
 
-The [demo fixture](packages/db/infrastructure/fixture.ts) creates the opening contribution and prepaid purchase in one transaction. The [shop API](apps/api/shop.ts) serves scoped, outstanding lines to the [incoming deliveries screen](apps/web/app/incoming.tsx). Expanding a line is read-only. Recording a receipt belongs to T04.1.
+The [demo fixture](packages/db/infrastructure/fixture.js) creates the opening contribution and prepaid purchase in one transaction. The [shop API](backend/src/server/shop.rs) serves scoped, outstanding lines to the [incoming deliveries screen](apps/web/app/incoming.jsx). At T03, expanding a line was read-only. T04.1 added receiving and simulated refunds.
 
 | Check | Evidence from disposable MySQL 8.4.11 and Chrome |
 | --- | --- |
@@ -147,10 +159,17 @@ The [demo fixture](packages/db/infrastructure/fixture.ts) creates the opening co
 
 ```sh
 pnpm compile
-pnpm exec jest --runInBand dist/tests/unit/posting.test.js dist/tests/unit/access.test.js dist/tests/unit/architecture.test.js dist/tests/integration/ledger.test.js dist/tests/integration/shop.test.js dist/tests/integration/identity.test.js --silent
+pnpm test:unit
+pnpm test:integration
 ```
 
-**Remaining acceptance work.** The buyer's main navigation includes My orders as a third destination and shows Shop overview despite denied access. Align the [header destinations](apps/web/app/page.tsx) with the two-destination rule and retest each role. Direct URL denial for an unrelated cooperative account still needs a browser check. When returning to the first delivery page, restore keyboard focus to the heading and recheck both widths. Repeat mutation denials when pricing and payment routes exist.
+**T03 accepted on 17 December 2026.** The [buyer](docs/buyer-360.png) opens Campus market and reaches My orders through Account. [Staff](docs/shop-1440.png) and [treasurers](docs/treasurer-390.png) open Shop overview. The mobile Menu and Account disclosures restore focus on Escape. Both paging directions return focus to Incoming deliveries, including page one.
+
+Chrome verified the seeded delivery and directly denied shop access to visitors, buyers and a session belonging only to another cooperative. The buyer API request returned 403 and the unrelated session returned 401. A fictional buyer with treasurer rights opened Shop overview and retained My orders. Browser fixtures isolated all eight grant combinations and 22-row keyboard pagination. The integration suite independently exercised MySQL pagination and repeat setup. Repeat mutation denials when pricing and payment endpoints exist.
+
+Reproduce with the pinned tools, migrated disposable databases and installed Chrome. Run `pnpm build`, set `$env:PLAYWRIGHT_CHANNEL="chrome"` in PowerShell, then run `pnpm test:e2e --workers=1` and `pnpm exec playwright test --config playwright.preview.js --output=.local/nav-preview`. All 20 production checks and the development preview passed. Inspected 360, 390 and 1440px screenshots plus 720 × 512 reflow. Native 200% browser zoom remains unverified for T08a.
+
+Formatting, lint (informational findings), type checking, generated client comparison, build, 21 unit tests, 15 integration tests and schema checks on all three databases passed. The dependency audit reported no known vulnerabilities. No migration was required.
 
 **Historical verification on 14 December 2026**
 
@@ -160,7 +179,34 @@ pnpm exec jest --runInBand dist/tests/unit/posting.test.js dist/tests/unit/acces
 
 ### T04 - Shop Overview inventory and Campus Market listings
 
-- [ ] After T03, record accepted and rejected deliveries, outstanding advances, replacements and supplier refunds. Let staff manage product names, units, farm details and photos. Add batch movements, selling price management, stock counts, discrepancy review and approved write-offs. Publish received, priced stock only.
+- [x] After T03, record accepted and rejected deliveries, outstanding advances, replacements and supplier refunds. Let staff manage product names, units, farm details and photos. Add batch movements, selling price management, stock counts, discrepancy review and approved write-offs. Publish received, priced stock only.
+
+- [x] T04.1 — Receive goods, record rejected units, receive replacements and simulate supplier refunds. See the [walkthrough](README.md#receive-a-delivery) and [command contract](docs/receiving.md).
+
+**Verified 17 December 2026.** Receiving 38 of 40 boxes recorded KSh 9,500 inventory and left KSh 500 in supplier advances. Two replacement boxes brought inventory to KSh 10,000. In a separate run a KSh 500 refund brought cash to KSh 5,500 with inventory unchanged. Both paths cleared the advance. Rejected-only receipts created no batch or posting. MySQL tests covered rollback, duplicate references, stale reviews, competing receipt and refund, and retries. Unit tests checked cent allocation from both ends. Supertest verified role, scope, CSRF and origin checks.
+
+All 23 unit, 19 MySQL integration and 22 Chrome tests passed. The Chrome journey used a separate fictional purchase including delivery charges, retried a lost confirmation response and checked that unpriced stock stayed off sale. Format, lint, typecheck, client comparison, production build and schema checks passed. The audit reported no known vulnerabilities. No migration was needed. Pricing, publication, counts, losses and full case C remain open.
+
+- [x] T04.2 — Manage public product details and treasurer pricing. See [setup, permissions and photo credits](docs/catalogue.md).
+
+**Verified 17 December 2026.** Staff edited public labels and selected a local photo after receiving 40 units. The treasurer rejected a zero price in the form, published at KSh 350.00 and changed the price to KSh 360.50. A signed-out browser observed both prices after refresh. Withdrawal removed the listing from the market API. Replays returned the saved outcome, while conflicting retries and stale versions returned 409. See the [desktop staff editor](docs/catalogue-details.png), [phone price confirmation](docs/catalogue-pricing.png) and [visitor market](docs/catalogue-market.png).
+
+Applied six migrations on a blank MySQL 8.4 database and upgraded the local demo, integration and E2E databases with no schema drift. Passed format, lint, typecheck, generated client comparison, build, 25 unit tests, 19 integration tests and 24 Chrome tests at 360 and 1440px. The dependency audit reported no known vulnerabilities. Reproduce with the pinned tools and `PLAYWRIGHT_CHANNEL=chrome` using `pnpm test:e2e --workers=1`. Full case C and the remaining T04 checks stay open.
+
+- [x] T04.3 — Browse Campus market. See the [walkthrough](README.md#browse-campus-market).
+
+**Verified 17 December 2026.** The MySQL workflow fixture checked case C before any deposits or collections. It showed 40 available boxes at KSh 350, KSh 10,000 inventory, zero supplier advances and zero sale postings. The test computed KSh 4,000 projected gross profit from listing price, available quantity and batch cost. This is a projection, not recognised revenue.
+
+A signed-out Chrome session saw the [received product at 360px](docs/market-360.png) from the disposable E2E database. The feature and grid both reflected the price change from KSh 350 to KSh 360.50 on refresh. A separate four-product browser fixture checked one, two and three columns at 360, [800](docs/market-800.png) and [1440](docs/market-1440.png) pixels, 4:3 crops, a broken image, farm search, sold-out recovery and filter persistence. The weekly selection uses Nairobi Monday boundaries. Pickup time selection displays an availability notice until T05.
+
+Passed 25 unit, 19 integration and 26 browser checks, formatting, lint (informational findings), type checking, contract comparison, build and all three schema comparisons. Audit reported no known vulnerabilities. Reproduce with the root checks and `PLAYWRIGHT_CHANNEL=chrome` using `pnpm test:e2e --workers=1`. No migration required. Counts and losses follow in T04.4.
+
+- [x] T04.4 — Record physical counts, pause disputed batches, reconcile recounts and approve stock losses. See the [command contract](docs/counts.md), [desktop staff form](docs/counts-staff.png) and [phone approval](docs/counts-approval.png).
+- [ ] After T06, repeat with paid holds. Verify blocked handover, release and refund before loss, then reconcile stock and deposits.
+
+**Verified 17 December 2026.** A count of 41 against 40 paused sales without increasing inventory. A documented recount restored 40 available. Approving one missing box at KSh 250 reduced inventory to KSh 9,750, left cash at KSh 5,000 and reduced operating profit by KSh 250 once, calculated from journal entries. Tests covered rollback, concurrent retries, competing approval and recount, a synthetic reserved counter and cross-cooperative denial. A separate Chrome journey recorded one spoiled box among 40, checked that the visitor listing disappeared and saw 39 available after approval.
+
+Seven migrations applied on an empty MySQL database and existing local databases upgraded without drift. Passed 28 unit tests, 21 integration tests and 26 Chrome checks at 360 and 1440px. A focused rerun verified keyboard access to approval at a 720 × 512 CSS viewport equivalent to 200% desktop zoom. Formatting, lint, type checking, client comparison and build passed. The dependency audit found no known vulnerabilities.
 
 **Shop Overview** — Select a delivery, enter accepted and rejected units, then review the batch and outstanding balance. Show on-hand, reserved, available and collected quantities separately. Let a treasurer set a positive price. Reflect availability and price changes in Campus Market.
 
@@ -172,13 +218,31 @@ pnpm exec jest --runInBand dist/tests/unit/posting.test.js dist/tests/unit/acces
 
 ### T05 — Slots, checkout and simulated payment
 
-- [ ] After T04, build slot management and the transactional outbox with leased worker processing before taking reservations. Let signed-in buyers add, change and remove basket items. Recalculate quantities, prices and totals on the server. Implement stock and slot holds, simulated success and failure, expiry, buyer order history, private receipt retrieval, cancellation and refund. Provide a controlled test clock and a documented way to process due jobs.
+- [x] After T04, build slot management and the transactional outbox with leased worker processing before taking reservations. Let signed-in buyers add, change and remove basket items. Recalculate quantities, prices and totals on the server. Implement stock and slot holds, simulated success and failure, expiry, buyer order history, private receipt retrieval, cancellation and refund. Provide a controlled test clock and a documented way to process due jobs.
 
 **Screen** — Keep quantity, line totals and pickup details visible while the buyer chooses a slot. Show remaining time on a hold. Mark full slots with text. Before payment show the final amount and simulation label. On success display a receipt with order reference, pickup instructions and “View my order”. If a hold expires, keep the basket and let the buyer select another time.
 
 **Acceptance checks** — Verify basket edits, out-of-stock recovery and rejection of client-supplied totals. Race two independent requests for the final unit and then for the final slot. Exactly one succeeds in each test and the loser retains no partial hold. Replay a payment and a cancellation. Verify one receipt, one refund and one release. Reject late payment on expired holds. Paid, uncollected orders remain outside recognised sales.
 
 Also test a stopped worker, a confirmation exactly at expiry, payment racing expiry, a retry after payment failure, a price change during a hold, mixed-cost batches and a slot reduction below committed capacity. With KSh 5,000 cash before a KSh 10,500 prepayment, confirm KSh 15,500 cash, KSh 10,500 customer deposits and KSh 5,000 spendable. Block a KSh 5,001 expense despite enough total cash.
+
+**T05.1 verified 17 December 2026.** Staff can create and edit future Nairobi pickup windows under Shop overview. [Phone](docs/pickup-360.png) and [desktop](docs/pickup-1440.png) Chrome checks covered invalid times, a simulated full slot, fixed booked times and a capacity increase. The [worker guide](docs/pickup.md) covers due jobs and operator replay. No migration required.
+
+Disposable MySQL tests ran the Rust API and competing workers. They covered access denials, command replay, rescheduling, capacity below commitments, release rollback, simulated crash recovery from a persisted lease, expiry with one stock release, paid-order preservation, three failed attempts and repaired replay. Test fixtures set deadlines directly. Buyer holds, payment races and confirmation at the exact deadline remain open for T05.2–3.
+
+Passed formatting, lint with informational findings, type checking, contract comparison, build, three schema checks, 6 Rust tests, 26 Jest unit tests, 22 integration tests and 28 Chrome checks with one worker. The pnpm audit reported no known vulnerabilities. Native 200% zoom and load testing remain open.
+
+**T05.2 verified 17 December 2026.** [Buyer basket and reservations](docs/basket.md) use one active hold per buyer. Two independent MySQL buyer sessions raced for the final unit and then the final slot. Each race produced one successful hold and one conflict. The loser kept the basket with no partial hold. Checked ownership, supplied totals, blocked stock, stale prices and pickup times, frozen prices, mixed FIFO costs, replay and both expiry paths. The hold ends at the earlier of 15 minutes or slot start. No new migration.
+
+Inspected price review at [360px](docs/basket-360.png) and [1440px](docs/basket-1440.png) and the [phone](docs/hold-360.png) and [desktop](docs/hold-1440.png) countdown. The browser fixture changed KSh 350 to KSh 360.50 per box. Reserving three boxes held KSh 1,081.50 of produce and reduced availability from 40 to 37. Advancing the disposable order deadline restored 40 available and kept three in the basket. No payment or user trial occurred.
+
+Passed 7 Rust tests, 26 Jest unit tests, 23 integration tests and 30 Chrome checks with one worker. Format, lint (informational findings), type checking, contract, build and all three schema comparisons passed. The pnpm audit found no known vulnerabilities. Native 200% zoom and load trials remain open. T05.3 remained pending at this stage.
+
+**T05.3 verified 17 December 2026.** [Checkout and My orders](docs/checkout.md) cover simulated success and failure, retries, private receipts, cancellation, refunds and pickup reminders. Verified the exact deadline with the worker stopped, concurrent expiry, replay, owner isolation, rollback and one linked refund and release. No migration required.
+
+Case D reserved 30 of 40 boxes at KSh 350. Cash rose from KSh 5,000 to KSh 15,500 with KSh 10,500 in deposits, KSh 5,000 spendable and no sales or cost of goods sold. The fixture posting adapter rejected a KSh 5,001 expense. Refund restored KSh 5,000 cash, zero deposits and 40 available boxes.
+
+Passed 9 Rust, 26 Jest unit, 24 integration and 30 Chrome tests. Inspected checkout, receipt and refund at 360 and 1440 px. Format, lint, type checks, contract, build, schema checks and pnpm audit passed. MySQL EXPLAIN used the cooperative and buyer history index for newest-first order IDs. Native 200% zoom, load tests and human trials remain open.
 
 ### T06 — Pickup and handover
 

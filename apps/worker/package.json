@@ -1,8 +1,0 @@
-{
-  "name": "@soko/worker",
-  "private": true,
-  "version": "0.0.0",
-  "dependencies": {
-    "@soko/db": "workspace:*"
-  }
-}
