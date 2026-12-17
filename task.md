@@ -8,7 +8,7 @@ Use the [phase definitions and acceptance checks](docs/architecture.md) alongsid
 - [x] Phase 2 — Authentication and authorisation
 - [ ] Phase 3 — Inventory and finance
 - [x] Phase 4 — Outbox and workers
-- [ ] Phase 5 — Checkout and collection
+- [x] Phase 5 — Checkout and collection
 - [ ] Phase 6 — Reconciliation
 - [ ] Phase 7 — Live notifications
 - [ ] Phase 8 — Offline public assets
@@ -202,7 +202,7 @@ A signed-out Chrome session saw the [received product at 360px](docs/market-360.
 Passed 25 unit, 19 integration and 26 browser checks, formatting, lint (informational findings), type checking, contract comparison, build and all three schema comparisons. Audit reported no known vulnerabilities. Reproduce with the root checks and `PLAYWRIGHT_CHANNEL=chrome` using `pnpm test:e2e --workers=1`. No migration required. Counts and losses follow in T04.4.
 
 - [x] T04.4 — Record physical counts, pause disputed batches, reconcile recounts and approve stock losses. See the [command contract](docs/counts.md), [desktop staff form](docs/counts-staff.png) and [phone approval](docs/counts-approval.png).
-- [ ] After T06, repeat with paid holds. Verify blocked handover, release and refund before loss, then reconcile stock and deposits.
+- [x] After T06, repeat with paid holds. Verify blocked handover, release and refund before loss, then reconcile stock and deposits.
 
 **Verified 17 December 2026.** A count of 41 against 40 paused sales without increasing inventory. A documented recount restored 40 available. Approving one missing box at KSh 250 reduced inventory to KSh 9,750, left cash at KSh 5,000 and reduced operating profit by KSh 250 once, calculated from journal entries. Tests covered rollback, concurrent retries, competing approval and recount, a synthetic reserved counter and cross-cooperative denial. A separate Chrome journey recorded one spoiled box among 40, checked that the visitor listing disappeared and saw 39 available after approval.
 
@@ -246,11 +246,17 @@ Passed 9 Rust, 26 Jest unit, 24 integration and 30 Chrome tests. Inspected check
 
 ### T06 — Pickup and handover
 
-- [ ] After T05, build the staff queue ordered by slot. Track paid, packing, ready and collected states. Show each status in the buyer’s order history. Record arrival and handover separately. Support missed pickup review and cancellation of orders affected by confirmed stock loss. Keep codes out of logs and shared displays.
+- [x] After T05, build the staff queue ordered by slot. Track paid, packing, ready and collected states. Show each status in the buyer’s order history. Record arrival and handover separately. Support missed pickup review and cancellation of orders affected by confirmed stock loss. Keep codes out of logs and shared displays.
 
 **Screen** — Give staff a time-ordered queue with order search, a status filter and a clear next action per row. On mobile use labelled rows showing time, reference, quantity and state. After handover show confirmation and return to the same queue position. Never expose a valid collection code in shared screenshots.
 
 **Acceptance checks** — Reject invalid codes, premature collection, repeated handover and cancellation after pickup. Confirm one successful handover converts reserved stock to collected stock exactly once. Verify the buyer sees the new status and staff can measure waiting time. Race cancellation against handover. Exactly one outcome may commit. Test a missed pickup and damaged reserved stock. Confirm each refund, release and code invalidation occurs once. Reconcile the affected batch before reopening sales.
+
+**T06 verified 17 December 2026.** The [queue and handover guide](docs/handover.md) includes Chrome captures at 360 and 1440 px. Verified packing, arrival, buyer status, code rejection, rate limits, rollback, replay, cancellation racing collection and one completed booking. The isolated case D fixture recorded KSh 10,500 sales, KSh 7,500 cost, KSh 3,000 gross profit and ten boxes worth KSh 2,500. Cash stayed at KSh 15,500 with zero deposits and reservations.
+
+Separate missed and damaged orders each produced one refund, one release and an invalidated code. A disputed batch blocked handover and loss approval until release. Approval removed one spoiled box at KSh 250 and reopened nine units. The 37-second wait was a synthetic clock check. No human trial or native 200% zoom check was performed.
+
+Passed 10 Rust, 26 Jest unit, 25 integration and 30 Chrome checks, build, lint, format, type checks, contract, schema checks and pnpm audit. No migration required.
 
 ## Stage 4 — Reports and evidence
 
