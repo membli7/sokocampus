@@ -1896,7 +1896,8 @@
                   "pack",
                   "ready",
                   "arrive",
-                  "missed"
+                  "missed",
+                  "left"
                 ]
               }
             },
@@ -1921,7 +1922,8 @@
               "action": {
                 "type": "string",
                 "enum": [
-                  "damage"
+                  "damage",
+                  "release"
                 ]
               },
               "countId": {
@@ -2052,6 +2054,11 @@
                   "items": {
                     "type": "string"
                   }
+                },
+                "collectedAt": {
+                  "type": "string",
+                  "format": "date-time",
+                  "nullable": true
                 }
               },
               "required": [
@@ -2066,7 +2073,8 @@
                 "waitSeconds",
                 "countId",
                 "blocked",
-                "lines"
+                "lines",
+                "collectedAt"
               ],
               "additionalProperties": false
             }

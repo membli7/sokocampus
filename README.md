@@ -61,9 +61,9 @@ Select **View my order** or return through **Account → My orders**. Choose **C
 ### Collect an order
 
 1. Leave a simulated payment active. As `staff`, open **Shop overview → Pickup queue**. Enter the first few characters of the order reference and choose **Apply filters**.
-2. Choose **Start packing** and **Mark ready**. In the buyer session open **My orders → Refresh orders** to check progress.
+2. Choose **Start packing** and **Mark ready**. Keep **My orders** open in the buyer session to follow progress. Active orders update every five seconds while visible.
 3. Choose **Record arrival** when the buyer arrives. Once the slot starts, ask the buyer to open the receipt and show the code privately. Enter it in **Collection code** and choose **Confirm collection**.
-4. Check the confirmation and waiting time. Refresh the buyer’s orders to see **Collected**. See [handover and exceptions](docs/handover.md) for missed pickups and damaged stock.
+4. Check the confirmation and waiting time. The buyer’s receipt should show **Collected** and stop offering a code. Staff can filter by **Collected** to check arrival time, handover time and the wait. See [handover and exceptions](docs/handover.md) for missed pickups and damaged stock.
 
 ### Reconcile a batch
 

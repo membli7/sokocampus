@@ -258,6 +258,12 @@ Separate missed and damaged orders each produced one refund, one release and an 
 
 Passed 10 Rust, 26 Jest unit, 25 integration and 30 Chrome checks, build, lint, format, type checks, contract, schema checks and pnpm audit. No migration required.
 
+**T06 follow-up, 18 December 2026.** The [pickup guide](docs/handover.md) covers automatic status checks, labelled queue rows, arrival and handover timestamps, and distinct refund decisions when a buyer never arrived or left without collecting. Staff must review a paid refund separately if an unpaid release races payment. Replayed releases and refunds retain one outcome. The buyer's open receipt refreshes when an order changes.
+
+MySQL checks covered 22 paid orders across two pickup windows, including a tied group crossing the 20-order page boundary. They also exercised an unpaid hold and paid order sharing a disputed batch, code invalidation, a waiting time measured from the handover record, and the isolated case D balances.
+
+The follow-up passed 11 Rust tests, 26 Jest unit tests, 26 MySQL integration tests and 30 Chrome checks. Both 360 and 1440 px journeys verified automatic buyer status updates, wrong-code recovery, focus after handover, two simulated refunds and reopening with 38 boxes after one collection and one approved loss. The 720 × 512 CSS viewport checked keyboard reflow only. Native browser zoom and human trials remain unverified. Formatting, lint, type checks, contract, production build, schema comparisons and pnpm audit passed.
+
 ## Stage 4 — Reports and evidence
 
 ### T07 — Expenses and Shop Overview

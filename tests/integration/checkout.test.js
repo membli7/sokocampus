@@ -15,20 +15,26 @@ const worker = () =>
 
 test(
   "case D from paid supply to deposit and collection without other transactions",
-  () => scenario(true),
+  () => scenario("caseD"),
   60000,
 );
 test(
   "checkout retries, deadlines, refunds, stock disputes and competing collection",
-  () => scenario(false),
+  () => scenario("exceptions"),
   60000,
 );
 
-async function scenario(cleanRun) {
+test(
+  "staff queue sorts windows and pages tied paid orders without duplication",
+  () => scenario("queue"),
+  120000,
+);
+async function scenario(mode) {
   const clock = Math.floor(Date.now() / 1000);
   const { app, signed, path, loginAs } = await buyerApi(clock);
   const listingId = uuid(),
     slotId = uuid(),
+    earlierId = uuid(),
     batchId = uuid(),
     deliveryId = uuid();
   let original;
@@ -118,13 +124,13 @@ async function scenario(cleanRun) {
       },
     });
     const basket = async () => (await buyer.http.get(path).expect(200)).body;
-    const hold = async () => {
+    const hold = async (pickupId = slotId) => {
       const view = await basket();
-      const s = view.slots.items.find((s) => s.id === slotId);
+      const s = view.slots.items.find((s) => s.id === pickupId);
       const res = await buyer
         .save({
           action: "reserve",
-          slotId,
+          slotId: pickupId,
           key: uuid(),
           review: view.review,
           startsAt: s.startsAt,
@@ -134,7 +140,43 @@ async function scenario(cleanRun) {
       return res.body.orderId;
     };
     await buyer.save({ key: uuid(), action: "set", listingId, quantity: 30 }).expect(200);
-    if (cleanRun) {
+    if (mode === "queue") {
+      await db.pickupSlot.update({ where: key(slotId), data: { capacity: 21 } });
+      await db.pickupSlot.create({
+        data: {
+          ...where(earlierId),
+          staffId: staff.id,
+          startsAt: new Date(+startsAt - 1800000),
+          endsAt: startsAt,
+          capacity: 1,
+        },
+      });
+      const ids = [];
+      for (let i = 0; i < 21; i++) {
+        await buyer.save({ key: uuid(), action: "set", listingId, quantity: 1 }).expect(200);
+        const order = await hold();
+        await buyer.command(cmd(order, "pay")).expect(200);
+        ids.push(order);
+      }
+      await buyer.save({ key: uuid(), action: "set", listingId, quantity: 1 }).expect(200);
+      const earlier = await hold(earlierId);
+      await buyer.command(cmd(earlier, "pay")).expect(200);
+      const queue = "/api/v1/shop/queue?status=PAID";
+      const first = (await staff.http.get(queue).expect(200)).body;
+      expect(first.items).toHaveLength(20);
+      expect(first.next).toBe(first.items.at(-1).orderId);
+      const next = (await staff.http.get(queue + "&cursor=" + first.next).expect(200)).body;
+      expect(next.next).toBeNull();
+      expect([...first.items, ...next.items].map((row) => row.orderId)).toEqual([
+        earlier,
+        ...ids.sort(),
+      ]);
+      await staff.http.get(queue + "&cursor=bad").expect(400);
+      await staff.http.get("/api/v1/shop/queue?status=UNKNOWN").expect(400);
+      await staff.http.get(queue + "&search=not-a-reference").expect(400);
+      return;
+    }
+    if (mode === "caseD") {
       const id = await hold();
       await buyer.command(cmd(id, "pay")).expect(200);
       const deposit = await fund();
@@ -317,9 +359,11 @@ async function scenario(cleanRun) {
     await app.close();
     // Only this test's disposable records. Reverse any net fixture delta on an interrupted assertion.
     await db.$transaction(async (tx) => {
-      const ids = (await tx.customerOrder.findMany({ where: { ...scope, slotId } })).map(
-        (row) => row.id,
-      );
+      const ids = (
+        await tx.customerOrder.findMany({
+          where: { ...scope, slotId: { in: [slotId, earlierId] } },
+        })
+      ).map((row) => row.id);
       const selected = { ...scope, orderId: { in: ids } };
       const sources = { ...scope, source: { in: ids } };
       if (original)
@@ -350,9 +394,11 @@ async function scenario(cleanRun) {
       await tx.outboxJob.deleteMany({ where: sources });
       await tx.allocation.deleteMany({ where: { ...scope, batchId } });
       await tx.orderLine.deleteMany({ where: selected });
-      await tx.customerOrder.deleteMany({ where: { ...scope, slotId } });
+      await tx.customerOrder.deleteMany({
+        where: { ...scope, slotId: { in: [slotId, earlierId] } },
+      });
       await tx.basketItem.deleteMany({ where: { ...scope, listingId } });
-      await tx.pickupSlot.deleteMany({ where: where(slotId) });
+      await tx.pickupSlot.deleteMany({ where: { ...scope, id: { in: [slotId, earlierId] } } });
       await tx.listing.deleteMany({ where: where(listingId) });
       await tx.batch.deleteMany({ where: where(batchId) });
       await tx.delivery.deleteMany({ where: where(deliveryId) });
@@ -425,6 +471,16 @@ async function exerciseQueue({
   await action(missed, "missed").expect(409);
   await released(missed);
 
+  const left = (await pay(1)).orderId;
+  await action(left, "arrive").expect(200);
+  await action(left, "left").expect(409);
+  await time(now - 60000, now);
+  await action(left, "missed").expect(409);
+  const departed = cmd(left, "left");
+  await save(departed).expect(200);
+  await save(departed).expect(200);
+  await released(left);
+
   const collect = await pay(30);
   const id = collect.orderId;
   const status = async () =>
@@ -458,7 +514,9 @@ async function exerciseQueue({
   await buyer.command(cmd(id, "cancel")).expect(409);
   expect(await status()).toBe("COLLECTED");
   expect((await buyer.http.get("/api/v1/receipt?orderId=" + id)).body.code === null).toBe(true);
-  expect((await queue("?status=COLLECTED&search=" + id)).body.items[0].waitSeconds).toBe(37);
+  const completed = (await queue("?status=COLLECTED&search=" + id)).body.items[0];
+  expect(completed.waitSeconds).toBe(37);
+  expect(Date.parse(completed.collectedAt) - Date.parse(completed.arrivedAt)).toBe(37000);
   expect((await slot()).committed).toBe(1);
   expect(await batch()).toMatchObject({ reserved: 0, onHand: 10 });
   expect(await db.handover.count({ where: { ...scope, orderId: id } })).toBe(1);
@@ -476,6 +534,8 @@ async function exerciseQueue({
   const damage = await pay(1);
   await ready(damage.orderId);
   await action(damage.orderId, "arrive").expect(200);
+  await buyer.save({ key: uuid(), action: "set", listingId, quantity: 1 }).expect(200);
+  const held = await hold();
   await time(now, now + 60000);
   const version = (await batch()).countVersion;
   const {
@@ -495,6 +555,13 @@ async function exerciseQueue({
   const approve = { action: "approve", batchId, version: version + 1, countId, key: uuid() };
   await finance.shop("counts", approve).expect(409);
   expect((await queue("?status=BLOCKED")).body.items.some((i) => i.countId === countId)).toBe(true);
+  const unpaidRelease = { ...cmd(held, "release"), countId };
+  await save({ ...unpaidRelease, action: "damage" }).expect(409);
+  await save(unpaidRelease).expect(200);
+  await save(unpaidRelease).expect(200);
+  expect(await events(held)).toHaveLength(0);
+  expect((await batch()).reserved).toBe(1);
+  expect((await slot()).committed).toBe(2);
   await save(damage)
     .expect(409)
     .expect((r) => expect(r.body.code).toBe("STOCK_BLOCKED"));
@@ -503,6 +570,7 @@ async function exerciseQueue({
   for (let attempt = 0; attempt < 4; attempt++)
     await save({ ...damage, code: invalid, key: uuid() }).expect(409);
   await save(damage).expect(429);
+  await save({ ...cmd(damage.orderId, "release"), countId }).expect(409);
   const release = { ...cmd(damage.orderId, "damage"), countId };
   await save({ ...release, countId: uuid() }).expect(409);
   await save(release).expect(200);

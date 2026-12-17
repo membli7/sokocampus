@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import { usePickupUpdates } from "./use-pickup-updates";
 import { api } from "@soko/client";
 import { Alert, Button, Empty, Money, Status } from "@soko/ui";
 
@@ -124,6 +125,7 @@ export function Checkout({ csrf, orderId, total, complete }) {
 export function Receipt({ orderId, success = false }) {
   const [receipt, set] = useState();
   const [visible, reveal] = useState(false);
+  usePickupUpdates("/api/v1/receipt", { orderId }, set, success && !!receipt?.code);
   useEffect(() => {
     const controller = new AbortController();
     api
@@ -223,7 +225,9 @@ function Order({ row, csrf, refresh, selected }) {
     <article className="product-row stack order-history">
       <div className="actions">
         <strong>{pickup(row)}</strong>
-        <Status>{row.refund ? "Cancelled · Refunded" : labels[row.state]}</Status>
+        <span aria-live="polite">
+          <Status>{row.refund ? "Cancelled · Refunded" : labels[row.state]}</Status>
+        </span>
         <Money amount={row.total} />
       </div>
       <p>
@@ -251,8 +255,8 @@ function Order({ row, csrf, refresh, selected }) {
           </button>
         )}
       </div>
-      {open && row.receiptId && <Receipt orderId={row.orderId} />}
-      {confirm && (
+      {open && row.receiptId && <Receipt key={row.state} orderId={row.orderId} />}
+      {paid && confirm && (
         <div className="stack">
           <p>
             Release the stock and campus shop pickup, invalidate the code and refund{" "}
@@ -282,6 +286,12 @@ export function Orders({ csrf }) {
   const [result, set] = useState();
   const [notice, announce] = useState("");
   const title = useRef();
+  usePickupUpdates(
+    path,
+    { cursor: pages.at(-1) },
+    set,
+    !!result?.items.some((item) => ["HELD", "PAID", "PACKING", "READY"].includes(item.state)),
+  );
   const selected = new URLSearchParams(location.search).get("order");
   useEffect(() => {
     const controller = new AbortController();

@@ -1,5 +1,6 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { usePickupUpdates } from "./use-pickup-updates";
 import { api } from "@soko/client";
 import { Alert, Button, Empty, Field, Money, Status } from "@soko/ui";
 
@@ -33,6 +34,8 @@ export function Queue({ access }) {
   const [pages, navigate] = useState([]);
   const [result, set] = useState();
   const header = useRef();
+  const [interacting, hold] = useState(false);
+  usePickupUpdates(path, { ...filters, cursor: pages.at(-1) }, set, !!result && !interacting);
   useEffect(() => {
     const controller = new AbortController();
     set(undefined);
@@ -50,6 +53,7 @@ export function Queue({ access }) {
     return () => controller.abort();
   }, [filters, pages]);
   function page(next) {
+    hold(false);
     navigate(next);
     header.current.focus();
   }
@@ -95,8 +99,10 @@ export function Queue({ access }) {
         </button>
       </form>
       <p>
-        Campus cooperative shop · Nairobi time (EAT). Refresh to update waiting times and reapply
-        filters.
+        Campus cooperative shop · Nairobi time (EAT).{" "}
+        {interacting
+          ? "Edited orders stay in place. Refresh to reapply filters."
+          : "Updates every 5 seconds."}
       </p>
       {result === null ? (
         <Alert error>Unable to load pickups. Refresh or sign in again.</Alert>
@@ -105,7 +111,9 @@ export function Queue({ access }) {
       ) : !result.items.length ? (
         <Empty>No matching pickups. Check the reference or change the status filter.</Empty>
       ) : (
-        result.items.map((row) => <Pickup key={row.orderId} initial={row} csrf={access.csrf} />)
+        result.items.map((row) => (
+          <Pickup key={row.orderId} initial={row} csrf={access.csrf} pause={hold} />
+        ))
       )}
       <div className="actions">
         {!!pages.length && (
@@ -123,8 +131,9 @@ export function Queue({ access }) {
   );
 }
 
-function Pickup({ initial, csrf }) {
-  const [row, update] = useState(initial);
+function Pickup({ initial, csrf, pause }) {
+  const [saved, update] = useState();
+  const row = saved ?? initial;
   const [confirm, ask] = useState("");
   const [busy, wait] = useState(false);
   const [issue, fail] = useState("");
@@ -135,9 +144,21 @@ function Pickup({ initial, csrf }) {
   const closed = ["CANCELLED", "COLLECTED"].includes(state);
   const unpaid = state === "HELD";
   const damage = !!countId;
-  const missed = ended && !arrivedAt && !unpaid;
+  const missed = ended && !unpaid;
+  const sync = useCallback((result) => {
+    if (result?.items[0]) update(result.items[0]);
+    else fail("Order unavailable. Refresh the queue before continuing.");
+  }, []);
+  usePickupUpdates(
+    path,
+    { search: orderId, status: "ACTIVE" },
+    sync,
+    !!saved && !busy && !closed && !confirm,
+  );
+  const resolution = damage ? (unpaid ? "release" : "damage") : arrivedAt ? "left" : "missed";
   async function save(action, code) {
     if (busy) return;
+    pause(true);
     wait(true);
     fail("");
     announce("");
@@ -149,7 +170,7 @@ function Pickup({ initial, csrf }) {
           orderId,
           ...retry.current,
           code,
-          countId: action === "damage" ? countId : undefined,
+          countId: ["damage", "release"].includes(action) ? countId : undefined,
         },
         signal: AbortSignal.timeout(15000),
       });
@@ -189,16 +210,24 @@ function Pickup({ initial, csrf }) {
       fail("Result unknown. Retry with the same details or refresh the queue.");
     } finally {
       wait(false);
-      title.current?.focus({ preventScroll: true });
+      const target = title.current;
+      target?.focus({ preventScroll: true });
+      if (target && target.getBoundingClientRect().top < 90)
+        target.scrollIntoView({ block: "start" });
     }
   }
   return (
-    <article className="queue-row">
+    <article className="queue-row" aria-label={"Pickup for order " + orderId}>
       <div className="stack">
+        <small>Pickup time</small>
         <h3 tabIndex={-1} ref={title}>
           {display.formatRange(new Date(row.startsAt), new Date(row.endsAt))}
         </h3>
-        <div>Order {orderId}</div>
+        <div>
+          <small>Order reference</small>
+          {orderId}
+        </div>
+        <small>Quantity and produce</small>
         <div>
           {row.lines.map((line) => (
             <p key={line}>{line}</p>
@@ -206,10 +235,13 @@ function Pickup({ initial, csrf }) {
         </div>
       </div>
       <div className="stack">
+        <small>Status and total</small>
         <div className="actions">
           <Status>{unpaid ? "Unpaid hold" : (labels[state] ?? "Cancelled")}</Status>
           <Money amount={row.total} />
         </div>
+        {typeof arrivedAt === "string" && <p>Arrived {display.format(new Date(arrivedAt))}</p>}
+        {row.collectedAt && <p>Handed over {display.format(new Date(row.collectedAt))}</p>}
         {arrivedAt && waitSeconds !== null && (
           <p>
             {closed ? "Waited" : "Waiting"} {Math.floor(waitSeconds / 60)} min {waitSeconds % 60}{" "}
@@ -217,6 +249,7 @@ function Pickup({ initial, csrf }) {
           </p>
         )}
         {!closed && blocked && <p>Stock on hold. Check Stock counts before release.</p>}
+        {!closed && damage && <p>Count reference {countId}</p>}
         {!closed && ended && !unpaid && <p>Pickup time passed · Review order</p>}
         {!closed && state === "READY" && !started && <p>Collection opens at pickup time.</p>}
         {notice && <Alert>{notice}</Alert>}
@@ -229,7 +262,9 @@ function Pickup({ initial, csrf }) {
               <p>
                 {damage
                   ? "Confirm this order is affected by the recorded stock loss."
-                  : "Confirm the buyer missed pickup."}{" "}
+                  : arrivedAt
+                    ? "Arrival was recorded. Confirm the buyer left without collecting."
+                    : "Confirm the buyer missed pickup."}{" "}
                 Release all items and the pickup place
                 {!unpaid && (
                   <>
@@ -304,9 +339,17 @@ function Pickup({ initial, csrf }) {
                   type="button"
                   className="quiet danger"
                   disabled={busy}
-                  onClick={() => ask(damage ? "damage" : "missed")}
+                  onClick={() => {
+                    pause(true);
+                    update(row);
+                    ask(resolution);
+                  }}
                 >
-                  {damage ? "Resolve stock loss" : "Resolve missed pickup"}
+                  {damage
+                    ? "Resolve stock loss"
+                    : arrivedAt
+                      ? "Buyer left without collecting"
+                      : "Resolve missed pickup"}
                 </button>
               )}
             </>

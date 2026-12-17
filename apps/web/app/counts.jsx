@@ -163,6 +163,7 @@ function CountRow({ row, access, saved }) {
               {pending.observed > onHand ? "extra" : "missing"}
             </span>
             <p>{pending.reason}</p>
+            <p>Count reference {pending.id}</p>
             {lossCost && (
               <>
                 <span>

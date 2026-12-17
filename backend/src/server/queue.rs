@@ -14,11 +14,13 @@ pub fn parse(b: &V) -> Result<shop::Parsed> {
             }
             input["code"] = json!(code);
         }
-        "damage" => {
+        "damage" | "release" => {
             fields(b, &["action", "orderId", "key", "countId"])?;
             input["countId"] = json!(uuid(b, "countId")?);
         }
-        "pack" | "ready" | "arrive" | "missed" => fields(b, &["action", "orderId", "key"])?,
+        "pack" | "ready" | "arrive" | "missed" | "left" => {
+            fields(b, &["action", "orderId", "key"])?
+        }
         _ => return Err(invalid()),
     }
     Ok(("queue", "STAFF", input))
@@ -51,7 +53,7 @@ pub async fn list(db: &mut Db, params: &[(String, String)], cursor: Option<&str>
         DATE_FORMAT(s.startsAt,'%Y-%m-%dT%H:%i:%sZ'),DATE_FORMAT(s.endsAt,'%Y-%m-%dT%H:%i:%sZ'),
         DATE_FORMAT(o.arrivedAt,'%Y-%m-%dT%H:%i:%s.%fZ'),
         CAST(UTC_TIMESTAMP(3)>=s.startsAt AS SIGNED),CAST(UTC_TIMESTAMP(3)>=s.endsAt AS SIGNED) AS ended,
-        TIMESTAMPDIFF(SECOND,o.arrivedAt,COALESCE(o.closedAt,UTC_TIMESTAMP(3))),
+        TIMESTAMPDIFF(SECOND,o.arrivedAt,COALESCE(h.createdAt,UTC_TIMESTAMP(3))),
         (SELECT c.id FROM OrderLine l JOIN Allocation a ON a.cooperativeId=l.cooperativeId
         AND a.lineId=l.id
         JOIN Batch b ON b.cooperativeId=a.cooperativeId AND b.id=a.batchId
@@ -72,9 +74,11 @@ pub async fn list(db: &mut Db, params: &[(String, String)], cursor: Option<&str>
         FROM OrderLine l JOIN Listing t ON t.cooperativeId=l.cooperativeId
         AND t.id=l.listingId
         JOIN Product p ON p.cooperativeId=t.cooperativeId AND p.id=t.productId
-        WHERE l.cooperativeId=o.cooperativeId AND l.orderId=o.id)
+        WHERE l.cooperativeId=o.cooperativeId AND l.orderId=o.id),
+        DATE_FORMAT(h.createdAt,'%Y-%m-%dT%H:%i:%s.%fZ')
         FROM PickupSlot s JOIN CustomerOrder o ON o.cooperativeId=s.cooperativeId
         AND o.slotId=s.id
+        LEFT JOIN Handover h ON h.cooperativeId=o.cooperativeId AND h.orderId=o.id
         WHERE s.cooperativeId='campus' AND o.id LIKE CONCAT(?,'%')
         AND (o.state IN ('PAID','PACKING','READY') OR (o.state='COLLECTED'
         AND ?='COLLECTED') OR o.state='HELD')
@@ -106,7 +110,7 @@ pub async fn list(db: &mut Db, params: &[(String, String)], cursor: Option<&str>
         items.push(json!({"orderId":s(0)?,"state":s(1)?,"total":s(2)?,"startsAt":s(3)?,"endsAt":s(4)?,
  "arrivedAt":r.try_get::<Option<String>,_>(5)?,"started":r.try_get::<i64,_>(6)?==1,"ended":r.try_get::<i64,_>(7)?==1,
  "waitSeconds":r.try_get::<Option<i64>,_>(8)?,"countId":r.try_get::<Option<String>,_>(9)?,
- "blocked":r.try_get::<i64,_>(10)?==1,"lines":r.try_get::<V,_>(11)?}));
+ "blocked":r.try_get::<i64,_>(10)?==1,"lines":r.try_get::<V,_>(11)?, "collectedAt":r.try_get::<Option<String>,_>(12)?}));
     }
     let next = (rows.len() > 20).then(|| &items[19]["orderId"]);
     Ok(json!({"items":items,"next":next}))
@@ -142,6 +146,19 @@ pub async fn save(db: &mut Db, cmd: &shop::Command<'_>, b: &V, app: &App) -> Res
         window.try_get::<i64, _>(1)? == 1,
     )
     .map_err(conflict)?;
+    if matches!(step, Step::Pack | Step::Ready) {
+        let blocked = q("SELECT b.id FROM OrderLine l
+            JOIN Allocation a ON a.cooperativeId=l.cooperativeId AND a.lineId=l.id
+            JOIN Batch b ON b.cooperativeId=a.cooperativeId AND b.id=a.batchId
+            WHERE l.cooperativeId='campus' AND l.orderId=? AND a.state='RESERVED'
+              AND b.blocked=1 LIMIT 1 FOR UPDATE")
+        .bind(order)
+        .fetch_optional(&mut *db)
+        .await?;
+        if blocked.is_some() {
+            return Err(conflict("STOCK_BLOCKED"));
+        }
+    }
     let next = match step {
         Step::Pack => "PACKING",
         Step::Ready => "READY",
