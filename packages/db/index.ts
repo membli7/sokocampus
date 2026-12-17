@@ -1,3 +1,5 @@
+import { stockReads, stockWrites } from "./application/counts";
+import { batchViews, countTransaction } from "./infrastructure/counts";
 import { listIncoming } from "./application/incoming";
 import { credentials } from "./application/credentials";
 import { resolveSession } from "./infrastructure/identity";
@@ -31,3 +33,8 @@ export const shopProducts = catalogueReads(resolveSession, productCards);
 export const updateProduct = catalogueWrites(catalogueTransaction);
 export * from "./domain/catalogue";
 export { catalogueQuery } from "./infrastructure/catalogue";
+
+export const shopBatches = stockReads(resolveSession, batchViews);
+export const changeStock = stockWrites(countTransaction(resolveSession));
+export * from "./domain/counts";
+export { stockWrites, countTransaction, batchViews };

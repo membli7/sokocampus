@@ -1,4 +1,5 @@
 "use client";
+import { StockCounts } from "./counts";
 import Image from "next/image";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { api, type components } from "@soko/client";
@@ -25,23 +26,30 @@ const errors: Record<string, string> = {
 };
 
 export function Shop({ access }: { access: ShopAccess }) {
-  const [products, show] = useState(false);
+  const sections = ["Incoming deliveries", "Products & prices", "Stock counts"] as const;
+  const [section, show] = useState<(typeof sections)[number]>(sections[0]);
   return (
     <>
       <fieldset className="actions shop-switch" aria-label="Shop sections">
-        <button
-          type="button"
-          className="quiet"
-          aria-pressed={!products}
-          onClick={() => show(false)}
-        >
-          Incoming deliveries
-        </button>
-        <button type="button" className="quiet" aria-pressed={products} onClick={() => show(true)}>
-          Products & prices
-        </button>
+        {sections.map((label) => (
+          <button
+            key={label}
+            type="button"
+            className="quiet"
+            aria-pressed={section === label}
+            onClick={() => show(label)}
+          >
+            {label}
+          </button>
+        ))}
       </fieldset>
-      {products ? <Products access={access} /> : <Incoming access={access} />}
+      {section === sections[0] ? (
+        <Incoming access={access} />
+      ) : section === sections[1] ? (
+        <Products access={access} />
+      ) : (
+        <StockCounts access={access} />
+      )}
     </>
   );
 }

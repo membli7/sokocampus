@@ -15,6 +15,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/shop/counts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["CountsController_batches"];
+        put?: never;
+        post: operations["CountsController_change"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/health/live": {
         parameters: {
             query?: never;
@@ -165,6 +181,52 @@ export interface components {
             version: number;
             published: boolean;
         };
+        PendingCount: {
+            id: string;
+            expected: number;
+            observed: number;
+            spoiled: number;
+            reason: string;
+            createdAt: string;
+        };
+        BatchRow: {
+            id: string;
+            name: string;
+            reference: string;
+            unit: string;
+            createdAt: string;
+            version: number;
+            onHand: number;
+            reserved: number;
+            blocked: boolean;
+            pending?: components["schemas"]["PendingCount"];
+            lossCost?: string;
+            issue?: string;
+        };
+        BatchList: {
+            items: components["schemas"]["BatchRow"][];
+            next?: string;
+        };
+        CountInput: {
+            batchId: string;
+            version: number;
+            key: string;
+            /** @enum {string} */
+            action: "count" | "approve";
+            expected?: number;
+            observed?: number;
+            spoiled?: number;
+            reason?: string;
+            countId?: string;
+        };
+        CountResult: {
+            countId: string;
+            onHand: number;
+            blocked: boolean;
+            lossId?: string;
+            cost?: string;
+            units?: number;
+        };
         GoodsInput: {
             /** @enum {string} */
             operation: "receive" | "refund";
@@ -258,6 +320,52 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SavedProduct"];
+                };
+            };
+        };
+    };
+    CountsController_batches: {
+        parameters: {
+            query?: {
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchList"];
+                };
+            };
+        };
+    };
+    CountsController_change: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CountInput"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CountResult"];
                 };
             };
         };

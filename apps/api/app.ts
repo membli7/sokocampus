@@ -1,3 +1,4 @@
+import { CountsController } from "./counts";
 import { CatalogueController } from "./catalogue";
 import "reflect-metadata";
 import { MarketController } from "./market";
@@ -59,6 +60,7 @@ class HealthController {
   providers: [BrowserSession],
   controllers: [
     CatalogueController,
+    CountsController,
     HealthController,
     IdentityController,
     ShopController,

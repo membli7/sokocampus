@@ -8,6 +8,8 @@ export function permits(
   action:
     | "supply.read"
     | "password.change"
+    | "stock.count"
+    | "loss.approve"
     | "stock.receive"
     | "supplier.refund"
     | "price.set"
@@ -19,9 +21,11 @@ export function permits(
     case "supply.read":
       return hasGrant(actor, scope, "STAFF") || hasGrant(actor, scope, "TREASURER");
     case "product.edit":
+    case "stock.count":
     case "stock.receive":
       return hasGrant(actor, scope, "STAFF");
     case "supplier.refund":
+    case "loss.approve":
     case "price.set":
       return hasGrant(actor, scope, "TREASURER");
     case "password.change":

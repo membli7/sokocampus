@@ -63,6 +63,74 @@
         ]
       }
     },
+    "/api/v1/shop/counts": {
+      "get": {
+        "operationId": "CountsController_batches",
+        "parameters": [
+          {
+            "name": "cursor",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchList"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Counts"
+        ]
+      },
+      "post": {
+        "operationId": "CountsController_change",
+        "parameters": [
+          {
+            "name": "X-CSRF",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CountInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CountResult"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Counts"
+        ]
+      }
+    },
     "/api/v1/health/live": {
       "get": {
         "operationId": "HealthController_live",
@@ -570,6 +638,176 @@
           "productId",
           "version",
           "published"
+        ]
+      },
+      "PendingCount": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "expected": {
+            "type": "number"
+          },
+          "observed": {
+            "type": "number"
+          },
+          "spoiled": {
+            "type": "number"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "expected",
+          "observed",
+          "spoiled",
+          "reason",
+          "createdAt"
+        ]
+      },
+      "BatchRow": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "reference": {
+            "type": "string"
+          },
+          "unit": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "version": {
+            "type": "number"
+          },
+          "onHand": {
+            "type": "number"
+          },
+          "reserved": {
+            "type": "number"
+          },
+          "blocked": {
+            "type": "boolean"
+          },
+          "pending": {
+            "$ref": "#/components/schemas/PendingCount"
+          },
+          "lossCost": {
+            "type": "string"
+          },
+          "issue": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "reference",
+          "unit",
+          "createdAt",
+          "version",
+          "onHand",
+          "reserved",
+          "blocked"
+        ]
+      },
+      "BatchList": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BatchRow"
+            }
+          },
+          "next": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "CountInput": {
+        "type": "object",
+        "properties": {
+          "batchId": {
+            "type": "string"
+          },
+          "version": {
+            "type": "number"
+          },
+          "key": {
+            "type": "string"
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "count",
+              "approve"
+            ]
+          },
+          "expected": {
+            "type": "number"
+          },
+          "observed": {
+            "type": "number"
+          },
+          "spoiled": {
+            "type": "number"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "countId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "batchId",
+          "version",
+          "key",
+          "action"
+        ]
+      },
+      "CountResult": {
+        "type": "object",
+        "properties": {
+          "countId": {
+            "type": "string"
+          },
+          "onHand": {
+            "type": "number"
+          },
+          "blocked": {
+            "type": "boolean"
+          },
+          "lossId": {
+            "type": "string"
+          },
+          "cost": {
+            "type": "string"
+          },
+          "units": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "countId",
+          "onHand",
+          "blocked"
         ]
       },
       "GoodsInput": {

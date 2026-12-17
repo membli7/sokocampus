@@ -257,6 +257,45 @@ test("staff edit received produce and only a treasurer can list and reprice it",
   await market.getByText("Refresh market").click();
   await expect(tile.getByText("KSh 360.50")).toBeVisible();
   await expect(feature.getByText("KSh 360.50")).toBeVisible();
+  const counter = await page
+    .context()
+    .browser()
+    ?.newPage({ baseURL: new URL(page.url()).origin, viewport: page.viewportSize() });
+  if (!counter) throw Error("Missing staff context");
+  await login(counter, staff, password);
+  await counter.getByRole("button", { name: "Stock counts" }).click();
+  const batch = counter.locator(".count-row").filter({ hasText: source });
+  await batch.locator("summary").click();
+  await batch.getByLabel("Physical total").fill("40");
+  await batch.getByLabel("Spoiled units").fill("1");
+  await batch.getByText("Record count").click();
+  await expect(batch.getByRole("alert")).toContainText("Explain");
+  await batch.getByLabel(/Evidence/).fill("One crate damaged during storage.");
+  await batch.screenshot({ path: info.outputPath("staff-count.png") });
+  await batch.getByText("Record count").click();
+  await expect(counter.getByText(/Count recorded/)).toBeVisible();
+  await expect(batch.getByText("Sales paused")).toBeVisible();
+  await expect(batch.getByText("Review loss")).toHaveCount(0);
+  await market.getByText("Refresh market").click();
+  await expect(tile).toHaveCount(0);
+  await page.getByRole("button", { name: "Stock counts" }).click();
+  const dispute = page.locator(".count-row").filter({ hasText: source });
+  await dispute.locator("summary").click();
+  await expect(dispute.getByText("Record recount")).toHaveCount(0);
+  await dispute.getByText("Review loss").click();
+  const approve = dispute.getByRole("button", { name: /Approve loss of KSh 250.00/ });
+  await expect(approve).toBeVisible();
+  await dispute.screenshot({ path: info.outputPath("approve-loss.png") });
+  for (const screen of [counter, page])
+    expect(await screen.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true,
+    );
+  await approve.click();
+  await expect(page.getByText(/Loss recorded. 39 on hand/)).toBeVisible();
+  await market.getByText("Refresh market").click();
+  await expect(tile.getByText("39 available")).toBeVisible();
+  await counter.context().close();
+  await products.click();
   await card.getByText("Manage price").click();
   await card.getByLabel("List on Campus market").uncheck();
   await card.getByText("Review price").click();
