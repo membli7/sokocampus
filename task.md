@@ -9,7 +9,7 @@ Use the [phase definitions and acceptance checks](docs/architecture.md) alongsid
 - [ ] Phase 3 — Inventory and finance
 - [x] Phase 4 — Outbox and workers
 - [x] Phase 5 — Checkout and collection
-- [ ] Phase 6 — Reconciliation
+- [x] Phase 6 — Reconciliation
 - [ ] Phase 7 — Live notifications
 - [ ] Phase 8 — Offline public assets
 - [ ] Phase 9 — Operations and recovery
@@ -282,9 +282,15 @@ Passed 12 Rust, 26 Jest unit, 27 MySQL integration and 32 Chrome checks, product
 
 ### T07a — Reconciliation and retry recovery
 
-- [ ] After T07, verify all operations against the double-entry rules in AGENTS.md. Build a reconciliation command that compares independent source records to the journal, explains discrepancies by event ID and exits nonzero on imbalance. Test outbox replay, expiring worker leases and recovery after a crash.
+- [x] After T07, verify all operations against the double-entry rules in AGENTS.md. Build a reconciliation command that compares independent source records to the journal, explains discrepancies by event ID and exits nonzero on imbalance. Test outbox replay, expiring worker leases and recovery after a crash.
 
 **Acceptance checks** — Run A–E with a balance check after every step. Inject a failure between stock consumption and journal posting and verify full rollback. Replay the same request concurrently and confirm a single economic effect. Reuse the key with changed input and verify rejection. In disposable test data introduce a mismatch and verify the command identifies it without modifying the records.
+
+**T07a and architecture phase 6 verified 18 December 2026.** The [reconciliation guide](docs/reconciliation.md) covers the read-only command, exit codes and operator replay. A separate opening fixture verified A. The campus integration fixture verified B through E including the hold, prepayment, handover and expense reversal. Case E retained KSh 2,500 profit with KSh 15,000 cash and KSh 2,500 inventory. The unchanged demo reconciled at B.
+
+The command flagged an orphan journal and separate one-cent movement and expense mismatches by ID without repairing them. Both handover posting failures rolled back. Concurrent retries produced one effect and changed inputs were rejected. A stopped integration worker left a live lease and no partial work. Two workers reclaimed the expired job with one release. Exhaustion, repair and replay passed.
+
+Passed 13 Rust, 26 Jest unit, 27 MySQL integration and 32 Chrome checks, formatting, lint, type checks, production build, schema and client comparisons and pnpm audit. No migration was needed. The single fresh end-to-end fixture remains in T08.
 
 ### T08 — Integrated acceptance
 

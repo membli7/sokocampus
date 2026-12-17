@@ -72,7 +72,10 @@ async fn read(pool: &MySqlPool) -> Result<Snapshot, sqlx::Error> {
          CAST(advances AS CHAR) FROM Fund WHERE cooperativeId=?",
     );
     if let Some(row) = balances.fetch_optional(&mut *tx).await? {
-        for (i, k) in ["cash", "deposits", "inventory", "advances"].into_iter().enumerate() {
+        for (i, k) in ["cash", "deposits", "inventory", "advances"]
+            .into_iter()
+            .enumerate()
+        {
             fund.insert(k.to_owned(), amount(row.try_get(i)?)?);
         }
     }
