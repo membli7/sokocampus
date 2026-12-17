@@ -6,7 +6,7 @@ type Row = {
   name: string;
   grade: string;
   unit: string;
-  farmLabel:string|null;
+  farmLabel: string | null;
   photoPath: string | null;
   price: Prisma.Decimal;
   available: Prisma.Decimal;
@@ -31,12 +31,12 @@ export async function publishedStock(
       AND pr.state='PURCHASED' AND d.accepted>0 AND b.quantity=d.accepted AND b.blocked=0
     GROUP BY l.id, product.cooperativeId,product.id,l.price
     ORDER BY name, grade, unit, l.id`;
-  return rows.map(({ farmLabel,photoPath, price, available, ...item }) => {
+  return rows.map(({ farmLabel, photoPath, price, available, ...item }) => {
     const count = available.toNumber();
     if (!Number.isSafeInteger(count) || count < 0) throw Error("INVALID_STOCK");
     return {
       ...item,
-      ...(farmLabel?{farm:farmLabel}:{}),
+      ...(farmLabel ? { farm: farmLabel } : {}),
       price: price.toFixed(2),
       available: count,
       ...(photoPath && /^\/produce\/[a-z0-9_-]+\.(jpg|jpeg|webp|png)$/i.test(photoPath)

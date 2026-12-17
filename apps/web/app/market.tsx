@@ -17,8 +17,15 @@ function ListingTile({ item }: { item: Listing }) {
       onPhotoError={() => setFailed(true)}
     >
       <div className="actions">
+        {item.farm && <span>{item.farm}</span>}
         <span>Grade {item.grade}</span>
         <Status>{item.available ? item.available + " available" : "Sold out"}</Status>
+        {item.photo === "/produce/tomatoes.jpg" && !failed && (
+          <small className="photo-credit">
+            <a href="https://commons.wikimedia.org/wiki/File:Tomato_je.jpg">Softeis</a> ·{" "}
+            <a href="https://creativecommons.org/licenses/by-sa/3.0/">CC BY-SA 3.0</a>
+          </small>
+        )}
       </div>
     </Product>
   );

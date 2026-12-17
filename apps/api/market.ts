@@ -10,7 +10,7 @@ class MarketListing {
   @ApiProperty() unit!: string;
   @ApiProperty() price!: string;
   @ApiProperty() available!: number;
-  @ApiPropertyOptional() farm?:string;
+  @ApiPropertyOptional() farm?: string;
   @ApiPropertyOptional() photo?: string;
 }
 

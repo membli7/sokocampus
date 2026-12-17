@@ -1,4 +1,4 @@
-import {CatalogueController} from "./catalogue";
+import { CatalogueController } from "./catalogue";
 import "reflect-metadata";
 import { MarketController } from "./market";
 import { ShopController } from "./shop";
@@ -57,7 +57,13 @@ class HealthController {
 
 @Module({
   providers: [BrowserSession],
-  controllers: [CatalogueController,HealthController, IdentityController, ShopController, MarketController],
+  controllers: [
+    CatalogueController,
+    HealthController,
+    IdentityController,
+    ShopController,
+    MarketController,
+  ],
 })
 class ApiModule {}
 

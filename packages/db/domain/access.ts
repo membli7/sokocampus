@@ -5,7 +5,13 @@ export function hasGrant(actor: Principal, scope: string, role: string) {
 export function permits(
   actor: Principal,
   scope: string,
-  action: "supply.read" | "password.change" | "stock.receive" | "supplier.refund" | "price.set" | "product.edit",
+  action:
+    | "supply.read"
+    | "password.change"
+    | "stock.receive"
+    | "supplier.refund"
+    | "price.set"
+    | "product.edit",
   ownerId?: string,
 ) {
   if (!actor.id || !scope || actor.cooperativeId !== scope) return false;

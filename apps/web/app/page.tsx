@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState, type FormEvent } from "react";
-import { Incoming } from "./incoming";
+import { Shop } from "./products";
 import { Market } from "./market";
 import { GoogleButton } from "./google-button";
 import { api } from "@soko/client";
@@ -256,7 +256,7 @@ export default function Page() {
             ) : !user && !error ? (
               <output id="workspace-title">Checking permissions…</output>
             ) : shop && allowed(view) ? (
-              <Incoming
+              <Shop
                 key={user?.username}
                 access={{
                   csrf: user?.csrf ?? "",
@@ -309,8 +309,8 @@ export default function Page() {
                       <p>
                         {" "}
                         {user.roles.includes("STAFF")
-                          ? "Record accepted and rejected units against a delivery note."
-                          : "Record simulated supplier refunds for outstanding units."}
+                          ? "Receive deliveries and edit public product details."
+                          : "Set selling prices and record simulated supplier refunds."}
                       </p>
                     ) : buyer && view === market ? (
                       <p>Find My orders in your Account menu.</p>
