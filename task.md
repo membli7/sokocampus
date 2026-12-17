@@ -130,7 +130,7 @@ Inspected /signup at 360 x 800 and 1440 x 1024. The isolated browser walkthrough
 
 **Initial verification on 15 December 2026**
 
-The [demo fixture](packages/db/infrastructure/fixture.ts) creates the opening contribution and prepaid purchase in one transaction. The [shop API](apps/api/shop.ts) serves scoped, outstanding lines to the [incoming deliveries screen](apps/web/app/incoming.tsx). Expanding a line is read-only. Recording a receipt belongs to T04.1.
+The [demo fixture](packages/db/infrastructure/fixture.ts) creates the opening contribution and prepaid purchase in one transaction. The [shop API](apps/api/shop.ts) serves scoped, outstanding lines to the [incoming deliveries screen](apps/web/app/incoming.tsx). At T03, expanding a line was read-only. T04.1 added receiving and simulated refunds.
 
 | Check | Evidence from disposable MySQL 8.4.11 and Chrome |
 | --- | --- |
@@ -167,6 +167,12 @@ Formatting, lint (informational findings), type checking, generated client compa
 ### T04 - Shop Overview inventory and Campus Market listings
 
 - [ ] After T03, record accepted and rejected deliveries, outstanding advances, replacements and supplier refunds. Let staff manage product names, units, farm details and photos. Add batch movements, selling price management, stock counts, discrepancy review and approved write-offs. Publish received, priced stock only.
+
+- [x] T04.1 — Receive goods, record rejected units, receive replacements and simulate supplier refunds. See the [walkthrough](README.md#receive-a-delivery) and [command contract](docs/receiving.md).
+
+**Verified 17 December 2026.** Receiving 38 of 40 boxes recorded KSh 9,500 inventory and left KSh 500 in supplier advances. Two replacement boxes brought inventory to KSh 10,000. In a separate run a KSh 500 refund brought cash to KSh 5,500 with inventory unchanged. Both paths cleared the advance. Rejected-only receipts created no batch or posting. MySQL tests covered rollback, duplicate references, stale reviews, competing receipt and refund, and retries. Unit tests checked cent allocation from both ends. Supertest verified role, scope, CSRF and origin checks.
+
+All 23 unit, 19 MySQL integration and 22 Chrome tests passed. The Chrome journey used a separate fictional purchase including delivery charges, retried a lost confirmation response and checked that unpriced stock stayed off sale. Format, lint, typecheck, client comparison, production build and schema checks passed. The audit reported no known vulnerabilities. No migration was needed. Pricing, publication, counts, losses and full case C remain open.
 
 **Shop Overview** — Select a delivery, enter accepted and rejected units, then review the batch and outstanding balance. Show on-hand, reserved, available and collected quantities separately. Let a treasurer set a positive price. Reflect availability and price changes in Campus Market.
 

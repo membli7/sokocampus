@@ -23,7 +23,14 @@ After setup and identity seeding, run `pnpm demo soko_demo supply` only on the d
 2. Under **Incoming deliveries**, expand **Tomatoes** by clicking or pressing Enter. Mwangaza Farm has 40 Grade A boxes outstanding on supply-001.
 3. Switch to **Campus market**. Prepayment creates no saleable stock. Sign out and try Shop overview as a buyer to check restricted access.
 
-The delivery screen is read-only. Recording receipts, setting prices, checkout, pickup and reports remain [planned work](task.md). Docker startup still needs verification.
+### Receive a delivery
+
+1. Sign in as `staff`, expand **Tomatoes** and choose **Receive goods**. Enter a unique delivery note such as `DN-001`, accept 38 boxes, reject 2 and enter a reason. Choose **Review receipt**.
+2. Check KSh 9,500 in inventory and KSh 500 still due. **Confirm receipt** records a batch. If the connection drops, use **Retry confirmation** to retrieve the same result.
+3. For replacements, receive the last two boxes with a new note and zero rejections. Alternatively, sign in as `treasurer`, expand the same delivery and choose **Record supplier refund**. Enter a unique reference and two units. Review KSh 500 and confirm the simulated refund. No external payment occurs.
+4. A settled line leaves the queue. Repeating the seed preserves its history. Use separate disposable fixtures to try both endings. Unpriced batches stay off Campus market.
+
+See the [receiving contract](docs/receiving.md) for the transaction and tests. Pricing, checkout, pickup and reports remain [planned work](task.md). Docker startup still needs verification.
 
 ## Planned demonstration
 
@@ -45,6 +52,6 @@ The expected closing position is **KSh 15,000 cash and KSh 2,500 in stock**. Cas
 
 ## Implementation and evaluation
 
-The workspace uses strict TypeScript, pnpm, Next.js, NestJS, a background worker and MySQL/InnoDB through Prisma. The connection check verifies the connection from the browser to the database. The receiving and pickup workflows above are planned milestones.
+The workspace uses strict TypeScript, pnpm, Next.js, NestJS, a background worker and MySQL/InnoDB through Prisma. The connection check verifies the connection from the browser to the database. Receiving is available in Shop overview. Pickup remains planned.
 
 The [handoff checklist](task.md#t09--reproducible-handoff-and-bbit-evidence) covers the report, diagrams, test evidence and trial worksheet. Compare pickup waiting time, stock discrepancies and report preparation time with the paper process. Record sample sizes, methods and limitations. The figures above are test expectations. No trial results are claimed.

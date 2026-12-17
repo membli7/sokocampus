@@ -1,6 +1,6 @@
 import { GoodsInput, GoodsResponse, parseGoods } from "./goods";
-import { Body, Post, HttpCode, Controller, Get, Req, Query, Res } from "@nestjs/common";
-import { ApiHeader, ApiOkResponse, ApiProperty, ApiQuery } from "@nestjs/swagger";
+import { Inject, Body, Post, HttpCode, Controller, Get, Req, Query, Res } from "@nestjs/common";
+import { ApiBody, ApiHeader, ApiOkResponse, ApiProperty, ApiQuery } from "@nestjs/swagger";
 import { incomingDeliveries, recordGoods } from "@soko/db";
 import { BrowserSession, fail, session, type Request } from "./identity";
 import type { ServerResponse } from "node:http";
@@ -19,10 +19,11 @@ class IncomingLine {
 
 @Controller("shop")
 export class ShopController {
-  constructor(private readonly browser: BrowserSession) {}
+  constructor(@Inject(BrowserSession) private readonly browser: BrowserSession) {}
   @Post("receiving")
   @HttpCode(200)
   @ApiHeader({ name: "X-CSRF", required: true })
+  @ApiBody({ type: GoodsInput })
   @ApiOkResponse({ type: GoodsResponse })
   async receiving(@Req() req: Request, @Body() body: GoodsInput): Promise<GoodsResponse> {
     const { raw } = this.browser.verify(req);

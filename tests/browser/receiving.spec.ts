@@ -114,6 +114,7 @@ test("receive a partial delivery and settle the balance with a simulated refund"
   await expect(row.getByText("KSh 9,500.00")).toBeVisible();
   await expect(row.getByText("KSh 500.00")).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.evaluate(() => window.scrollTo(0, 0));
   await page.screenshot({ path: info.outputPath("review.png"), fullPage: true });
   // Lose the response after commit, then replay the same confirmation.
   await page.route(
@@ -130,6 +131,7 @@ test("receive a partial delivery and settle the balance with a simulated refund"
   await expect(page.getByText(/38 on hand/)).toBeVisible();
   await expect(row.getByText("2 of 40")).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.evaluate(() => window.scrollTo(0, 0));
   await page.screenshot({ path: info.outputPath("batch.png"), fullPage: true });
   await page.getByText("Account", { exact: true }).click();
   await page.getByText("Sign out", { exact: true }).click();
@@ -143,6 +145,7 @@ test("receive a partial delivery and settle the balance with a simulated refund"
   await row.getByText("Review refund").click();
   await expect(row.getByText("KSh 500.00")).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.evaluate(() => window.scrollTo(0, 0));
   await page.screenshot({ path: info.outputPath("refund.png"), fullPage: true });
   await row.getByText("Confirm simulated refund").click();
   await expect(page.getByText(/Simulated supplier refund recorded/)).toBeVisible();

@@ -645,3 +645,7 @@ th:last-child {
 .receiving .quiet:disabled {
   display: none;
 }
+.notice .money {
+  display: inline-block;
+  max-width: 100%;
+}
