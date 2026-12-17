@@ -2,7 +2,7 @@ import { test, expect, type Page } from "@playwright/test";
 import { config } from "../../scripts/config";
 
 // Use a separate paid purchase on the disposable E2E database. Never consume supply-001.
-async function setup() {
+async function setup(catalogue = false) {
   process.env.DATABASE_URL = config("e2e").DATABASE_URL;
   const { database, manage, campus, supplyFixture, post, token } = await import("@soko/db");
   const tag = token().slice(0, 10),
@@ -39,11 +39,12 @@ async function setup() {
         journalId: capital.id,
       },
     });
+    const name = catalogue ? "Carrots " + tag : "Carrots";
     const product = await tx.product.upsert({
       where: {
-        cooperativeId_name_grade_unit: { ...scope, name: "Carrots", grade: "A", unit: "box" },
+        cooperativeId_name_grade_unit: { ...scope, name, grade: "A", unit: "box" },
       },
-      create: { ...scope, name: "Carrots", grade: "A", unit: "box" },
+      create: { ...scope, name, grade: "A", unit: "box" },
       update: {},
     });
     const quote = await tx.farmerQuote.create({
@@ -83,7 +84,7 @@ async function setup() {
     });
     await tx.purchaseLine.create({ data: { ...scope, ...terms, purchaseId: purchase.id } });
   });
-  return { staff, finance, password, source };
+  return { staff, finance, password, source, tag };
 }
 
 async function login(page: Page, username: string, password: string) {
@@ -154,5 +155,89 @@ test("receive a partial delivery and settle the balance with a simulated refund"
   await expect(row).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.goto("/");
-  await expect(page.getByText("No produce listed yet")).toBeVisible();
+  await expect(
+    page.getByText("No produce listed yet").or(page.getByText("Shop produce", { exact: true })),
+  ).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Carrots", exact: true })).toHaveCount(0);
+});
+
+test("staff edit received produce and only a treasurer can list and reprice it", async ({
+  page,
+}, info) => {
+  test.setTimeout(90000);
+  const { staff, finance, password, source, tag } = await setup(true);
+  const title = "Fresh carrots " + tag;
+  await login(page, staff, password);
+  const row = page.locator(".delivery").filter({ hasText: source });
+  await row.locator("summary").press("Enter");
+  await row.getByText("Receive goods").click();
+  await row.getByLabel("Delivery note reference").fill("all-" + source);
+  await row.getByLabel("Accepted").fill("40");
+  await row.getByText("Review receipt").click();
+  await row.getByText("Confirm receipt").click();
+  await expect(page.getByText(/40 on hand/)).toBeVisible();
+  const products = page.getByRole("button", { name: "Products & prices" });
+  await products.click();
+  const card = page.locator(".product-row").filter({ hasText: tag });
+  await expect(card.getByText("Unpriced")).toBeVisible();
+  await expect(card.getByText("Set price")).toHaveCount(0);
+  await card.getByText("Edit product").click();
+  await card.getByLabel("Market name").fill(title);
+  await card.getByLabel("Public farm name").fill("Mwangaza Farm");
+  await card.getByLabel("Grade").fill("Premium");
+  await card.getByLabel("Unit label").fill("crate");
+  await card.getByLabel("Produce photo").selectOption("/produce/carrots.jpg");
+  await card.getByText("Review product").click();
+  await expect(card.getByText("Save product", { exact: true })).toBeVisible();
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.screenshot({ path: info.outputPath("details.png"), fullPage: true });
+  await card.getByText("Save product", { exact: true }).click();
+  await expect(page.getByText(/saved. Off sale/)).toBeVisible();
+  await page.getByText("Account", { exact: true }).click();
+  await page.getByText("Sign out", { exact: true }).click();
+  await expect(page.getByLabel("Username")).toBeVisible();
+  await login(page, finance, password);
+  await products.click();
+  await expect(card.getByText("Edit product")).toHaveCount(0);
+  await card.getByText("Set price").click();
+  await card.getByLabel(/Selling price/).fill("0");
+  await card.getByText("Review price").click();
+  await expect(card.getByRole("alert")).toContainText("positive");
+  await card.getByLabel(/Selling price/).fill("350");
+  await card.getByLabel("List on Campus market").check();
+  await card.getByText("Review price").click();
+  await expect(card.getByText("KSh 350.00")).toBeVisible();
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.screenshot({ path: info.outputPath("pricing.png"), fullPage: true });
+  await card.getByText("Confirm price").click();
+  await expect(page.getByText(/saved. Listed/)).toBeVisible();
+  const market = await page.context().newPage();
+  await market.goto("/");
+  const tile = market.locator("article").filter({ hasText: title });
+  await expect(tile.getByText("40 available")).toBeVisible();
+  await expect(tile.getByText("KSh 350.00")).toBeVisible();
+  await expect(tile.getByText("Mwangaza Farm")).toBeVisible();
+  await expect(tile.getByText("Grade Premium")).toBeVisible();
+  await expect(tile.getByText("Per crate")).toBeVisible();
+  await expect(tile.getByRole("img")).toBeVisible();
+  await market.screenshot({ path: info.outputPath("published.png"), fullPage: true });
+  for (const screen of [page, market])
+    expect(await screen.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true,
+    );
+  await card.getByText("Manage price").click();
+  await card.getByLabel(/Selling price/).fill("360.5");
+  await card.getByText("Review price").click();
+  await card.getByText("Confirm price").click();
+  await expect(card.getByText("KSh 360.50")).toBeVisible();
+  await market.getByText("Refresh market").click();
+  await expect(tile.getByText("KSh 360.50")).toBeVisible();
+  await card.getByText("Manage price").click();
+  await card.getByLabel("List on Campus market").uncheck();
+  await card.getByText("Review price").click();
+  await card.getByText("Confirm price").click();
+  await expect(page.getByText(/saved. Off sale/)).toBeVisible();
+  const response = await market.request.get("/api/v1/market");
+  expect(await response.json()).not.toContainEqual(expect.objectContaining({ name: title }));
+  await market.close();
 });

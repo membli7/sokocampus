@@ -175,6 +175,36 @@ test("paid supplies are replay-safe, scoped, read-only and do not create invento
       await submit({ ...receipt, amount: "0.10" }).expect(400);
       await submit({ ...receipt, reason: "" }).expect(400);
     }
+
+    const products = "/api/v1/shop/products";
+    const foreignProduct = await database.product.findFirstOrThrow({ where: scope });
+    const campusProduct = await database.product.findFirstOrThrow({ where });
+    await request(app.getHttpServer()).get(products).expect(401);
+    await buyer.http.get(products).expect(403);
+    await staff.http.get(products).expect(200, []);
+    for (const { http } of [staff, finance, buyer]) {
+      const profile = await http.get(identity);
+      const command = (body: object) =>
+        http.post(products).set("Origin", origin).set("X-CSRF", profile.body.csrf).send(body);
+      const base = { productId: foreignProduct.id, key: randomUUID(), version: 0 };
+      const price = { ...base, action: "price", price: "350.00", published: true };
+      const details = {
+        ...base,
+        action: "details",
+        name: "Tomatoes",
+        grade: "A",
+        unit: "box",
+        farm: "Mwangaza",
+        photo: "",
+      };
+      await http.post(products).set("Origin", origin).send(price).expect(403);
+      await command(details).expect(http === staff.http ? 404 : 403);
+      await command(price).expect(http === finance.http ? 404 : 403);
+      await command({ ...details, price: "10.00" }).expect(400);
+      await command({ ...price, productId: campusProduct.id }).expect(
+        http === finance.http ? 404 : 403,
+      );
+    }
     await manage("tests", "suspend", staff.username);
     await staff.http.get(path).expect(401);
   } finally {

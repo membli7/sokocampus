@@ -730,3 +730,10 @@ th:last-child {
     padding: 8px 4px;
   }
 }
+
+.product-identity img.crop {
+  height: auto;
+}
+.shop-switch {
+  min-width: 0;
+}

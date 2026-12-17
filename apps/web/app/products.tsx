@@ -1,4 +1,5 @@
 "use client";
+import Image from "next/image";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { api, type components } from "@soko/client";
 import { Alert, Button, Empty, Field, Money, Status, Wordmark } from "@soko/ui";
@@ -27,7 +28,7 @@ export function Shop({ access }: { access: ShopAccess }) {
   const [products, show] = useState(false);
   return (
     <>
-      <div className="actions shop-switch" role="group" aria-label="Shop sections">
+      <fieldset className="actions shop-switch" aria-label="Shop sections">
         <button
           type="button"
           className="quiet"
@@ -39,7 +40,7 @@ export function Shop({ access }: { access: ShopAccess }) {
         <button type="button" className="quiet" aria-pressed={products} onClick={() => show(true)}>
           Products & prices
         </button>
-      </div>
+      </fieldset>
       {products ? <Products access={access} /> : <Incoming access={access} />}
     </>
   );
@@ -52,6 +53,7 @@ function Products({ access }: { access: ShopAccess }) {
   const [message, announce] = useState("");
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
+    if (attempt > 0) heading.current?.focus();
     const controller = new AbortController();
     async function load() {
       try {
@@ -72,7 +74,6 @@ function Products({ access }: { access: ShopAccess }) {
     setItems(undefined);
     fail(false);
     refresh((n) => n + 1);
-    heading.current?.focus();
   }
   return (
     <div className="panel stack">
@@ -118,7 +119,8 @@ function ProductRow({
     Object.hasOwn(photos, item.photo) ? (item.photo as Photo) : "",
   );
   const panel = useRef<HTMLElement>(null);
-  const picture = action === "details" ? photo : item.photo;
+  const picture =
+    action === "details" ? photo : Object.hasOwn(photos, item.photo) ? item.photo : "";
   function focus() {
     requestAnimationFrame(() =>
       panel.current
@@ -197,7 +199,10 @@ function ProductRow({
     <article className="product-row stack" ref={panel}>
       <div className="product-identity">
         {picture && picture !== broken ? (
-          <img
+          <Image
+            width={480}
+            height={360}
+            unoptimized
             className="crop"
             src={picture}
             alt={photos[picture as Photo] ?? item.name}
