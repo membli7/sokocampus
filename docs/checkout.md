@@ -26,7 +26,7 @@ Release never increases physical stock. Collected orders reject cancellation. Th
 
 ## Reproduce the checks
 
-Run `pnpm test:integration` on disposable MySQL. [Case D](../tests/integration/checkout.test.js) exercises retries, cross-account denial, rollback, competing expiry and payment, and the exact deadline. The debug API accepts a fixed test clock only for the integration database. The expense check uses the fixture posting adapter until the expense workflow is available.
+Run `pnpm test:integration` on disposable MySQL. [Case D](../tests/integration/checkout.test.js) exercises retries, cross-account denial, rollback, competing expiry and payment, and the exact deadline. The debug API accepts a fixed test clock only for the integration database. [Case E](report.md) uses the treasurer API to verify expense review, protected deposits, replay and correction.
 
 Run `pnpm build` then `pnpm test:e2e --workers=1`. The [buyer journey](../tests/browser/basket.spec.js) captures fictional records with the collection code hidden.
 

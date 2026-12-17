@@ -33,6 +33,8 @@ pub struct Totals {
     pub losses: i128,
     pub expenses: i128,
     pub cash: i128,
+    pub retained: i128,
+    pub prepaid: i64,
     pub advances: i128,
     pub deposits: i128,
     pub inventory: i128,
@@ -41,6 +43,15 @@ pub struct Totals {
     pub paused: i64,
     pub projected: i128,
     pub unpriced: i64,
+}
+pub struct Movement<'a> {
+    pub kind: &'a str,
+    pub qty: i64,
+    pub cost: i128,
+    pub sale: i128,
+    pub period: bool,
+    pub blocked: bool,
+    pub price: Option<i128>,
 }
 impl Totals {
     pub fn gross(&self) -> i128 {
@@ -53,21 +64,26 @@ impl Totals {
         match account {
             "cash" => self.cash += change,
             "advances" => self.advances += change,
-            "deposits" => self.deposits -= change,
+            "deposits" => {
+                self.deposits -= change;
+                self.prepaid -= change.signum() as i64;
+            }
+            "sales" | "operatingExpense" | "inventoryLoss" | "costOfGoodsSold" => {
+                self.retained -= change
+            }
             _ => (),
         }
     }
-    #[allow(clippy::too_many_arguments)]
-    pub fn movement(
-        &mut self,
-        kind: &str,
-        qty: i64,
-        cost: i128,
-        sale: i128,
-        period: bool,
-        blocked: bool,
-        price: Option<i128>,
-    ) {
+    pub fn movement(&mut self, movement: Movement<'_>) {
+        let Movement {
+            kind,
+            qty,
+            cost,
+            sale,
+            period,
+            blocked,
+            price,
+        } = movement;
         let (units, value) = match kind {
             "RECEIVE" => {
                 self.inventory += cost;
@@ -125,7 +141,15 @@ fn protects_deposits_and_handles_losses() {
         ("CONSUME", 2, 501, 600),
         ("LOSS", 1, 250, 0),
     ] {
-        t.movement(kind, n, c, s, true, false, Some(300));
+        t.movement(Movement {
+            kind,
+            qty: n,
+            cost: c,
+            sale: s,
+            period: true,
+            blocked: false,
+            price: Some(300),
+        });
     }
     assert_eq!(
         (

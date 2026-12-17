@@ -29,15 +29,25 @@ test(
   () => scenario("queue"),
   120000,
 );
+test(
+  "Nairobi midnight and two batches at a different price match the CSV",
+  () => scenario("midnight"),
+  60000,
+);
 async function scenario(mode) {
-  const clock = Math.floor(Date.now() / 1000);
+  const split = mode === "midnight";
+  const midnight = new Date(Date.now() + 86400000);
+  midnight.setUTCHours(21, 0, 0, 0);
+  const clock = Math.floor((split ? +midnight : Date.now()) / 1000);
   const { app, signed, path, loginAs } = await buyerApi(clock);
   const listingId = uuid(),
     slotId = uuid(),
     earlierId = uuid(),
     batchId = uuid(),
-    deliveryId = uuid();
-  const expenseRef=uuid();
+    deliveryId = uuid(),
+    secondBatch = uuid(),
+    secondDelivery = uuid();
+  const expenseRef = uuid();
   let original;
   let supply;
   const orders = "/api/v1/orders";
@@ -75,7 +85,7 @@ async function scenario(mode) {
         key: uuid(),
         command: "receive",
         kind: "receive",
-        amount: "10000.00",
+        amount: split ? "500.00" : "10000.00",
       }),
     );
     await db.delivery.create({
@@ -84,12 +94,19 @@ async function scenario(mode) {
         journalId: goods.id,
         staffId: staff.id,
         lineId: supply,
-        accepted: 40,
+        accepted: split ? 2 : 40,
         reference: uuid(),
       },
     });
     await db.batch.create({
-      data: { ...where(batchId), deliveryId, quantity: 40, onHand: 40, totalCost: "10000.00" },
+      data: {
+        ...where(batchId),
+        deliveryId,
+        quantity: split ? 2 : 40,
+        onHand: split ? 2 : 40,
+        totalCost: split ? "500.00" : "10000.00",
+        createdAt: new Date(Date.now() - 10000),
+      },
     });
     await db.$transaction([
       db.purchaseLine.update({ where: key(supply), data: { received: { increment: 40 } } }),
@@ -99,22 +116,65 @@ async function scenario(mode) {
           batchId,
           actorId: staff.id,
           kind: "RECEIVE",
-          quantity: 40,
-          cost: "10000.00",
+          quantity: split ? 2 : 40,
+          cost: split ? "500.00" : "10000.00",
           source: deliveryId,
         },
       }),
     ]);
+    if (split) {
+      await db.$transaction(async (tx) => {
+        const posted = await post(tx, {
+          ...scope,
+          actorId: staff.id,
+          source: secondDelivery,
+          key: uuid(),
+          command: "receive",
+          kind: "receive",
+          amount: "9500.00",
+        });
+        await tx.delivery.create({
+          data: {
+            ...where(secondDelivery),
+            journalId: posted.id,
+            staffId: staff.id,
+            lineId: supply,
+            accepted: 38,
+            reference: uuid(),
+          },
+        });
+        await tx.batch.create({
+          data: {
+            ...where(secondBatch),
+            deliveryId: secondDelivery,
+            quantity: 38,
+            onHand: 38,
+            totalCost: "9500.00",
+          },
+        });
+        await tx.stockMovement.create({
+          data: {
+            ...scope,
+            batchId: secondBatch,
+            actorId: staff.id,
+            kind: "RECEIVE",
+            quantity: 38,
+            cost: "9500.00",
+            source: secondDelivery,
+          },
+        });
+      });
+    }
     await db.listing.create({
       data: {
         ...where(listingId),
         productId: quote.productId,
         pricedById: finance.id,
-        price: "350.00",
+        price: split ? "412.25" : "350.00",
         published: true,
       },
     });
-    const startsAt = new Date(Math.ceil(Date.now() / 60000) * 60000 + 3600000);
+    const startsAt = new Date(Math.ceil(clock / 60) * 60000 + 3600000);
     await db.pickupSlot.create({
       data: {
         ...where(slotId),
@@ -141,6 +201,46 @@ async function scenario(mode) {
       return res.body.orderId;
     };
     await buyer.save({ key: uuid(), action: "set", listingId, quantity: 30 }).expect(200);
+    if (split) {
+      await buyer.save({ key: uuid(), action: "set", listingId, quantity: 5 }).expect(200);
+      const order = await hold();
+      await buyer.command(cmd(order, "pay")).expect(200);
+      await db.pickupSlot.update({ where: key(slotId), data: { startsAt: midnight } });
+      for (const step of ["pack", "ready", "arrive"])
+        await staff.shop("queue", cmd(order, step)).expect(200);
+      const { body } = await buyer.http.get("/api/v1/receipt?orderId=" + order).expect(200);
+      await staff.shop("queue", { ...cmd(order, "collect"), code: body.code }).expect(200);
+      const previous = midnight.toISOString().slice(0, 10);
+      const day = new Date(+midnight + 86400000).toISOString().slice(0, 10);
+      const path = "/api/v1/shop/report?";
+      const prior = (await staff.http.get(path + "to=" + previous).expect(200)).body;
+      expect(prior.summary).toMatchObject({
+        sales: "0.00",
+        cash: "5000.00",
+        inventory: "10000.00",
+        available: 40,
+      });
+      for (const [batch, sales, cost, gross, units] of [
+        ["", "2061.25", "1250.00", "811.25", 35],
+        [batchId, "824.50", "500.00", "324.50", 0],
+        [secondBatch, "1236.75", "750.00", "486.75", 35],
+      ]) {
+        const url = path + "from=" + day + "&to=" + day + (batch ? "&batch=" + batch : "");
+        const screen = (await staff.http.get(url).expect(200)).body;
+        expect(screen.summary).toMatchObject({
+          sales,
+          cost,
+          gross,
+          available: units,
+          cash: "7061.25",
+        });
+        const csv = (await staff.http.get(url + "&format=csv").expect(200)).text;
+        for (const [metric, value] of Object.entries(screen.summary))
+          if (value !== null) expect(csv).toContain(metric + "," + value + ",");
+        for (const row of screen.items) expect(csv).toContain(row.id);
+      }
+      return;
+    }
     if (mode === "queue") {
       await db.pickupSlot.update({ where: key(slotId), data: { capacity: 21 } });
       await db.pickupSlot.create({
@@ -162,6 +262,16 @@ async function scenario(mode) {
       await buyer.save({ key: uuid(), action: "set", listingId, quantity: 1 }).expect(200);
       const earlier = await hold(earlierId);
       await buyer.command(cmd(earlier, "pay")).expect(200);
+      const history = "/api/v1/shop/report?scope=deposits";
+      const head = (await staff.http.get(history).expect(200)).body;
+      expect(head.summary.prepaid).toBe(22);
+      expect(head.items).toHaveLength(20);
+      const tail = (await staff.http.get(history + "&cursor=" + head.next).expect(200)).body;
+      expect(tail.next).toBeNull();
+      const entries = [...head.items, ...tail.items];
+      expect(new Set(entries.map((row) => row.id)).size).toBe(22);
+      const exported = await staff.http.get(history + "&format=csv").expect(200);
+      for (const item of entries) expect(exported.text).toContain(item.id);
       const queue = "/api/v1/shop/queue?status=PAID";
       const first = (await staff.http.get(queue).expect(200)).body;
       expect(first.items).toHaveLength(20);
@@ -180,18 +290,37 @@ async function scenario(mode) {
     if (mode === "caseD") {
       const id = await hold();
       await buyer.command(cmd(id, "pay")).expect(200);
-      const bill={action:"record",key:uuid(),amount:"500.00",reference:expenseRef,category:"Transport",reason:"Campus delivery"};
-      const record=(input)=>finance.shop("expenses",input);
-      const report="/api/v1/shop/report";
-      await staff.shop("expenses",bill).expect(403);
-      await buyer.http.get(report+"?format=csv").expect(403);
-      await record({...bill,amount:"5001.00"}).expect(409).expect(r=>expect(r.body.code).toBe("INSUFFICIENT_FUNDS"));
-      await record({...bill,amount:"0.00"}).expect(400);
-      await record({...bill,amount:500}).expect(400);
-      await record({...bill,at:"2020-01-01"}).expect(400);
-      const before=(await staff.http.get(report).expect(200)).body;
-      expect(before.summary).toMatchObject({deposits:"10500.00",cash:"15500.00",spendable:"5000.00",sales:"0.00",reserved:30,available:10,inventory:"10000.00",projected:"1000.00"});
-      const stale=(await record(bill).expect(200)).body;
+      const bill = {
+        action: "record",
+        key: uuid(),
+        amount: "500.00",
+        reference: expenseRef,
+        category: "Transport",
+        reason: "Campus delivery",
+      };
+      const record = (input) => finance.shop("expenses", input);
+      const report = "/api/v1/shop/report";
+      await staff.shop("expenses", bill).expect(403);
+      await buyer.http.get(report + "?format=csv").expect(403);
+      await record({ ...bill, amount: "5001.00" })
+        .expect(409)
+        .expect((r) => expect(r.body.code).toBe("INSUFFICIENT_FUNDS"));
+      await record({ ...bill, amount: "0.00" }).expect(400);
+      await record({ ...bill, amount: 500 }).expect(400);
+      await record({ ...bill, at: "2020-01-01" }).expect(400);
+      const before = (await staff.http.get(report).expect(200)).body;
+      expect(before.summary).toMatchObject({
+        deposits: "10500.00",
+        prepaid: 1,
+        cash: "15500.00",
+        spendable: "5000.00",
+        sales: "0.00",
+        reserved: 30,
+        available: 10,
+        inventory: "10000.00",
+        projected: "1000.00",
+      });
+      const stale = (await record(bill).expect(200)).body;
       const deposit = await fund();
       expect(deposit.cash.toFixed(2)).toBe("15500.00");
       expect(deposit.deposits.toFixed(2)).toBe("10500.00");
@@ -224,34 +353,66 @@ async function scenario(mode) {
       expect(movements).toHaveLength(1);
       expect(movements[0].quantity).toBe(30);
       expect(movements[0].cost.toFixed(2)).toBe("7500.00");
-      await record({...bill,confirmation:stale.confirmation}).expect(409);
-      const preview=(await record(bill).expect(200)).body;
+      await record({ ...bill, confirmation: stale.confirmation }).expect(409);
+      const preview = (await record(bill).expect(200)).body;
       expect(preview.after).toBe("15000.00");
-      const pay={...bill,confirmation:preview.confirmation};
-      const [a,b]=await Promise.all([record(pay).expect(200),record(pay).expect(200)]);
+      const pay = { ...bill, confirmation: preview.confirmation };
+      const [a, b] = await Promise.all([record(pay).expect(200), record(pay).expect(200)]);
       expect(a.body).toEqual(b.body);
-      await record({...pay,amount:"100.00"}).expect(409);
-      await record({...bill,key:uuid()}).expect(409);
-      const screen=(await staff.http.get(report).expect(200)).body;
-      expect(screen.summary).toMatchObject({sales:"10500.00",cost:"7500.00",gross:"3000.00",expenses:"500.00",operating:"2500.00",cash:"15000.00",spendable:"15000.00",deposits:"0.00",advances:"0.00",inventory:"2500.00",available:10,reserved:0});
+      await record({ ...pay, amount: "100.00" }).expect(409);
+      await record({ ...bill, key: uuid() }).expect(409);
+      const screen = (await staff.http.get(report).expect(200)).body;
+      expect(screen.summary).toMatchObject({
+        sales: "10500.00",
+        cost: "7500.00",
+        gross: "3000.00",
+        expenses: "500.00",
+        operating: "2500.00",
+        prepaid: 0,
+        retained: "2500.00",
+        cash: "15000.00",
+        spendable: "15000.00",
+        deposits: "0.00",
+        advances: "0.00",
+        inventory: "2500.00",
+        available: 10,
+        reserved: 0,
+      });
       expect(JSON.stringify(screen)).not.toContain(expenseRef);
-      expect((await finance.http.get(report+"?scope=expenses")).body.items[0].reference).toBe(expenseRef);
-      const csv=await staff.http.get(report+"?format=csv").expect(200);
+      expect((await finance.http.get(report + "?scope=expenses")).body.items[0].reference).toBe(
+        expenseRef,
+      );
+      const csv = await staff.http.get(report + "?format=csv").expect(200);
       expect(csv.text).toContain("operating,2500.00,Cooperative");
       expect(csv.text).not.toContain(expenseRef);
       expect(csv.text.includes(body.code)).toBe(false);
-      const filtered=(await staff.http.get(report+"?batch="+batchId).expect(200)).body;
-      expect(filtered.summary).toMatchObject({gross:"3000.00",operating:null,expenses:"500.00"});
-      await staff.http.get(report+"?batch="+uuid()).expect(404);
-      await staff.http.get(report+"?from=2026-02-30").expect(400);
-      const undo={action:"reverse",expenseId:a.body.expenseId,reference:expenseRef+"-undo",reason:"Duplicate invoice",key:uuid()};
-      const review=(await record(undo).expect(200)).body;
-      const reversal={...undo,confirmation:review.confirmation};
+      const filtered = (await staff.http.get(report + "?batch=" + batchId).expect(200)).body;
+      expect(filtered.summary).toMatchObject({
+        gross: "3000.00",
+        operating: null,
+        expenses: "500.00",
+      });
+      await staff.http.get(report + "?batch=" + uuid()).expect(404);
+      await staff.http.get(report + "?from=2026-02-30").expect(400);
+      const undo = {
+        action: "reverse",
+        expenseId: a.body.expenseId,
+        reference: expenseRef + "-undo",
+        reason: "Duplicate invoice",
+        key: uuid(),
+      };
+      const review = (await record(undo).expect(200)).body;
+      const reversal = { ...undo, confirmation: review.confirmation };
       await record(reversal).expect(200);
       await record(reversal).expect(200);
-      await record({...undo,key:uuid(),reference:expenseRef+"-again"}).expect(409);
-      expect(await db.journal.count({where:{...scope,reversalOf:a.body.journalId}})).toBe(1);
-      expect((await staff.http.get(report)).body.summary).toMatchObject({cash:"15500.00",expenses:"0.00",operating:"3000.00"});
+      await record({ ...undo, key: uuid(), reference: expenseRef + "-again" }).expect(409);
+      expect(await db.journal.count({ where: { ...scope, reversalOf: a.body.journalId } })).toBe(1);
+      expect((await staff.http.get(report + "?scope=retained")).body.summary).toMatchObject({
+        retained: "3000.00",
+        cash: "15500.00",
+        expenses: "0.00",
+        operating: "3000.00",
+      });
       return;
     }
     const cancelled = await hold();
@@ -417,15 +578,22 @@ async function scenario(mode) {
             deposits: original.deposits,
           },
         });
-      const bills=await tx.expense.findMany({where:{...scope,reference:{startsWith:expenseRef}}});
-      await tx.expense.deleteMany({where:{...scope,reference:{startsWith:expenseRef}}});
-      for(const kind of ["expenseReversal","expense"])await tx.journal.deleteMany({where:{...scope,kind,id:{in:bills.map(b=>b.journalId)}}});
+      const bills = await tx.expense.findMany({
+        where: { ...scope, reference: { startsWith: expenseRef } },
+      });
+      await tx.expense.deleteMany({ where: { ...scope, reference: { startsWith: expenseRef } } });
+      for (const kind of ["expenseReversal", "expense"])
+        await tx.journal.deleteMany({
+          where: { ...scope, kind, id: { in: bills.map((b) => b.journalId) } },
+        });
       await tx.handover.deleteMany({ where: selected });
       await tx.journal.deleteMany({ where: { ...sources, kind: { in: ["sale", "cost"] } } });
       const losses = await tx.stockLoss.findMany({ where: { ...scope, count: { batchId } } });
       if (await tx.stockMovement.count({ where: { ...scope, batchId, kind: "RECEIVE" } }))
         await tx.purchaseLine.update({ where: key(supply), data: { received: { decrement: 40 } } });
-      await tx.stockMovement.deleteMany({ where: { ...scope, batchId } });
+      await tx.stockMovement.deleteMany({
+        where: { ...scope, batchId: { in: [batchId, secondBatch] } },
+      });
       for (const loss of losses) {
         await tx.stockLoss.delete({ where: key(loss.id) });
         await tx.journal.deleteMany({ where: { ...scope, id: loss.journalId } });
@@ -436,7 +604,9 @@ async function scenario(mode) {
       await tx.journal.deleteMany({ where: { ...sources, kind: "refund" } });
       await tx.journal.deleteMany({ where: { ...sources, kind: "deposit" } });
       await tx.outboxJob.deleteMany({ where: sources });
-      await tx.allocation.deleteMany({ where: { ...scope, batchId } });
+      await tx.allocation.deleteMany({
+        where: { ...scope, batchId: { in: [batchId, secondBatch] } },
+      });
       await tx.orderLine.deleteMany({ where: selected });
       await tx.customerOrder.deleteMany({
         where: { ...scope, slotId: { in: [slotId, earlierId] } },
@@ -444,9 +614,13 @@ async function scenario(mode) {
       await tx.basketItem.deleteMany({ where: { ...scope, listingId } });
       await tx.pickupSlot.deleteMany({ where: { ...scope, id: { in: [slotId, earlierId] } } });
       await tx.listing.deleteMany({ where: where(listingId) });
-      await tx.batch.deleteMany({ where: where(batchId) });
-      await tx.delivery.deleteMany({ where: where(deliveryId) });
-      await tx.journal.deleteMany({ where: { ...scope, source: deliveryId, kind: "receive" } });
+      await tx.batch.deleteMany({ where: { ...scope, id: { in: [batchId, secondBatch] } } });
+      await tx.delivery.deleteMany({
+        where: { ...scope, id: { in: [deliveryId, secondDelivery] } },
+      });
+      await tx.journal.deleteMany({
+        where: { ...scope, source: { in: [deliveryId, secondDelivery] }, kind: "receive" },
+      });
     });
     await db.$disconnect();
   }

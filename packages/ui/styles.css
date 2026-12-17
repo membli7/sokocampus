@@ -725,10 +725,10 @@ th:last-child {
   min-width: 0;
 }
 
-.market-layout:has(.market-tools) {
+.market-layout:has(.market-tools, .report) {
   grid-template-columns: minmax(0, 1fr);
 }
-.market-layout:has(.market-tools) #account {
+.market-layout:has(.market-tools, .report) #account {
   width: min(100%, 480px);
 }
 .weekly-pick {

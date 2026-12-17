@@ -397,6 +397,34 @@ async function exceptions({
     await dispute.getByText("Review loss").click();
     await dispute.getByRole("button", { name: /Approve loss of KSh 250.00/ }).click();
     await expect(treasurer.getByText(/Loss recorded. 38 on hand/)).toBeVisible();
+    await shop.getByRole("button", { name: "Shop report" }).click();
+    const report = shop.locator(".report");
+    await expect(report.getByText("Cooperative balances")).toBeVisible();
+    await report.getByRole("combobox", { name: "Batch" }).selectOption(batch.id);
+    await report.getByText("Apply filters", { exact: true }).click();
+    await expect(report.locator(".report-lead")).toContainText("KSh 110.50");
+    await expect(report.locator(".report-grid")).toContainText("KSh 9,500.00");
+    await expect(report.locator(".report-grid")).not.toContainText("Operating profit");
+    await expect(report.getByText(/Projected returns/)).toBeVisible();
+    expect(await shop.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true,
+    );
+    await report.locator(".report-lead").scrollIntoViewIfNeeded();
+    await report
+      .locator(".report-summary")
+      .screenshot({ path: info.outputPath("shop-report.png") });
+    const downloading = shop.waitForEvent("download");
+    await report.getByText("Export CSV").click();
+    const { readFile } = await import("node:fs/promises");
+    const csv = await readFile(await (await downloading).path(), "utf8");
+    expect(csv).toContain("gross,110.50,Selection");
+    expect(csv).toContain("losses,250.00,Selection");
+    expect(csv).toContain("available,38,Selection");
+    await report.getByRole("button", { name: "Cost of goods sold" }).click();
+    await expect(report.getByRole("heading", { name: "Collections and costs" })).toBeFocused();
+    await expect(report.locator("details")).toHaveCount(1);
+    await report.locator("summary").click();
+    await expect(report.locator("details")).toContainText("250.00");
     await page.getByText("Back to Campus market").click();
     await expect(
       page.locator("article").filter({ hasText: tag }).getByText("38 available"),

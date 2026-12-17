@@ -1,5 +1,5 @@
 use super::*;
-use crate::finance::{Totals, decimal};
+use crate::finance::{Movement, Totals, decimal};
 use std::collections::BTreeMap;
 
 // One statement reads the ledger and its stock detail at the same InnoDB snapshot.
@@ -69,7 +69,21 @@ pub async fn read(db: &mut Db, params: &[(String, String)], treasurer: bool) -> 
     let scope = args.get("scope").copied().unwrap_or("period");
     let format = args.get("format").copied().unwrap_or("json");
     if !matches!(format, "json" | "csv")
-        || !matches!(scope, "period" | "closing" | "expenses")
+        || !matches!(
+            scope,
+            "period"
+                | "closing"
+                | "expenses"
+                | "sales"
+                | "losses"
+                | "stock"
+                | "profit"
+                | "cash"
+                | "deposits"
+                | "advances"
+                | "retained"
+                | "expensePeriod"
+        )
         || from > to
         || to > "9999-12-30"
         || [from, to]
@@ -93,7 +107,7 @@ pub async fn read(db: &mut Db, params: &[(String, String)], treasurer: bool) -> 
     let rows = q(EVENTS)
         .bind(from)
         .bind(to)
-        .bind(treasurer)
+        .bind(treasurer && format != "csv")
         .bind(batch)
         .bind(batch)
         .fetch_all(&mut *db)
@@ -115,15 +129,15 @@ pub async fn read(db: &mut Db, params: &[(String, String)], treasurer: bool) -> 
             } else {
                 Some(amount(&item, "price")?)
             };
-            totals.movement(
+            totals.movement(Movement {
                 kind,
-                num(&item, "quantity")?,
-                value,
-                amount(&item, "sale")?,
+                qty: num(&item, "quantity")?,
+                cost: value,
+                sale: amount(&item, "sale")?,
                 period,
-                item["blocked"] == 1,
+                blocked: item["blocked"] == 1,
                 price,
-            );
+            });
         } else {
             totals.balance(text(&item, "debit")?, value);
             totals.balance(text(&item, "credit")?, -value);
@@ -134,9 +148,26 @@ pub async fn read(db: &mut Db, params: &[(String, String)], treasurer: bool) -> 
         if period && (batch.is_none() || movement) {
             activity = true
         }
-        if scope == "expenses" && !expense
-            || scope == "period" && (!period || batch.is_some() && !movement)
-        {
+        let touches = |account: &str| item["debit"] == account || item["credit"] == account;
+        let include = match scope {
+            "expenses" => expense,
+            "expensePeriod" => expense && period,
+            "sales" => period && kind == "CONSUME",
+            "losses" => period && kind == "LOSS",
+            "profit" => period && (expense || matches!(kind, "CONSUME" | "LOSS")),
+            "stock" => movement,
+            "retained" => {
+                !movement
+                    && matches!(
+                        kind,
+                        "sale" | "cost" | "expense" | "expenseReversal" | "loss"
+                    )
+            }
+            "deposits" | "cash" | "advances" => touches(scope),
+            "closing" => true,
+            _ => period && (batch.is_none() || movement),
+        };
+        if !include {
             continue;
         }
         if !treasurer || format == "csv" {
@@ -156,7 +187,7 @@ pub async fn read(db: &mut Db, params: &[(String, String)], treasurer: bool) -> 
     let t = &totals;
     let summary = json!({"sales":decimal(t.sales),"cost":decimal(t.cost),"gross":decimal(t.gross()),
  "losses":decimal(t.losses),"expenses":decimal(t.expenses),"operating":batch.is_none().then(||decimal(t.operating())),
- "cash":decimal(t.cash),"spendable":decimal(t.cash-t.deposits),"advances":decimal(t.advances),
+ "prepaid":t.prepaid,"retained":decimal(t.retained),"cash":decimal(t.cash),"spendable":decimal(t.cash-t.deposits),"advances":decimal(t.advances),
  "deposits":decimal(t.deposits),"inventory":decimal(t.inventory),"available":t.available,"reserved":t.reserved,
  "paused":t.paused,"unpriced":t.unpriced,"projected":decimal(t.projected)});
     let period = if args.contains_key("from") {
@@ -198,7 +229,14 @@ fn csv(
         }
         let area = if matches!(
             key.as_str(),
-            "cash" | "spendable" | "advances" | "deposits" | "expenses" | "operating"
+            "cash"
+                | "spendable"
+                | "advances"
+                | "deposits"
+                | "expenses"
+                | "operating"
+                | "retained"
+                | "prepaid"
         ) {
             "Cooperative"
         } else {

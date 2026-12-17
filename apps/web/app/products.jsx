@@ -1,5 +1,6 @@
 "use client";
 import { usePanelFocus } from "./use-panel-focus";
+import { Report } from "./report";
 import { Queue } from "./queue";
 import { PickupTimes } from "./pickup";
 import { StockCounts } from "./counts";
@@ -25,6 +26,7 @@ const errors = {
 export function Shop({ access }) {
   const sections = ["Incoming deliveries", "Products & prices", "Stock counts"];
   if (access.staff) sections.push("Pickup times", "Pickup queue");
+  sections.push("Shop report");
   const [section, show] = useState(sections[0]);
   return (
     <>
@@ -49,6 +51,8 @@ export function Shop({ access }) {
         <PickupTimes access={access} />
       ) : section === "Pickup queue" && access.staff ? (
         <Queue access={access} />
+      ) : section === "Shop report" ? (
+        <Report access={access} queue={() => show("Pickup queue")} />
       ) : (
         <StockCounts access={access} />
       )}

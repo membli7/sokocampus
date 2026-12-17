@@ -32,7 +32,7 @@ After setup and identity seeding, run `pnpm demo soko_demo supply` only on the d
 3. For replacements, receive the last two boxes with a new note and zero rejections. Alternatively, sign in as `treasurer`, expand the same delivery and choose **Record supplier refund**. Enter a unique reference and two units. Review KSh 500 and confirm the simulated refund. No external payment occurs.
 4. A settled line leaves the queue. Repeating the seed preserves its history. Use separate disposable fixtures to try both endings. Unpriced batches stay off Campus market.
 
-See the [receiving contract](docs/receiving.md) for the transaction and tests. For pricing, see [Products and prices](docs/catalogue.md). Reports remain [planned work](task.md). Docker startup still needs verification.
+See the [receiving contract](docs/receiving.md) for the transaction and tests. For pricing, see [Products and prices](docs/catalogue.md). See [Shop report and expenses](docs/report.md) for filters, CSV export and expense corrections. Docker startup still needs verification.
 
 ### Price received stock
 
@@ -84,7 +84,7 @@ Sign in as `staff` and open **Shop overview → Pickup times**. Set a future sta
 2. Receive the boxes as staff. Set the selling price to KSh 350 each as treasurer.
 3. Reserve and prepay 30 boxes as a buyer. The KSh 10,500 remains a customer deposit until collection.
 4. Confirm collection as staff. Recognise KSh 10,500 in sales and KSh 7,500 in cost of goods sold.
-5. Record KSh 500 in expenses as treasurer. Compare the dashboard and CSV with the [expected balances](task.md#financial-acceptance-fixture).
+5. As treasurer, open Shop overview → Shop report. Enter a KSh 500 expense, review the cash balance and confirm. Compare the dashboard and CSV with the [expected balances](task.md#financial-acceptance-fixture).
 
 The expected closing position is **KSh 15,000 cash and KSh 2,500 in stock**. Cash is back at its starting level because the cooperative still owns ten boxes. The KSh 2,500 operating profit is retained in the cooperative.
 

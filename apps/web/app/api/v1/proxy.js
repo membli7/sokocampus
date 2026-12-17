@@ -19,6 +19,11 @@ export async function proxy(request, path) {
     const next = upstream.headers.get("x-next-cursor");
     if (next) out.set("X-Next-Cursor", next);
     for (const cookie of upstream.headers.getSetCookie()) out.append("Set-Cookie", cookie);
+    if (upstream.ok && upstream.headers.get("content-type")?.startsWith("text/csv")) {
+      out.set("Content-Type", "text/csv; charset=utf-8");
+      out.set("Content-Disposition", "attachment; filename=shop-report.csv");
+      return new Response(upstream.body, { headers: out });
+    }
     return Response.json(await upstream.json(), { status: upstream.status, headers: out });
   } catch {
     return Response.json(

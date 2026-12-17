@@ -827,6 +827,137 @@
           "Queue"
         ]
       }
+    },
+    "/api/v1/shop/expenses": {
+      "post": {
+        "operationId": "ExpensesController_save",
+        "parameters": [
+          {
+            "name": "X-CSRF",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExpenseInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExpenseResult"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Expenses"
+        ]
+      }
+    },
+    "/api/v1/shop/report": {
+      "get": {
+        "operationId": "ShopReport",
+        "tags": [
+          "Reports"
+        ],
+        "parameters": [
+          {
+            "name": "batch",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "scope",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "period",
+                "closing",
+                "expenses",
+                "sales",
+                "losses",
+                "stock",
+                "profit",
+                "cash",
+                "deposits",
+                "advances",
+                "retained",
+                "expensePeriod"
+              ]
+            }
+          },
+          {
+            "name": "format",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "json",
+                "csv"
+              ]
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Nairobi shop report or safe CSV",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShopReport"
+                }
+              },
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "info": {
@@ -2090,6 +2221,305 @@
           "next"
         ],
         "additionalProperties": false
+      },
+      "ExpenseInput": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "reason": {
+                "type": "string"
+              },
+              "reference": {
+                "type": "string"
+              },
+              "action": {
+                "type": "string",
+                "enum": [
+                  "record"
+                ]
+              },
+              "category": {
+                "type": "string"
+              },
+              "amount": {
+                "type": "string"
+              },
+              "confirmation": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "key",
+              "reason",
+              "reference",
+              "action",
+              "category",
+              "amount"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "reason": {
+                "type": "string"
+              },
+              "reference": {
+                "type": "string"
+              },
+              "action": {
+                "type": "string",
+                "enum": [
+                  "reverse"
+                ]
+              },
+              "expenseId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "confirmation": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "key",
+              "reason",
+              "reference",
+              "action",
+              "expenseId"
+            ]
+          }
+        ]
+      },
+      "ExpenseResult": {
+        "type": "object",
+        "properties": {
+          "cash": {
+            "type": "string"
+          },
+          "amount": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string"
+          },
+          "after": {
+            "type": "string"
+          },
+          "spendable": {
+            "type": "string"
+          },
+          "confirmation": {
+            "type": "string"
+          },
+          "expenseId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "journalId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "cash",
+          "amount",
+          "category",
+          "after",
+          "spendable"
+        ]
+      },
+      "ShopTotals": {
+        "type": "object",
+        "properties": {
+          "cash": {
+            "type": "string"
+          },
+          "spendable": {
+            "type": "string"
+          },
+          "advances": {
+            "type": "string"
+          },
+          "deposits": {
+            "type": "string"
+          },
+          "inventory": {
+            "type": "string"
+          },
+          "gross": {
+            "type": "string"
+          },
+          "cost": {
+            "type": "string"
+          },
+          "sales": {
+            "type": "string"
+          },
+          "expenses": {
+            "type": "string"
+          },
+          "losses": {
+            "type": "string"
+          },
+          "projected": {
+            "type": "string"
+          },
+          "available": {
+            "type": "integer"
+          },
+          "reserved": {
+            "type": "integer"
+          },
+          "paused": {
+            "type": "integer"
+          },
+          "unpriced": {
+            "type": "integer"
+          },
+          "operating": {
+            "type": "string",
+            "nullable": true
+          },
+          "retained": {
+            "type": "string"
+          },
+          "prepaid": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "cash",
+          "spendable",
+          "advances",
+          "deposits",
+          "inventory",
+          "gross",
+          "cost",
+          "sales",
+          "expenses",
+          "losses",
+          "projected",
+          "available",
+          "reserved",
+          "paused",
+          "unpriced",
+          "operating",
+          "retained",
+          "prepaid"
+        ]
+      },
+      "ShopReport": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          },
+          "batch": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "summary": {
+            "$ref": "#/components/schemas/ShopTotals"
+          },
+          "activity": {
+            "type": "boolean"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "at": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string"
+                },
+                "amount": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": true
+            }
+          },
+          "next": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "batches": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "reference": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "id",
+                "reference"
+              ]
+            }
+          },
+          "upcoming": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "startsAt": {
+                  "type": "string"
+                },
+                "orders": {
+                  "type": "integer"
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "startsAt",
+                "orders"
+              ]
+            }
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "from",
+          "to",
+          "batch",
+          "summary",
+          "activity",
+          "items",
+          "next",
+          "batches",
+          "upcoming"
+        ]
       }
     }
   }

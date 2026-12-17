@@ -268,13 +268,17 @@ The follow-up passed 11 Rust tests, 26 Jest unit tests, 26 MySQL integration tes
 
 ### T07 — Expenses and Shop Overview
 
-- [ ] After T06, let the treasurer enter an expense dated by the server with category, amount, reference and reason, review the resulting cash balance and reverse a mistake with a linked correction. Build the dashboard, source links and CSV from one reporting service.
+- [x] After T06, let the treasurer enter an expense dated by the server with category, amount, reference and reason, review the resulting cash balance and reverse a mistake with a linked correction. Build the dashboard, source links and CSV from one reporting service.
 
 **Screen** — Put batch and date filters beside the heading. Lead with gross profit and its period. Group sales, cost and remaining stock in one aligned summary. Place upcoming pickups below, with a route to the full queue. Let staff drill into the calculation and export the filtered records. Show projected returns separately from realised results. Make zero activity distinct from a failed report request.
 
 Show period sales, cost of goods sold, gross profit, stock losses, operating expenses and operating profit. Show closing cash, spendable cash, advances, prepaid orders, available and reserved units and inventory value at the period end. Use Nairobi dates with an exclusive next-day cutoff. A batch filter limits sales, costs and stock to that batch. Label cooperative-wide balances and unallocated expenses separately. Never present a batch gross margin as cooperative operating profit.
 
 **Acceptance checks** — Verify cases D and E. Compare filtered screen and CSV against independent calculations, including a local midnight boundary, a different price and quantity and two batches. Reject unauthorised and unaffordable expenses. Confirm an expense replay posts once. Test a reversal and the protected deposit rule. Check retained profit and trace each total to permitted records.
+
+**T07 verified 18 December 2026.** The [Shop report guide](docs/report.md) covers expense review, correction, source records, CSV and Chrome captures. Case D earned KSh 3,000 gross profit. After the KSh 500 expense in case E, cash was KSh 15,000 and retained profit KSh 2,500. A linked reversal restored both balances. MySQL tests verified protected deposits, concurrent replay, restricted access, 22 prepaid records across pages and two batches sold exactly at Nairobi midnight.
+
+Passed 12 Rust, 26 Jest unit, 27 MySQL integration and 32 Chrome checks, production build, formatting, lint, type checks, client contract, schema comparisons and pnpm audit. No migration was needed. Chrome covered 360 and 1440 px plus a 720 × 512 reflow check. Native 200% zoom, large-history performance and human trials remain unverified.
 
 ### T07a — Reconciliation and retry recovery
 
