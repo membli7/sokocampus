@@ -1,4 +1,5 @@
 "use client";
+import { usePanelFocus } from "./use-panel-focus";
 import { StockCounts } from "./counts";
 import Image from "next/image";
 import { useEffect, useRef, useState } from "react";
@@ -6,66 +7,78 @@ import { api } from "@soko/client";
 import { Alert, Button, Empty, Field, Money, Status, Wordmark } from "@soko/ui";
 import { Incoming } from "./incoming";
 const photos = {
-    "": "Use SokoCampus placeholder",
-    "/produce/tomatoes.jpg": "Tomatoes",
-    "/produce/carrots.jpg": "Carrots",
+  "": "Use SokoCampus placeholder",
+  "/produce/tomatoes.jpg": "Tomatoes",
+  "/produce/carrots.jpg": "Carrots",
 };
 const errors = {
-    INVALID_PRICE: "Enter a positive price with up to two decimal places.",
-    INVALID_PHOTO: "Choose one of the local photos.",
-    INVALID_DETAILS: "Complete all the product details.",
-    NO_AVAILABLE_STOCK: "No stock is available. Keep this product off sale.",
-    PRODUCT_CHANGED: "Someone updated this product. Refresh products and review their changes.",
-    IDEMPOTENCY_CONFLICT: "Refresh products to check the last saved change.",
-    PRODUCT_NOT_FOUND: "This product is no longer available. Refresh products.",
+  INVALID_PRICE: "Enter a positive price with up to two decimal places.",
+  INVALID_PHOTO: "Choose one of the local photos.",
+  INVALID_DETAILS: "Complete all the product details.",
+  NO_AVAILABLE_STOCK: "No stock is available. Keep this product off sale.",
+  PRODUCT_CHANGED: "Someone updated this product. Refresh products and review their changes.",
+  IDEMPOTENCY_CONFLICT: "Refresh products to check the last saved change.",
+  PRODUCT_NOT_FOUND: "This product is no longer available. Refresh products.",
 };
 export function Shop({ access }) {
-    const sections = ["Incoming deliveries", "Products & prices", "Stock counts"];
-    const [section, show] = useState(sections[0]);
-    return (<>
+  const sections = ["Incoming deliveries", "Products & prices", "Stock counts"];
+  const [section, show] = useState(sections[0]);
+  return (
+    <>
       <fieldset className="actions shop-switch" aria-label="Shop sections">
-        {sections.map((label) => (<button key={label} type="button" className="quiet" aria-pressed={section === label} onClick={() => show(label)}>
+        {sections.map((label) => (
+          <button
+            key={label}
+            type="button"
+            className="quiet"
+            aria-pressed={section === label}
+            onClick={() => show(label)}
+          >
             {label}
-          </button>))}
+          </button>
+        ))}
       </fieldset>
-      {section === sections[0] ? (<Incoming access={access}/>) : section === sections[1] ? (<Products access={access}/>) : (<StockCounts access={access}/>)}
-    </>);
+      {section === sections[0] ? (
+        <Incoming access={access} />
+      ) : section === sections[1] ? (
+        <Products access={access} />
+      ) : (
+        <StockCounts access={access} />
+      )}
+    </>
+  );
 }
 function Products({ access }) {
-    const [items, setItems] = useState();
-    const [attempt, refresh] = useState(0);
-    const [failed, fail] = useState(false);
-    const [message, announce] = useState("");
-    const heading = useRef(null);
-    useEffect(() => {
-        if (attempt > 0)
-            heading.current?.focus();
-        const controller = new AbortController();
-        async function load() {
-            try {
-                const { data } = await api.GET("/api/v1/shop/products", {
-                    signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]),
-                });
-                if (!data)
-                    throw Error();
-                if (!controller.signal.aborted)
-                    setItems(data);
-            }
-            catch {
-                if (!controller.signal.aborted)
-                    fail(true);
-            }
-        }
-        void load();
-        return () => controller.abort();
-    }, [attempt]);
-    function reload(message) {
-        announce(message);
-        setItems(undefined);
-        fail(false);
-        refresh((n) => n + 1);
+  const [items, setItems] = useState();
+  const [attempt, refresh] = useState(0);
+  const [failed, fail] = useState(false);
+  const [message, announce] = useState("");
+  const heading = useRef(null);
+  useEffect(() => {
+    if (attempt > 0) heading.current?.focus();
+    const controller = new AbortController();
+    async function load() {
+      try {
+        const { data } = await api.GET("/api/v1/shop/products", {
+          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]),
+        });
+        if (!data) throw Error();
+        if (!controller.signal.aborted) setItems(data);
+      } catch {
+        if (!controller.signal.aborted) fail(true);
+      }
     }
-    return (<div className="panel stack">
+    void load();
+    return () => controller.abort();
+  }, [attempt]);
+  function reload(message) {
+    announce(message);
+    setItems(undefined);
+    fail(false);
+    refresh((n) => n + 1);
+  }
+  return (
+    <div className="panel stack">
       <div className="actions">
         <h2 id="workspace-title" tabIndex={-1} ref={heading}>
           Received products
@@ -75,92 +88,118 @@ function Products({ access }) {
         </button>
       </div>
       {message && <Alert>{message}</Alert>}
-      {failed ? (<Alert error>Unable to load products. Refresh products or sign in again.</Alert>) : !items ? (<output>Loading products…</output>) : !items.length ? (<Empty>Receive a delivery before setting up products and prices.</Empty>) : (items.map((item) => (<ProductRow key={item.id} item={item} access={access} reload={reload}/>)))}
-    </div>);
+      {failed ? (
+        <Alert error>Unable to load products. Refresh products or sign in again.</Alert>
+      ) : !items ? (
+        <output>Loading products…</output>
+      ) : !items.length ? (
+        <Empty>Receive a delivery before setting up products and prices.</Empty>
+      ) : (
+        items.map((item) => (
+          <ProductRow key={item.id} item={item} access={access} reload={reload} />
+        ))
+      )}
+    </div>
+  );
 }
-function ProductRow({ item, access, reload, }) {
-    const [action, edit] = useState();
-    const [review, setReview] = useState();
-    const [busy, pending] = useState(false);
-    const [error, fail] = useState("");
-    const [broken, markBroken] = useState("");
-    const [photo, choose] = useState(Object.hasOwn(photos, item.photo) ? item.photo : "");
-    const panel = useRef(null);
-    const picture = action === "details" ? photo : Object.hasOwn(photos, item.photo) ? item.photo : "";
-    function focus() {
-        requestAnimationFrame(() => panel.current
-            ?.querySelector("form input:not(:disabled),form button:not(:disabled),.edit-product")
-            ?.focus());
+function ProductRow({ item, access, reload }) {
+  const [action, edit] = useState();
+  const [review, setReview] = useState();
+  const [busy, pending] = useState(false);
+  const [error, fail] = useState("");
+  const [broken, markBroken] = useState("");
+  const [photo, choose] = useState(Object.hasOwn(photos, item.photo) ? item.photo : "");
+  const panel = useRef(null);
+  const picture =
+    action === "details" ? photo : Object.hasOwn(photos, item.photo) ? item.photo : "";
+  const focus = usePanelFocus(
+    panel,
+    "form input:not(:disabled),form button:not(:disabled),.edit-product",
+  );
+  function reset() {
+    edit(undefined);
+    setReview(undefined);
+    fail("");
+    focus();
+  }
+  async function submit(event) {
+    event.preventDefault();
+    if (!action || busy) return;
+    fail("");
+    if (!review) {
+      const form = new FormData(event.currentTarget);
+      const value = (key) => String(form.get(key) ?? "").trim();
+      const base = { productId: item.id, version: item.version, key: crypto.randomUUID() };
+      if (action === "details") {
+        const name = value("name"),
+          farm = value("farm"),
+          grade = value("grade"),
+          unit = value("unit");
+        if (!name || !farm || !grade || !unit)
+          return fail(errors.INVALID_DETAILS ?? "Enter product details.");
+        setReview({ ...base, action, name, grade, unit, farm, photo });
+      } else {
+        const input = value("price");
+        if (!/^(0|[1-9]\d{0,15})(\.\d{1,2})?$/.test(input) || !/[1-9]/.test(input))
+          return fail(errors.INVALID_PRICE ?? "Check your price.");
+        const [whole, fraction = ""] = input.split(".");
+        setReview({
+          ...base,
+          action,
+          price: whole + "." + fraction.padEnd(2, "0"),
+          published: form.has("published"),
+        });
+      }
+      focus();
+      return;
     }
-    function reset() {
-        edit(undefined);
+    pending(true);
+    try {
+      const { data, error, response } = await api.POST("/api/v1/shop/products", {
+        params: { header: { "X-CSRF": access.csrf } },
+        body: review,
+        signal: AbortSignal.timeout(12000),
+      });
+      if (!data) {
+        if (response.status >= 500) throw Error();
+        const issue = error;
+        fail(errors[issue?.code ?? ""] ?? "Check your account and sign in again.");
         setReview(undefined);
-        fail("");
         focus();
+        return;
+      }
+      reload(
+        (review.name ?? item.name) +
+          " saved. " +
+          (data.published ? "Listed on Campus market." : "Off sale."),
+      );
+    } catch {
+      fail(
+        "Could not confirm the update. Retry the same confirmation or refresh products to check the saved result.",
+      );
+    } finally {
+      pending(false);
     }
-    async function submit(event) {
-        event.preventDefault();
-        if (!action || busy)
-            return;
-        fail("");
-        if (!review) {
-            const form = new FormData(event.currentTarget);
-            const value = (key) => String(form.get(key) ?? "").trim();
-            const base = { productId: item.id, version: item.version, key: crypto.randomUUID() };
-            if (action === "details") {
-                const name = value("name"), farm = value("farm"), grade = value("grade"), unit = value("unit");
-                if (!name || !farm || !grade || !unit)
-                    return fail(errors.INVALID_DETAILS ?? "Enter product details.");
-                setReview({ ...base, action, name, grade, unit, farm, photo });
-            }
-            else {
-                const input = value("price");
-                if (!/^(0|[1-9]\d{0,15})(\.\d{1,2})?$/.test(input) || !/[1-9]/.test(input))
-                    return fail(errors.INVALID_PRICE ?? "Check your price.");
-                const [whole, fraction = ""] = input.split(".");
-                setReview({
-                    ...base,
-                    action,
-                    price: whole + "." + fraction.padEnd(2, "0"),
-                    published: form.has("published"),
-                });
-            }
-            focus();
-            return;
-        }
-        pending(true);
-        try {
-            const { data, error, response } = await api.POST("/api/v1/shop/products", {
-                params: { header: { "X-CSRF": access.csrf } },
-                body: review,
-                signal: AbortSignal.timeout(12000),
-            });
-            if (!data) {
-                if (response.status >= 500)
-                    throw Error();
-                const issue = error;
-                fail(errors[issue?.code ?? ""] ?? "Check your account and sign in again.");
-                setReview(undefined);
-                focus();
-                return;
-            }
-            reload((review.name ?? item.name) +
-                " saved. " +
-                (data.published ? "Listed on Campus market." : "Off sale."));
-        }
-        catch {
-            fail("Could not confirm the update. Retry the same confirmation or refresh products to check the saved result.");
-        }
-        finally {
-            pending(false);
-        }
-    }
-    return (<article className="product-row stack" ref={panel}>
+  }
+  return (
+    <article className="product-row stack" ref={panel}>
       <div className="product-identity">
-        {picture && picture !== broken ? (<Image width={480} height={360} unoptimized className="crop" src={picture} alt={photos[picture] ?? item.name} onError={() => markBroken(picture)}/>) : (<div className="crop">
+        {picture && picture !== broken ? (
+          <Image
+            width={480}
+            height={360}
+            unoptimized
+            className="crop"
+            src={picture}
+            alt={photos[picture] ?? item.name}
+            onError={() => markBroken(picture)}
+          />
+        ) : (
+          <div className="crop">
             <Wordmark />
             Photo unavailable
-          </div>)}
+          </div>
+        )}
         <div>
           <h3>{item.name}</h3>
           <p>
@@ -168,16 +207,18 @@ function ProductRow({ item, access, reload, }) {
           </p>
           <Status>
             {!item.price
-            ? "Unpriced"
-            : !item.published
+              ? "Unpriced"
+              : !item.published
                 ? "Off sale"
                 : item.available
-                    ? "Listed"
-                    : "Unavailable"}
+                  ? "Listed"
+                  : "Unavailable"}
           </Status>
-          {item.price && (<p>
-              <Money amount={item.price}/> per {item.unit}
-            </p>)}
+          {item.price && (
+            <p>
+              <Money amount={item.price} /> per {item.unit}
+            </p>
+          )}
         </div>
       </div>
       <div className="stock-summary">
@@ -185,28 +226,68 @@ function ProductRow({ item, access, reload, }) {
         <span>{item.reserved} reserved</span>
         <strong>{item.available} available</strong>
       </div>
-      {!action ? (<div className="actions">
-          {access.staff && (<button type="button" className="quiet edit-product" onClick={() => {
-                    choose(Object.hasOwn(photos, item.photo) ? item.photo : "");
-                    edit("details");
-                    focus();
-                }}>
+      {!action ? (
+        <div className="actions">
+          {access.staff && (
+            <button
+              type="button"
+              className="quiet edit-product"
+              onClick={() => {
+                choose(Object.hasOwn(photos, item.photo) ? item.photo : "");
+                edit("details");
+                focus();
+              }}
+            >
               Edit product
-            </button>)}
-          {access.treasurer && (<button type="button" className="action edit-product" onClick={() => {
-                    edit("price");
-                    focus();
-                }}>
+            </button>
+          )}
+          {access.treasurer && (
+            <button
+              type="button"
+              className="action edit-product"
+              onClick={() => {
+                edit("price");
+                focus();
+              }}
+            >
               {item.price ? "Manage price" : "Set price"}
-            </button>)}
-        </div>) : (<form className="stack" onSubmit={submit}>
+            </button>
+          )}
+        </div>
+      ) : (
+        <form className="stack" onSubmit={submit}>
           <fieldset disabled={busy || !!review} className="stack">
-            {action === "details" ? (<>
-                <Field name="name" label="Market name" required defaultValue={item.name} maxLength={120}/>
-                <Field name="farm" label="Public farm name" required defaultValue={item.farm} maxLength={120}/>
+            {action === "details" ? (
+              <>
+                <Field
+                  name="name"
+                  label="Market name"
+                  required
+                  defaultValue={item.name}
+                  maxLength={120}
+                />
+                <Field
+                  name="farm"
+                  label="Public farm name"
+                  required
+                  defaultValue={item.farm}
+                  maxLength={120}
+                />
                 <div className="receive-counts">
-                  <Field name="grade" label="Grade" required defaultValue={item.grade} maxLength={120}/>
-                  <Field name="unit" label="Unit label" required defaultValue={item.unit} maxLength={120}/>
+                  <Field
+                    name="grade"
+                    label="Grade"
+                    required
+                    defaultValue={item.grade}
+                    maxLength={120}
+                  />
+                  <Field
+                    name="unit"
+                    label="Unit label"
+                    required
+                    defaultValue={item.unit}
+                    maxLength={120}
+                  />
                 </div>
                 <p>
                   One sale unit must match one received unit. Changing the name, grade or unit takes
@@ -215,54 +296,86 @@ function ProductRow({ item, access, reload, }) {
                 <label>
                   Produce photo
                   <select value={photo} onChange={(event) => choose(event.target.value)}>
-                    {Object.entries(photos).map(([path, label]) => (<option key={path} value={path}>
+                    {Object.entries(photos).map(([path, label]) => (
+                      <option key={path} value={path}>
                         {label}
-                      </option>))}
+                      </option>
+                    ))}
                   </select>
                 </label>
-              </>) : (<>
-                <Field name="price" label={"Selling price per " + item.unit + " (KSh)"} inputMode="decimal" required defaultValue={item.price ?? ""} maxLength={19}/>
+              </>
+            ) : (
+              <>
+                <Field
+                  name="price"
+                  label={"Selling price per " + item.unit + " (KSh)"}
+                  inputMode="decimal"
+                  required
+                  defaultValue={item.price ?? ""}
+                  maxLength={19}
+                />
                 <label className="availability-filter">
-                  <input type="checkbox" name="published" disabled={!item.available} defaultChecked={item.published && item.available > 0}/>
+                  <input
+                    type="checkbox"
+                    name="published"
+                    disabled={!item.available}
+                    defaultChecked={item.published && item.available > 0}
+                  />
                   List on Campus market
                 </label>
                 {!item.available && <p>Stock must be available to publish.</p>}
-              </>)}
+              </>
+            )}
           </fieldset>
-          {review && (<output className="notice">
-              {action === "price" && review.price ? (<>
+          {review && (
+            <output className="notice">
+              {action === "price" && review.price ? (
+                <>
                   {review.published ? "List" : "Keep off sale"} · {item.name} ·{" "}
-                  <Money amount={review.price}/> per {item.unit}. Existing orders keep their
+                  <Money amount={review.price} /> per {item.unit}. Existing orders keep their
                   prices.
-                </>) : (<>
+                </>
+              ) : (
+                <>
                   Save these public details for {item.available} available units. The original
                   supply terms will stay unchanged.
-                </>)}
-            </output>)}
+                </>
+              )}
+            </output>
+          )}
           {error && <Alert error>{error}</Alert>}
           <div className="actions">
             <Button type="submit" disabled={busy}>
               {busy
                 ? "Saving…"
                 : review
-                    ? action === "price"
-                        ? "Confirm price"
-                        : "Save product"
-                    : action === "price"
-                        ? "Review price"
-                        : "Review product"}
+                  ? action === "price"
+                    ? "Confirm price"
+                    : "Save product"
+                  : action === "price"
+                    ? "Review price"
+                    : "Review product"}
             </Button>
-            {review && (<button type="button" className="quiet" disabled={busy} onClick={() => {
-                    setReview(undefined);
-                    fail("");
-                    focus();
-                }}>
+            {review && (
+              <button
+                type="button"
+                className="quiet"
+                disabled={busy}
+                onClick={() => {
+                  setReview(undefined);
+                  fail("");
+                  focus();
+                }}
+              >
                 Edit details
-              </button>)}
+              </button>
+            )}
             <button type="button" className="quiet" disabled={busy} onClick={reset}>
               Cancel
             </button>
           </div>
-        </form>)}
-    </article>);
+        </form>
+      )}
+    </article>
+  );
 }

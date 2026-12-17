@@ -1,6 +1,6 @@
 # SokoCampus engineering standards
 
-Follow the [architecture decisions](docs/architecture.md). Keep business rules independent of NestJS and Prisma. Inject persistence adapters into application functions and check role and record scope before fetching data. Apply the release scope in task.md. Preserve My chama records while that view remains deferred.
+Follow the [architecture decisions](docs/architecture.md). Keep business rules independent of Axum and SQLx. Inject persistence adapters into application functions and check role and record scope before fetching data. Apply the release scope in task.md. Preserve My chama records while that view remains deferred.
 
 Read [the delivery checklist](task.md) and any instructions closer to the files you edit. This file defines the rules that apply across milestones. Use the [README](README.md) for project scope, assumptions and the demonstration.
 
@@ -25,10 +25,10 @@ Prioritise this workflow. Housing, jobs, loans, demand forecasting and provider 
 
 ## Implementation conventions
 
-- Use a pnpm workspace and strict TypeScript throughout. Pin the Node.js runtime and package manager, commit the lockfile and validate environment configuration on startup.
+- Use JavaScript and JSX in the pnpm workspace and Rust for the API and worker. Pin the Node.js runtime and package manager, commit the lockfile and validate environment configuration on startup.
 - Build apps/web with Next.js App Router, React, Tailwind CSS and accessible Radix primitives. Keep interactive client components small. Use a generated OpenAPI client. The frontend must never connect directly to MySQL or issue financial postings.
-- Build apps/api with NestJS, versioned REST endpoints under /api/v1, validated DTOs and a published OpenAPI schema. Return stable error codes, field errors and a request ID. Use cursor pagination for long histories. Keep domain rules in shared services used by the API and apps/worker.
-- Use MySQL with InnoDB and Prisma. Keep reviewed SQL migrations in source control. Use parameterised SQL for locking queries when necessary. Model money as DECIMAL(18,2), transmit decimal strings and keep arithmetic out of JavaScript floating point. Index ownership, lookup and queue queries. Inspect representative query plans using EXPLAIN.
+- Build the API in backend/src/server with Axum, versioned REST endpoints under /api/v1, validated DTOs and a published OpenAPI schema. Return stable error codes, field errors and a request ID. Use cursor pagination for long histories. Keep domain rules in shared Rust modules used by the API and worker.
+- Use MySQL with InnoDB, SQLx at runtime and Prisma for migrations and local fixtures. Keep reviewed SQL migrations in source control. Use parameterised SQL for locking queries when necessary. Model money as DECIMAL(18,2), transmit decimal strings and keep arithmetic out of JavaScript floating point. Index ownership, lookup and queue queries. Inspect representative query plans using EXPLAIN.
 - Use same-origin routing and server-managed sessions with protected cookies. Prefer established authentication libraries. Enforce role and record checks inside the API. Apply rate limits to sign-in and collection attempts. Keep private responses out of shared caches.
 - Store instants in UTC, return ISO 8601 timestamps with an explicit offset and use Africa/Nairobi for display and local date boundaries. Display money as KSh. Use stable IDs to trace purchases, batches, orders, payments and stock movements.
 - Include migrations with schema changes. Preserve existing records. Keep secrets in environment variables and use placeholders in examples. Restrict demo reset commands to explicitly selected disposable data.
@@ -122,7 +122,7 @@ These are the project's local demonstration policies. Record changes to them in 
 
 ## Architecture and data ownership
 
-Keep the NestJS API a modular monolith. Run the web, API and background worker as separate processes from one versioned workspace. Keep a single database transaction for changes that must succeed together. Introduce another service only when measured operational needs justify the added failure modes.
+Keep the Rust API a modular monolith. Run the web, API and background worker as separate processes from one versioned workspace. Keep a single database transaction for changes that must succeed together. Introduce another service only when measured operational needs justify the added failure modes.
 
 | Domain | Owns | Contract |
 | --- | --- | --- |
@@ -172,7 +172,7 @@ Recognise sales and cost of goods sold at collection. Report customer deposits s
 
 ## Verification
 
-Follow the root command contract in task.md. Run focused tests during development, then the complete pipeline before handoff. Use Jest for domain tests, Supertest against the NestJS API, real MySQL with disposable fixtures for integration tests and Playwright for browser journeys. Check generated client drift against the OpenAPI schema.
+Follow the root command contract in task.md. Run focused tests during development, then the complete pipeline before handoff. Use Cargo for Rust domain tests, Jest for JavaScript tests, Supertest against the listening Rust API, real MySQL with disposable fixtures for integration tests and Playwright for browser journeys. Check generated client drift against the OpenAPI schema.
 
 For schema changes, also apply migrations to a fresh disposable database. Use MySQL/InnoDB transaction tests with independent connections for competing requests. Verify that only one buyer can claim the last slot or unit. Cover duplicate votes, insufficient funds, failed and replayed payments, cancellations, reused pickup codes and cross-account access.
 

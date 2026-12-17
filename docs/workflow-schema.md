@@ -20,7 +20,7 @@ For commands touching the same resources, lock the cooperative Fund first when m
 
 ## Upgrade and verify
 
-With the local MySQL instance running and the workspace configured, run `pnpm db:generate`, `pnpm db:migrate`, `pnpm db:test`, `pnpm db:check` and `pnpm test:integration`. Restart the API and worker before using newly generated models. The integration test in `tests/integration/workflows.test.ts` uses isolated fictional records. It writes directly through Prisma and the ledger service and does not contact a payment provider.
+With the local MySQL instance running and the workspace configured, run `pnpm db:generate`, `pnpm db:migrate`, `pnpm db:test`, `pnpm db:check` and `pnpm test:integration`. Restart the API and worker before using newly generated models. The integration test in `tests/integration/workflows.test.js` uses isolated fictional records. It writes directly through Prisma and the ledger service and does not contact a payment provider.
 
 For a fresh check, provision a separate blank disposable MySQL 8.4 database and run Prisma migrate deploy against that database with all four migrations. Compare the resulting schema with `prisma/schema.prisma`. Never reset a populated database for this check. Roll back application code by retaining the additive tables and index. If DDL stops partway, inspect migration history and actual constraints, complete missing operations on a disposable copy first and resolve migration history only after verification. Preserve all transaction records.
 

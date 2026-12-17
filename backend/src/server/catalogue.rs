@@ -1,19 +1,23 @@
 use super::*;
 const PHOTOS: [&str; 3] = ["", "/produce/tomatoes.jpg", "/produce/carrots.jpg"];
-const SOURCE:&str=" FROM Product t
+macro_rules! source {()=>{" FROM Product t
  JOIN FarmerQuote f ON f.cooperativeId=t.cooperativeId AND f.productId=t.id
  JOIN Proposal pr ON pr.cooperativeId=f.cooperativeId AND pr.quoteId=f.id AND pr.state='PURCHASED'
  JOIN Purchase p ON p.cooperativeId=pr.cooperativeId AND p.proposalId=pr.id
  JOIN PurchaseLine pl ON pl.cooperativeId=p.cooperativeId AND pl.purchaseId=p.id
  JOIN Delivery d ON d.cooperativeId=pl.cooperativeId AND d.lineId=pl.id AND d.accepted>0
  JOIN Batch b ON b.cooperativeId=d.cooperativeId AND b.deliveryId=d.id AND b.quantity=d.accepted
- LEFT JOIN Listing l ON l.cooperativeId=t.cooperativeId AND l.productId=t.id WHERE t.cooperativeId='campus' ";
-const LABELS: &str = "COALESCE(t.marketName,t.name) AS name,COALESCE(t.marketGrade,t.grade) AS grade,COALESCE(t.marketUnit,t.unit) AS unit,COALESCE(t.farmLabel,'') AS farm,COALESCE(t.photoPath,'') AS photo,CAST(l.price AS CHAR) AS price";
+ LEFT JOIN Listing l ON l.cooperativeId=t.cooperativeId AND l.productId=t.id WHERE t.cooperativeId='campus' "};}
+macro_rules! labels {()=>{"COALESCE(t.marketName,t.name) AS name,COALESCE(t.marketGrade,t.grade) AS grade,COALESCE(t.marketUnit,t.unit) AS unit,COALESCE(t.farmLabel,'') AS farm,COALESCE(t.photoPath,'') AS photo,CAST(l.price AS CHAR) AS price"};}
 pub async fn market(db: &MySqlPool) -> Result<Vec<V>> {
-    let sql = format!(
-        "SELECT l.id,{LABELS},CAST(SUM(b.onHand-b.reserved) AS SIGNED) AS available {SOURCE} AND l.published=1 AND l.price>0 AND b.blocked=0 GROUP BY t.cooperativeId,t.id,l.id,l.price ORDER BY name,grade,unit,l.id"
+    let sql = concat!(
+        "SELECT l.id,",
+        labels!(),
+        ",CAST(SUM(b.onHand-b.reserved) AS SIGNED) AS available ",
+        source!(),
+        " AND l.published=1 AND l.price>0 AND b.blocked=0 GROUP BY t.cooperativeId,t.id,l.id,l.price ORDER BY name,grade,unit,l.id"
     );
-    q(&sql)
+    q(sql)
         .fetch_all(db)
         .await?
         .iter()
@@ -40,10 +44,14 @@ fn card(r: &sqlx::mysql::MySqlRow, public: bool) -> Result<V> {
     Ok(v)
 }
 pub async fn cards(db: &mut Db, product: Option<&str>) -> Result<Vec<V>> {
-    let sql = format!(
-        "SELECT t.id,{LABELS},t.catalogueVersion AS version,l.published,CAST(SUM(b.onHand) AS SIGNED) AS onHand,CAST(SUM(b.reserved) AS SIGNED) AS reserved,CAST(SUM(IF(b.blocked,0,b.onHand-b.reserved)) AS SIGNED) AS available {SOURCE} AND (? IS NULL OR t.id=?) GROUP BY t.cooperativeId,t.id,l.id,l.price,l.published ORDER BY name,grade,unit,t.id"
+    let sql = concat!(
+        "SELECT t.id,",
+        labels!(),
+        ",t.catalogueVersion AS version,l.published,CAST(SUM(b.onHand) AS SIGNED) AS onHand,CAST(SUM(b.reserved) AS SIGNED) AS reserved,CAST(SUM(IF(b.blocked,0,b.onHand-b.reserved)) AS SIGNED) AS available ",
+        source!(),
+        " AND (? IS NULL OR t.id=?) GROUP BY t.cooperativeId,t.id,l.id,l.price,l.published ORDER BY name,grade,unit,t.id"
     );
-    q(&sql)
+    q(sql)
         .bind(product)
         .bind(product)
         .fetch_all(db)

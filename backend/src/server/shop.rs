@@ -64,10 +64,23 @@ pub(super) async fn write(pool: &MySqlPool, browser: &Browser, path: &str, b: &V
             .fetch_optional(&mut *tx)
             .await?;
     }
-    if !preview && let Some((fp,saved))=sqlx::query_as::<_,(String,String)>("SELECT fingerprint,CAST(outcome AS CHAR) FROM CommandResult WHERE cooperativeId='campus' AND actorId=? AND operation=? AND keyHash=?").bind(cmd.actor).bind(op).bind(&cmd.key).fetch_optional(&mut *tx).await?{
- if fp!=cmd.fingerprint{return Err(conflict("IDEMPOTENCY_CONFLICT"))}
- return serde_json::from_str(&saved).map_err(|_|conflict("REVIEW_REQUIRED"))
- }
+    if !preview {
+        let saved = sqlx::query_as::<_, (String, String)>(
+            "SELECT fingerprint,CAST(outcome AS CHAR) FROM CommandResult
+             WHERE cooperativeId='campus' AND actorId=? AND operation=? AND keyHash=?",
+        )
+        .bind(cmd.actor)
+        .bind(op)
+        .bind(&cmd.key)
+        .fetch_optional(&mut *tx)
+        .await?;
+        if let Some((fingerprint, outcome)) = saved {
+            if fingerprint != cmd.fingerprint {
+                return Err(conflict("IDEMPOTENCY_CONFLICT"));
+            }
+            return serde_json::from_str(&outcome).map_err(|_| conflict("REVIEW_REQUIRED"));
+        }
+    }
     let outcome = match path {
         "shop/products" => catalogue::save(&mut tx, &cmd, &payload).await?,
         "shop/counts" => counts::save(&mut tx, &cmd, &payload).await?,

@@ -4,7 +4,8 @@ import { api } from "@soko/client";
 import { Button, Empty, Status } from "@soko/ui";
 import { ReceiptSummary, Receiving } from "./receiving";
 function Delivery({ line, ...controls }) {
-    return (<details className="delivery">
+  return (
+    <details className="delivery">
       <summary>
         <span>
           <strong>{line.product}</strong>
@@ -19,8 +20,16 @@ function Delivery({ line, ...controls }) {
           </strong>
           <span>{line.unit === "box" ? "Boxes due" : `Due (${line.unit})`}</span>
         </span>
-        <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-          <path d="m5 8 5 5 5-5"/>
+        <svg
+          width="20"
+          height="20"
+          viewBox="0 0 20 20"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          aria-hidden="true"
+        >
+          <path d="m5 8 5 5 5-5" />
         </svg>
       </summary>
       <div className="stack delivery-info">
@@ -33,91 +42,114 @@ function Delivery({ line, ...controls }) {
             ["Received", line.received],
             ["Refunded", line.refunded],
             ["Outstanding", line.outstanding],
-        ].map(([label, value]) => (<div key={label}>
+          ].map(([label, value]) => (
+            <div key={label}>
               <dt>{label}</dt>
               <dd>{value}</dd>
-            </div>))}
+            </div>
+          ))}
         </dl>
         <p>
           Check the product, grade and quantity against the delivery note. Stock stays off sale
           until receipt and pricing.
         </p>
-        <Receiving line={line} {...controls}/>
+        <Receiving line={line} {...controls} />
       </div>
-    </details>);
+    </details>
+  );
 }
 export function Incoming({ access }) {
-    const [saved, setSaved] = useState();
-    const [attempt, retry] = useState(0);
-    const [history, setHistory] = useState([]);
-    const [interacted, setInteracted] = useState(false);
-    const cursor = history.at(-1);
-    return (<DeliveryList access={access} saved={saved} onSave={(result) => {
-            setSaved(result);
-            setInteracted(true);
-            retry((n) => n + 1);
-        }} key={attempt + ":" + cursor} cursor={cursor} focusHeading={interacted} retry={() => {
-            setInteracted(true);
-            retry((value) => value + 1);
-        }} previous={() => {
-            setInteracted(true);
-            setHistory(history.slice(0, -1));
-        }} advance={(id) => {
-            setInteracted(true);
-            setHistory([...history, id]);
-        }}/>);
+  const [saved, setSaved] = useState();
+  const [attempt, retry] = useState(0);
+  const [history, setHistory] = useState([]);
+  const [interacted, setInteracted] = useState(false);
+  const cursor = history.at(-1);
+  return (
+    <DeliveryList
+      access={access}
+      saved={saved}
+      onSave={(result) => {
+        setSaved(result);
+        setInteracted(true);
+        retry((n) => n + 1);
+      }}
+      key={attempt + ":" + cursor}
+      cursor={cursor}
+      focusHeading={interacted}
+      retry={() => {
+        setInteracted(true);
+        retry((value) => value + 1);
+      }}
+      previous={() => {
+        setInteracted(true);
+        setHistory(history.slice(0, -1));
+      }}
+      advance={(id) => {
+        setInteracted(true);
+        setHistory([...history, id]);
+      }}
+    />
+  );
 }
-function DeliveryList({ access, saved, onSave, focusHeading, retry, cursor, previous, advance, }) {
-    const title = useRef(null);
-    const [next, setNext] = useState(null);
-    const [rows, setRows] = useState();
-    const [problem, setProblem] = useState("");
-    useEffect(() => {
-        if (focusHeading)
-            title.current?.focus();
-        const controller = new AbortController();
-        async function load() {
-            try {
-                const { data, response } = await api.GET("/api/v1/shop/incoming", {
-                    params: { query: { cursor } },
-                    signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]),
-                });
-                if (controller.signal.aborted)
-                    return;
-                if (response.status === 401 || response.status === 403)
-                    return setProblem("Sign in again with an active shop account.");
-                if (!data)
-                    throw Error();
-                setNext(response.headers.get("X-Next-Cursor"));
-                setRows(data);
-            }
-            catch {
-                if (!controller.signal.aborted)
-                    setProblem("Could not load deliveries. Check your connection and try again.");
-            }
-        }
-        void load();
-        return () => controller.abort();
-    }, [cursor, focusHeading]);
-    return (<div className="panel stack">
+function DeliveryList({ access, saved, onSave, focusHeading, retry, cursor, previous, advance }) {
+  const title = useRef(null);
+  const [next, setNext] = useState(null);
+  const [rows, setRows] = useState();
+  const [problem, setProblem] = useState("");
+  useEffect(() => {
+    if (focusHeading) title.current?.focus();
+    const controller = new AbortController();
+    async function load() {
+      try {
+        const { data, response } = await api.GET("/api/v1/shop/incoming", {
+          params: { query: { cursor } },
+          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]),
+        });
+        if (controller.signal.aborted) return;
+        if (response.status === 401 || response.status === 403)
+          return setProblem("Sign in again with an active shop account.");
+        if (!data) throw Error();
+        setNext(response.headers.get("X-Next-Cursor"));
+        setRows(data);
+      } catch {
+        if (!controller.signal.aborted)
+          setProblem("Could not load deliveries. Check your connection and try again.");
+      }
+    }
+    void load();
+    return () => controller.abort();
+  }, [cursor, focusHeading]);
+  return (
+    <div className="panel stack">
       <h2 ref={title} tabIndex={-1} id="workspace-title">
         Incoming deliveries
       </h2>
-      {saved && <ReceiptSummary saved={saved}/>}
-      {problem ? (<>
+      {saved && <ReceiptSummary saved={saved} />}
+      {problem ? (
+        <>
           <p role="alert" className="notice error">
             {problem}
           </p>
           <Button onClick={retry}>Try again</Button>
-        </>) : !rows ? (<output>Loading deliveries…</output>) : !rows.length ? (<Empty>
+        </>
+      ) : !rows ? (
+        <output>Loading deliveries…</output>
+      ) : !rows.length ? (
+        <Empty>
           {cursor
-                ? "No more deliveries due."
-                : "No deliveries due. Paid orders with outstanding units will appear here."}
-        </Empty>) : (<>
+            ? "No more deliveries due."
+            : "No deliveries due. Paid orders with outstanding units will appear here."}
+        </Empty>
+      ) : (
+        <>
           <p>Select a delivery to compare ordered and outstanding quantities.</p>
-          {rows.map((line) => (<Delivery key={line.id} line={line} access={access} onSave={onSave}/>))}
-        </>)}
+          {rows.map((line) => (
+            <Delivery key={line.id} line={line} access={access} onSave={onSave} />
+          ))}
+        </>
+      )}
       {cursor && <Button onClick={previous}>Previous deliveries</Button>}
       {next && <Button onClick={() => advance(next)}>Next deliveries</Button>}
-    </div>);
+    </div>
+  );
 }

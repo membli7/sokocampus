@@ -1,6 +1,6 @@
 import { database } from "./database.js";
 export async function publishedStock(cooperativeId, tx = database) {
-    const rows = await tx.$queryRaw `
+  const rows = await tx.$queryRaw`
     SELECT l.id, COALESCE(product.marketName,product.name) AS name, COALESCE(product.marketGrade,product.grade) AS grade, COALESCE(product.marketUnit,product.unit) AS unit, product.farmLabel, product.photoPath, l.price,
            SUM(b.onHand - b.reserved) AS available
     FROM Listing l
@@ -15,18 +15,17 @@ export async function publishedStock(cooperativeId, tx = database) {
       AND pr.state='PURCHASED' AND d.accepted>0 AND b.quantity=d.accepted AND b.blocked=0
     GROUP BY l.id, product.cooperativeId,product.id,l.price
     ORDER BY name, grade, unit, l.id`;
-    return rows.map(({ farmLabel, photoPath, price, available, ...item }) => {
-        const count = available.toNumber();
-        if (!Number.isSafeInteger(count) || count < 0)
-            throw Error("INVALID_STOCK");
-        return {
-            ...item,
-            ...(farmLabel ? { farm: farmLabel } : {}),
-            price: price.toFixed(2),
-            available: count,
-            ...(photoPath && /^\/produce\/[a-z0-9_-]+\.(jpg|jpeg|webp|png)$/i.test(photoPath)
-                ? { photo: photoPath }
-                : {}),
-        };
-    });
+  return rows.map(({ farmLabel, photoPath, price, available, ...item }) => {
+    const count = available.toNumber();
+    if (!Number.isSafeInteger(count) || count < 0) throw Error("INVALID_STOCK");
+    return {
+      ...item,
+      ...(farmLabel ? { farm: farmLabel } : {}),
+      price: price.toFixed(2),
+      available: count,
+      ...(photoPath && /^\/produce\/[a-z0-9_-]+\.(jpg|jpeg|webp|png)$/i.test(photoPath)
+        ? { photo: photoPath }
+        : {}),
+    };
+  });
 }

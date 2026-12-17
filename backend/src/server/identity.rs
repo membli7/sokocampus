@@ -363,18 +363,9 @@ async fn derive(app: &App, password: String, old: Option<&str>) -> Result<String
     .map_err(|_| err(503, "UNAVAILABLE"))
 }
 fn limit(app: &App, key: String, max: usize) -> Result<()> {
-    let mut map = app.limits.lock().unwrap();
-    map.retain(|_, v| v.last().is_some_and(|t| t.elapsed().as_secs() < 60));
-    let denied = || err(429, "TRY_LATER");
-    if map.len() >= 10000 && !map.contains_key(&key) {
-        return Err(denied());
+    if !app.limits.lock().unwrap().allow(key, max, Instant::now()) {
+        return Err(err(429, "TRY_LATER"));
     }
-    let hits = map.entry(key).or_default();
-    hits.retain(|t| t.elapsed().as_secs() < 60);
-    if hits.len() >= max {
-        return Err(denied());
-    }
-    hits.push(Instant::now());
     Ok(())
 }
 async fn google(app: &App, jwt: &str, nonce: &str) -> Option<String> {
@@ -412,6 +403,7 @@ async fn google(app: &App, jwt: &str, nonce: &str) -> Option<String> {
     let rsa = DecodingKey::from_rsa_components(key["n"].as_str()?, key["e"].as_str()?).ok()?;
     let mut validation = Validation::new(Algorithm::RS256);
     validation.leeway = 0;
+    validation.set_required_spec_claims(&["iss", "aud", "sub", "exp"]);
     validation.set_audience(&[&app.google]);
     validation.set_issuer(&["accounts.google.com", "https://accounts.google.com"]);
     let c = decode::<V>(jwt, &rsa, &validation).ok()?.claims;

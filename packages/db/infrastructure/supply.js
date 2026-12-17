@@ -1,14 +1,14 @@
 import { Prisma } from "@prisma/client";
 import { database } from "./database.js";
 export function incomingQuery(scope, cursor, take) {
-    // A settled cursor still anchors the next page. A foreign cursor matches nothing.
-    const anchor = cursor
-        ? Prisma.sql `JOIN PurchaseLine anchor
+  // A settled cursor still anchors the next page. A foreign cursor matches nothing.
+  const anchor = cursor
+    ? Prisma.sql`JOIN PurchaseLine anchor
     ON anchor.cooperativeId = l.cooperativeId AND anchor.id = ${cursor}
     AND (l.createdAt > anchor.createdAt OR (l.createdAt = anchor.createdAt AND l.id > anchor.id))`
-        : Prisma.empty;
-    // Drive the bounded read from the queue index before joining supplier details.
-    return Prisma.sql `
+    : Prisma.empty;
+  // Drive the bounded read from the queue index before joining supplier details.
+  return Prisma.sql`
     SELECT /*+ JOIN_PREFIX(l) INDEX(l PurchaseLine_incoming_idx) */ l.id, j.source AS reference, a.username AS supplier, product.name AS product,
            product.grade, product.unit, l.quantity AS ordered, l.received, l.refunded
     FROM PurchaseLine l
@@ -24,5 +24,5 @@ export function incomingQuery(scope, cursor, take) {
     ORDER BY l.createdAt, l.id LIMIT ${take}`;
 }
 export async function paidLines(scope, cursor, take) {
-    return database.$queryRaw(incomingQuery(scope, cursor, take));
+  return database.$queryRaw(incomingQuery(scope, cursor, take));
 }

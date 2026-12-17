@@ -1,5 +1,7 @@
 {
   "testEnvironment": "node",
   "roots": ["<rootDir>/tests"],
-  "transform":{}, "testTimeout":60000, "testMatch": ["**/*.test.js"]
+  "transform": {},
+  "testTimeout": 60000,
+  "testMatch": ["**/*.test.js"]
 }

@@ -9,6 +9,8 @@ SokoCampus connects one campus shop and its buyers through two views. Both use t
 | Campus Market | Visitors and buyers | Browse produce, reserve a pickup time, simulate M-Pesa payment and track an order. |
 | Shop Overview | Staff and treasurers | Receive deliveries, set prices, manage collections and reconcile stock and profit. |
 
+The web app uses Next.js with JavaScript and JSX. The [Rust backend](backend/src) runs an Axum API and a separate worker using SQLx against MySQL. See [setup and migration notes](docs/foundation.md).
+
 ## Run the current demo
 
 Follow the [local setup guide](docs/foundation.md) and [account guide](docs/identity.md). Sign in as `buyer` to browse Campus market and open **Account → My orders**. Sign in as `staff` or `treasurer` for Shop overview. On phones, open **Menu** to switch views. The two shop roles retain separate permissions. Use fictional identities and simulated payments only.

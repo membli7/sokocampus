@@ -44,7 +44,7 @@ pub fn parse(b: &V) -> Result<shop::Parsed> {
         _ => Err(err(400, "INVALID_ACTION")),
     }
 }
-const QUERY:&str="SELECT b.id,b.countVersion,b.onHand,b.reserved,b.blocked,b.quantity,b.extraCentUnits,CAST(b.totalCost AS CHAR) AS cost,
+macro_rules! batch_query {()=>{"SELECT b.id,b.countVersion,b.onHand,b.reserved,b.blocked,b.quantity,b.extraCentUnits,CAST(b.totalCost AS CHAR) AS cost,
  DATE_FORMAT(b.createdAt,'%Y-%m-%dT%H:%i:%s.%fZ') AS created,t.name,t.unit,d.reference,
  c.id AS countId,c.expected,c.observed,c.spoiled,c.reason,DATE_FORMAT(c.createdAt,'%Y-%m-%dT%H:%i:%s.%fZ') AS counted,
  (SELECT COUNT(*) FROM StockCount sc WHERE sc.cooperativeId=b.cooperativeId AND sc.batchId=b.id AND sc.resolvedAt IS NULL) AS unresolved,
@@ -59,7 +59,7 @@ const QUERY:&str="SELECT b.id,b.countVersion,b.onHand,b.reserved,b.blocked,b.qua
  JOIN FarmerQuote f ON f.cooperativeId=pr.cooperativeId AND f.id=pr.quoteId
  JOIN Product t ON t.cooperativeId=f.cooperativeId AND t.id=f.productId
  LEFT JOIN StockCount c ON c.cooperativeId=b.cooperativeId AND c.batchId=b.id AND c.resolvedAt IS NULL
- WHERE b.cooperativeId='campus' ";
+ WHERE b.cooperativeId='campus' "};}
 fn view(r: &sqlx::mysql::MySqlRow) -> Result<V> {
     let n = |k: &str| r.try_get::<i64, _>(k);
     let s = |k: &str| r.try_get::<String, _>(k);
@@ -98,10 +98,11 @@ fn view(r: &sqlx::mysql::MySqlRow) -> Result<V> {
     Ok(row)
 }
 pub async fn list(db: &mut Db, cursor: Option<&str>) -> Result<V> {
-    let sql = format!(
-        "{QUERY} AND (? IS NULL OR (b.blocked,b.createdAt,b.id)<(SELECT blocked,createdAt,id FROM Batch WHERE cooperativeId='campus' AND id=?)) ORDER BY b.blocked DESC,b.createdAt DESC,b.id DESC LIMIT 21"
+    let sql = concat!(
+        batch_query!(),
+        " AND (? IS NULL OR (b.blocked,b.createdAt,b.id)<(SELECT blocked,createdAt,id FROM Batch WHERE cooperativeId='campus' AND id=?)) ORDER BY b.blocked DESC,b.createdAt DESC,b.id DESC LIMIT 21"
     );
-    let rows = q(&sql).bind(cursor).bind(cursor).fetch_all(db).await?;
+    let rows = q(sql).bind(cursor).bind(cursor).fetch_all(db).await?;
     let items = rows.iter().take(20).map(view).collect::<Result<Vec<_>>>()?;
     let mut page = json!({"items":items});
     if rows.len() > 20 {
@@ -115,7 +116,7 @@ pub async fn save(db: &mut Db, cmd: &shop::Command<'_>, b: &V) -> Result<V> {
         .bind(batch)
         .fetch_optional(&mut *db)
         .await?;
-    let source = q(&format!("{QUERY} AND b.id=?"))
+    let source = q(concat!(batch_query!(), " AND b.id=?"))
         .bind(batch)
         .fetch_optional(&mut *db)
         .await?

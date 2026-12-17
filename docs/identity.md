@@ -60,6 +60,6 @@ Only on a disposable demo with no records to preserve, run `pnpm demo soko_demo 
 
 ## Authorisation boundaries
 
-Resolve identity from a single 64-character lowercase hexadecimal session cookie. Duplicate or malformed session cookies provide no identity. Reads require an active campus membership and current grants. The staff and treasurer grants permit incoming delivery reads independently. Receiving is reserved for staff and pricing for treasurers. New commands must call the policy in `packages/db/domain/access.ts` and scope their queries.
+Resolve identity from a single 64-character lowercase hexadecimal session cookie. Duplicate or malformed session cookies provide no identity. Reads require an active campus membership and current grants. The staff and treasurer grants permit incoming delivery reads independently. Receiving is reserved for staff and pricing for treasurers. New commands must call the role and session checks in `backend/src/server/identity.rs` and `backend/src/server/shop.rs` and scope their queries.
 
 Password changes check the owner before looking up credentials and check the session again under the account lock. Successful changes revoke all sessions for that account. Run the access and architecture unit tests plus the identity and shop integration suites to verify these boundaries.

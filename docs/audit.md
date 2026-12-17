@@ -10,7 +10,7 @@ See [T03 acceptance evidence](../task.md#t03---shop-overview-supply-records-and-
 
 ### H1. Inconsistent supply orders on repeat setup — fixed and verified
 
-[Supply fixture](../packages/db/infrastructure/fixture.ts) · [Demo command](../scripts/demo.ts) · [MySQL regression test](../tests/integration/shop.test.ts) · T03
+[Supply fixture](../packages/db/infrastructure/fixture.js) · [Demo command](../scripts/demo.js) · [MySQL regression test](../tests/integration/shop.test.js) · T03
 
 **Reproduced on 15 December 2026.** Changing a disposable order from 40 to 39 boxes still returned the existing line ID. The new regression test failed against the old implementation.
 
@@ -20,13 +20,13 @@ See [T03 acceptance evidence](../task.md#t03---shop-overview-supply-records-and-
 
 Changing quantity, total cost or opening contribution separately produced the conflict. Snapshots of the line, contribution, journal, fund and setup audit count stayed unchanged on rejection. A valid retry preserved counters of three received and one refunded. This test simulated those counters only. Receiving and refund workflows remain outside H1.
 
-**Reproduce** with the disposable integration database configured and migrated. Run `pnpm compile` followed by `pnpm exec jest --runInBand dist/tests/integration/shop.test.js --silent`.
+**Reproduce** with the disposable integration database configured and migrated. Run `pnpm compile` followed by `pnpm test:integration`.
 
 **Regression checks.** Formatting, lint (informational findings), type checking, OpenAPI contract comparison and threaded production build passed. All 18 unit tests and 13 integration tests passed. Windows blocked Prisma preflight with `spawn EPERM`, so integration tests ran directly with `pnpm exec jest --runInBand dist/tests/integration --silent`. Direct schema-engine comparisons found no differences for demo, integration or E2E. Playwright also returned `spawn EPERM`. The npm registry connection was refused during `pnpm audit`. Browser and dependency checks remain unverified.
 
 ### H2. Shared authentication limits behind the proxy — fixed and verified
 
-[Identity controller](../apps/api/identity.ts) · [Web proxy](../apps/web/app/api/v1/proxy.ts) · [Regression test](../tests/integration/proxy-limits.test.ts) · [Local limits](identity.md#authentication-limits-in-the-local-demo) · T02
+[Identity controller](../backend/src/server/identity.rs) · [Web proxy](../apps/web/app/api/v1/proxy.js) · [Regression test](../tests/integration/proxy-limits.test.js) · [Local limits](identity.md#authentication-limits-in-the-local-demo) · T02
 
 **Reproduced on 15 December 2026.** The API grouped browsers under the proxy's loopback address. Once the first client exhausted its registration limit, the second client's first request returned HTTP 429 instead of the expected 409 for a reserved username.
 
@@ -34,7 +34,7 @@ Changing quantity, total cost or opening contribution separately produced the co
 
 **Verified.** The test used independent cookie sets through the web proxy function, a listening NestJS API and disposable MySQL data. The first client reached all three limits. The second retained its allowances and signed in successfully. A fresh client still received 429 for a username at its limit. A forged nonce returned 403. Google was disabled for the isolation test.
 
-**Reproduce** with the migrated integration database using `pnpm compile` followed by `pnpm exec jest --runInBand dist/tests/integration/proxy-limits.test.js --silent`.
+**Reproduce** with the migrated integration database using `pnpm compile` followed by `pnpm test:integration`.
 
 **Scope.** Clearing cookies starts a new browser allowance. Account limits persist until expiry or API restart. The single local API process holds the signing key and counters in memory. After a restart, refresh open pages. Public deployment would require additional network-level controls.
 
@@ -44,7 +44,7 @@ Changing quantity, total cost or opening contribution separately produced the co
 
 ### M1. Stopped worker detection — fixed and verified
 
-[Readiness query](../packages/db/infrastructure/database.ts) · [Worker](../apps/worker/main.ts) · [API regression tests](../tests/integration/api.test.ts) · [Health checks](foundation.md) · T05.1
+[Readiness query](../backend/src/server/mod.rs) · [Worker](../backend/src/bin/worker.rs) · [API regression tests](../tests/integration/api.test.js) · [Health checks](foundation.md) · T05.1
 
 **Reproduced on 15 December 2026.** With the worker row absent, the original readiness endpoint returned HTTP 200. The new regression test expected 503 and failed before the fix.
 
@@ -52,13 +52,13 @@ Changing quantity, total cost or opening contribution separately produced the co
 
 **Process restart drill.** On disposable MySQL integration data, the compiled worker and API ran as separate processes. Readiness returned 200 after startup, 503 after stopping the worker for 46 seconds and 200 after the restarted worker's first heartbeat. Liveness returned 200 at all three checks. The API process stayed running throughout.
 
-**Reproduce** with the migrated integration database and no other worker attached. Run `pnpm compile` followed by `pnpm exec jest --runInBand dist/tests/integration/api.test.js --silent`. All three API tests passed, including a 30-second heartbeat accepted and a 45-second heartbeat rejected.
+**Reproduce** with the migrated integration database and no other worker attached. Run `pnpm compile` followed by `pnpm test:integration`. All three API tests passed, including a 30-second heartbeat accepted and a 45-second heartbeat rejected.
 
 **Regression checks.** All 18 unit and 15 integration tests passed. Formatting, lint (informational findings), type checking, contract comparison and the threaded production build passed. Windows blocked the Prisma preflight and Playwright with `spawn EPERM`. Direct schema comparisons found no differences for demo, integration or E2E. The integration suite ran with `pnpm exec jest --runInBand dist/tests/integration --silent`. The registry refused the dependency audit connection. Browser and dependency checks remain unverified.
 
 ### M2. Incoming delivery history - filtering and pagination verified
 
-[Supply query](../packages/db/infrastructure/supply.ts) · [Incoming deliveries](../packages/db/application/incoming.ts) · [Shop screen](../apps/web/app/incoming.tsx) · [Regression tests](../tests/integration/shop.test.ts) · T03–T04
+[Supply query](../backend/src/server/shop.rs) · [Incoming deliveries](../packages/db/application/incoming.js) · [Shop screen](../apps/web/app/incoming.jsx) · [Regression tests](../tests/integration/shop.test.js) · T03–T04
 
 **Resolved on 15 December 2026.** The adapter previously fetched every paid line before removing completed records. MySQL now restricts the cooperative, paid state and positive outstanding quantity before returning up to 21 rows. The API serves 20 and uses the extra row to decide whether to send `X-Next-Cursor`. The next GET uses `?cursor=<last line ID>`. A settled line can still anchor a page. A foreign cursor returns no rows.
 
@@ -74,7 +74,7 @@ Changing quantity, total cost or opening contribution separately produced the co
 
 ### M3. Expired authentication counters — fixed and verified
 
-[Limiter](../apps/api/attempts.ts) · [Identity controller](../apps/api/identity.ts) · [Controlled-clock tests](../tests/unit/attempts.test.ts) · [Local limits](identity.md#authentication-limits-in-the-local-demo) · T02
+[Limiter](../backend/src/server/limits.rs) · [Identity controller](../backend/src/server/identity.rs) · [Controlled-clock tests](../backend/src/server/limits.rs) · [Local limits](identity.md#authentication-limits-in-the-local-demo) · T02
 
 **Reproduced on 15 December 2026.** With a controlled clock, the old limiter retained all 12,000 fictional username keys after 61 seconds. One new attempt brought the total to 12,001.
 
@@ -82,13 +82,13 @@ Changing quantity, total cost or opening contribution separately produced the co
 
 **Verified.** Of 12,000 distinct keys, 10,000 were admitted. After 61 simulated seconds without traffic there were zero counters and zero timers. Tests also covered the exact 60-second boundary, renewed activity, capacity recovery and refusals that do not extend the key lifetime. A separate NestJS check confirmed HTTP 429 at capacity and removal of all counters and the timer on application shutdown.
 
-**Reproduce** with `pnpm compile` followed by `pnpm exec jest --runInBand dist/tests/unit/attempts.test.js dist/tests/integration/proxy-limits.test.js --silent`. The proxy test requires the migrated disposable integration database.
+**Reproduce** with `pnpm compile` followed by `pnpm test:unit && pnpm test:integration`. The proxy test requires the migrated disposable integration database.
 
 **Regression checks.** All 21 unit and 15 integration tests passed. Formatting, lint, type checking, OpenAPI comparison and the threaded production build passed. Windows blocked the Prisma preflight and Playwright with `spawn EPERM`. Direct schema comparisons found no differences on demo, integration or E2E. The integration suite ran with `pnpm exec jest --runInBand dist/tests/integration --silent`. Browser checks and dependency advisories remain unverified because Playwright could not start and the registry refused the audit connection.
 
 ### M4. Hardcoded empty market — fixed and verified
 
-[Market screen](../apps/web/app/market.tsx) · [Public API](../apps/api/market.ts) · [Stock query](../packages/db/infrastructure/market.ts) · [Workflow test](../tests/integration/workflows.test.ts) · T04.3
+[Market screen](../apps/web/app/market.jsx) · [Public API](../backend/src/server/catalogue.rs) · [Stock query](../backend/src/server/catalogue.rs) · [Workflow test](../tests/integration/workflows.test.js) · T04.3
 
 **Resolution on 15 December 2026.** Campus Market now requests `GET /api/v1/market` through the generated client and same-origin proxy. The server selects the campus, published positive prices and accepted batches from purchased supply. It excludes blocked batches and subtracts reservations. A published product with zero available units shows Sold out. Loading, retry, empty catalogue and no matching results have separate states. Refresh market reloads stock and prices while preserving filters.
 
@@ -96,7 +96,7 @@ Changing quantity, total cost or opening contribution separately produced the co
 
 **Screen check.** In Chrome at 360 × 800 and 1440 × 1024, the card showed grade, price, available quantity and the branded missing-photo fallback. A wide single card initially pushed the price below the fold. Rechecking after moving its image beside the details confirmed the desktop price was visible and the phone layout fit. Searching for Mango returned no matches. Enter on Clear filters restored Tomatoes. In stock only stayed checked after refresh.
 
-**Reproduce.** Run `pnpm compile` and `pnpm exec jest --runInBand dist/tests/integration/workflows.test.js dist/tests/integration/shop.test.js --silent` on the migrated integration database. For the UI states, [the browser test](../tests/browser/market.spec.ts) supplies simulated responses and captures the catalogue. Run `pnpm exec playwright test tests/browser/market.spec.ts` after building. The regular prepaid demo stays empty until received stock is priced and published. This finding covers the catalogue read path. Staff receiving, treasurer pricing screens and the full T04 milestone remain open.
+**Reproduce.** Run `pnpm compile` and `pnpm test:integration` on the migrated integration database. For the UI states, [the browser test](../tests/browser/market.spec.js) supplies simulated responses and captures the catalogue. Run `pnpm exec playwright test tests/browser/market.spec.js` after building. The regular prepaid demo stays empty until received stock is priced and published. This finding covers the catalogue read path. Staff receiving, treasurer pricing screens and the full T04 milestone remain open.
 
 **Regression checks.** All 21 unit and 15 integration tests passed. Formatting, lint, type checking, contract comparison, the production build and direct schema comparisons passed. Windows blocked Prisma preflight and Playwright with `spawn EPERM`. Integration tests ran directly with Jest. The automated browser suite, visual error and sold-out states, and online dependency audit remain unverified. The npm registry refused the audit connection.
 
@@ -104,9 +104,9 @@ Changing quantity, total cost or opening contribution separately produced the co
 
 The [delivery checklist](../task.md#t03---shop-overview-supply-records-and-access) now separates implemented features, observed results, reproduction steps and outstanding acceptance work. The original ledger evidence remains dated for comparison.
 
-**Verified on 15 December 2026.** All 16 focused tests passed. The fresh database matched the Prisma schema. Repeating setup preserved the same cash, advances, journal count and single delivery. Chrome confirmed the empty queue, staff and treasurer access, 40 outstanding boxes, an empty market and visitor and buyer denial. The [shop tests](../tests/integration/shop.test.ts) and [ledger tests](../tests/integration/ledger.test.ts) cover scope, replay and rollback.
+**Verified on 15 December 2026.** All 16 focused tests passed. The fresh database matched the Prisma schema. Repeating setup preserved the same cash, advances, journal count and single delivery. Chrome confirmed the empty queue, staff and treasurer access, 40 outstanding boxes, an empty market and visitor and buyer denial. The [shop tests](../tests/integration/shop.test.js) and [ledger tests](../tests/integration/ledger.test.js) cover scope, replay and rollback.
 
-**T03 follow-up, 17 December 2026.** The header now lists only permitted destinations. Buyers open My orders through Account. Chrome confirmed that returning to page one restores heading focus and that a staff session from another cooperative cannot read campus deliveries. See the [browser checks](../tests/browser/navigation.spec.ts) and [acceptance evidence](../task.md#t03---shop-overview-supply-records-and-access).
+**T03 follow-up, 17 December 2026.** The header now lists only permitted destinations. Buyers open My orders through Account. Chrome confirmed that returning to page one restores heading focus and that a staff session from another cooperative cannot read campus deliveries. See the [browser checks](../tests/browser/navigation.spec.js) and [acceptance evidence](../task.md#t03---shop-overview-supply-records-and-access).
 
 ## Original read-only audit scope and limitations
 

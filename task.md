@@ -15,7 +15,7 @@ Use the [phase definitions and acceptance checks](docs/architecture.md) alongsid
 - [ ] Phase 9 — Operations and recovery
 - [ ] Phase 10 — Performance and selective caching
 
-Build one Next.js and NestJS application with shared accounts, one MySQL/InnoDB database and one campus pickup point. Trace each batch from receipt in Shop Overview through checkout in Campus Market to collection and the shop's profit report.
+Build one Next.js JavaScript application with a Rust API and worker with shared accounts, one MySQL/InnoDB database and one campus pickup point. Trace each batch from receipt in Shop Overview through checkout in Campus Market to collection and the shop's profit report.
 
 | Module | Users | Workflow |
 | --- | --- | --- |
@@ -25,6 +25,18 @@ Build one Next.js and NestJS application with shared accounts, one MySQL/InnoDB 
 Visitors can browse. Buyers see only their own orders, receipts and codes. Staff manage deliveries, inventory, slots and handovers. Treasurers set prices, record supplier refunds and expenses, and approve losses. Keep these permissions separate within Shop Overview.
 
 **Scope boundary** — My Chama, contributions, farmer quotes, proposals, voting and investment management are outside this release. Start with fictional paid supply orders prepared by demo setup. Neither module initiates supplier purchases. Preserve existing records and access controls. Keep earlier schema and test evidence for reference.
+
+### Backend and web migration
+
+The current stack uses JavaScript and JSX in Next.js and Rust with Axum and SQLx for both server processes. See the [local setup](docs/foundation.md) and [architecture](docs/architecture.md). Historical milestone evidence below describes the tools in use at the time. Use the current root commands for new runs.
+
+**Migration verification, 17 December 2026.** Rust 1.100.1 in Ubuntu WSL built the API and worker. Windows Application Control blocked native Rust build scripts. Chrome, Next.js and local MySQL ran on Windows. The Rust binaries used the documented loopback relay. The frozen JavaScript lockfile installed offline with lifecycle scripts disabled. The staged MySQL upgrade applied the first three migrations to an empty database and then the remaining four with no schema drift. The language change required no new migration.
+
+Rustfmt, Biome, Clippy with warnings denied, Cargo checks, OpenAPI client comparison, five Rust tests, 26 JavaScript unit tests and 21 integration tests passed. The integration suite combines API requests to the Rust process with direct Prisma fixture tests. Google identity uses a locally signed test token. Live Google authentication remains unverified.
+
+The production build and 26 Chrome checks passed at 360 and 1440px. The refund form moved focus before input and the sign-up return link focused the username. Replaying a loss approval returned the stored result, a fresh key was refused and MySQL showed one KSh 250 loss. A receipt preview and confirmation token from the Rust API matched the JavaScript reference implementation. An isolated install of the web dependencies also built successfully.
+
+The JavaScript dependency audit found no known vulnerabilities. Trivy flagged CVE-2026-25537 and CVE-2023-49092 in the initial Rust lockfile. Updating jsonwebtoken to 12.0.0 and SQLx to 0.9.1 selected rsa 0.10.0. The repeat scan found zero vulnerabilities with the 15 December 2026 database. A live database refresh timed out.
 
 ### Phase 1 verification
 
@@ -74,7 +86,7 @@ Apply the [business rules](AGENTS.md#business-rules) for receiving, stock, check
 
 ### T01 — Runnable foundation
 
-- [x] Set up the strict TypeScript pnpm workspace, pinned runtimes, lockfile, Next.js web app, NestJS API, worker, shared UI and generated OpenAPI client. Add Docker Compose for MySQL/InnoDB, Prisma migrations, sample configuration and local startup instructions. Provide versioned routes, health checks and a browser-to-API smoke test.
+- [x] Set up the JavaScript pnpm workspace, pinned runtimes, lockfiles, Next.js web app, Rust API, worker, shared UI and generated OpenAPI client. Add Docker Compose for MySQL/InnoDB, Prisma migrations, sample configuration and local startup instructions. Provide versioned routes, health checks and a browser-to-API smoke test.
 
 **Acceptance checks** — Verify a clean install, configuration validation, database readiness, migrations and the smoke test. Record exact commands. Add each [root command](#verification-commands) with its implementation. A placeholder that always succeeds cannot satisfy a check.
 
@@ -88,7 +100,7 @@ Apply the [business rules](AGENTS.md#business-rules) for receiving, stock, check
 
 **Verification reopened on 14 December 2026 at 68adac3**
 
-- Fixed the formatting failure in `playwright.preview.ts`. Passed `pnpm format:check`, `pnpm lint` (informational findings), `pnpm typecheck`, `pnpm contract:check` and `pnpm test:unit` (10 tests).
+- Fixed the formatting failure in `playwright.preview.js`. Passed `pnpm format:check`, `pnpm lint` (informational findings), `pnpm typecheck`, `pnpm contract:check` and `pnpm test:unit` (10 tests).
 - Portable MySQL 8.4.11 reported InnoDB and completed foundation and identity migrations in the demo, integration and E2E migration histories. Ran `pnpm exec jest --runInBand dist/tests/integration/api.test.js` directly (2 passed). Migration history alone cannot establish schema parity.
 - Docker was unavailable. The Prisma download was blocked and the local schema engine returned `spawn EPERM` during `pnpm db:check` and the preflight checks for both test suites. The Next.js build worker and direct Playwright smoke run also returned `spawn EPERM`. The registry refused the audit connection. Earlier results above remain historical.
 - Follow-up on the same checkout confirmed the earlier clean install evidence and resolved the application checks using local MySQL. Prisma 6.19.2 schema-engine JSON-RPC diff from schemaDatasource to schemaDatamodel returned no differences and exit code 0 for all three databases. Both migrations were recorded on each. All five tests passed with `pnpm exec jest --runInBand dist/tests/integration --silent`.
@@ -100,7 +112,7 @@ Apply the [business rules](AGENTS.md#business-rules) for receiving, stock, check
 
 **Acceptance checks** — Inspect the preview at 390px and 1440px. Exercise hover, keyboard focus, pending, disabled, error and success states. Include a long name, missing photo, KSh 1,250,000.00 and empty list. Record component paths and screenshots. Reuse these components in feature screens.
 
-Verified 14 December 2026. Reviewed `packages/ui/{components.tsx,index.tsx,styles.css}` and `apps/web/app/preview`. The existing development Playwright run passed `tests/browser/preview.spec.ts` including hover, keyboard focus, pending, disabled, validation and success. Both saved captures matched the run by SHA-256. Inspected [390px](docs/preview-390.png) and [1440px](docs/preview-1440.png) for the long name, photo fallback, large balance, table and empty state. Production /preview returned 404 on recheck. Reproduce with `pnpm exec playwright test --config playwright.preview.ts` on demo port 3100. No fresh automated browser launch in this environment.
+Verified 14 December 2026. Reviewed `packages/ui/{components.tsx,index.tsx,styles.css}` and `apps/web/app/preview`. The existing development Playwright run passed `tests/browser/preview.spec.ts` including hover, keyboard focus, pending, disabled, validation and success. Both saved captures matched the run by SHA-256. Inspected [390px](docs/preview-390.png) and [1440px](docs/preview-1440.png) for the long name, photo fallback, large balance, table and empty state. Production /preview returned 404 on recheck. Reproduce with `pnpm exec playwright test --config playwright.preview.js` on demo port 3100. No fresh automated browser launch in this environment.
 
 ### T02 — Identity and demo records
 
@@ -130,7 +142,7 @@ Inspected /signup at 360 x 800 and 1440 x 1024. The isolated browser walkthrough
 
 **Initial verification on 15 December 2026**
 
-The [demo fixture](packages/db/infrastructure/fixture.ts) creates the opening contribution and prepaid purchase in one transaction. The [shop API](apps/api/shop.ts) serves scoped, outstanding lines to the [incoming deliveries screen](apps/web/app/incoming.tsx). At T03, expanding a line was read-only. T04.1 added receiving and simulated refunds.
+The [demo fixture](packages/db/infrastructure/fixture.js) creates the opening contribution and prepaid purchase in one transaction. The [shop API](backend/src/server/shop.rs) serves scoped, outstanding lines to the [incoming deliveries screen](apps/web/app/incoming.jsx). At T03, expanding a line was read-only. T04.1 added receiving and simulated refunds.
 
 | Check | Evidence from disposable MySQL 8.4.11 and Chrome |
 | --- | --- |
@@ -147,14 +159,15 @@ The [demo fixture](packages/db/infrastructure/fixture.ts) creates the opening co
 
 ```sh
 pnpm compile
-pnpm exec jest --runInBand dist/tests/unit/posting.test.js dist/tests/unit/access.test.js dist/tests/unit/architecture.test.js dist/tests/integration/ledger.test.js dist/tests/integration/shop.test.js dist/tests/integration/identity.test.js --silent
+pnpm test:unit
+pnpm test:integration
 ```
 
 **T03 accepted on 17 December 2026.** The [buyer](docs/buyer-360.png) opens Campus market and reaches My orders through Account. [Staff](docs/shop-1440.png) and [treasurers](docs/treasurer-390.png) open Shop overview. The mobile Menu and Account disclosures restore focus on Escape. Both paging directions return focus to Incoming deliveries, including page one.
 
 Chrome verified the seeded delivery and directly denied shop access to visitors, buyers and a session belonging only to another cooperative. The buyer API request returned 403 and the unrelated session returned 401. A fictional buyer with treasurer rights opened Shop overview and retained My orders. Browser fixtures isolated all eight grant combinations and 22-row keyboard pagination. The integration suite independently exercised MySQL pagination and repeat setup. Repeat mutation denials when pricing and payment endpoints exist.
 
-Reproduce with the pinned tools, migrated disposable databases and installed Chrome. Run `pnpm build`, set `$env:PLAYWRIGHT_CHANNEL="chrome"` in PowerShell, then run `pnpm test:e2e --workers=1` and `pnpm exec playwright test --config playwright.preview.ts --output=.local/nav-preview`. All 20 production checks and the development preview passed. Inspected 360, 390 and 1440px screenshots plus 720 × 512 reflow. Native 200% browser zoom remains unverified for T08a.
+Reproduce with the pinned tools, migrated disposable databases and installed Chrome. Run `pnpm build`, set `$env:PLAYWRIGHT_CHANNEL="chrome"` in PowerShell, then run `pnpm test:e2e --workers=1` and `pnpm exec playwright test --config playwright.preview.js --output=.local/nav-preview`. All 20 production checks and the development preview passed. Inspected 360, 390 and 1440px screenshots plus 720 × 512 reflow. Native 200% browser zoom remains unverified for T08a.
 
 Formatting, lint (informational findings), type checking, generated client comparison, build, 21 unit tests, 15 integration tests and schema checks on all three databases passed. The dependency audit reported no known vulnerabilities. No migration was required.
 

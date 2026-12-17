@@ -2,6 +2,7 @@ mod catalogue;
 mod counts;
 mod goods;
 mod identity;
+mod limits;
 mod shop;
 use crate::domain::*;
 use axum::{
@@ -16,7 +17,6 @@ use serde_json::{Value as V, json};
 use sha2::{Digest, Sha256};
 use sqlx::{MySqlConnection as Db, MySqlPool, Row, query as q, query_scalar as scalar};
 use std::{
-    collections::HashMap,
     env,
     sync::{Arc, Mutex},
     time::Instant,
@@ -84,7 +84,7 @@ struct App {
     pool: MySqlPool,
     origin: String,
     secret: [u8; 32],
-    limits: Mutex<HashMap<String, Vec<Instant>>>,
+    limits: Mutex<limits::Limits>,
     google: String,
     hashing: tokio::sync::Semaphore,
 }
@@ -107,6 +107,14 @@ pub async fn run() {
         google: env::var("GOOGLE_CLIENT_ID").unwrap_or_default(),
         hashing: tokio::sync::Semaphore::new(2),
     });
+    let weak = Arc::downgrade(&state);
+    tokio::spawn(async move {
+        loop {
+            tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+            let Some(app) = weak.upgrade() else { break };
+            app.limits.lock().unwrap().expire(Instant::now());
+        }
+    });
     let router = Router::new().fallback(handle).with_state(state);
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", port))
         .await
@@ -123,11 +131,15 @@ async fn handle(
     uri: Uri,
     headers: HeaderMap,
     Query(params): Query<Vec<(String, String)>>,
-    body: Bytes,
+    body: std::result::Result<Bytes, axum::extract::rejection::BytesRejection>,
 ) -> Response {
     let start = Instant::now();
     let request = id();
-    let mut response = match dispatch(&app, &method, uri.path(), &headers, params, body).await {
+    let result = match body {
+        Ok(bytes) => dispatch(&app, &method, uri.path(), &headers, params, bytes).await,
+        Err(_) => Err(err(413, "BODY_TOO_LARGE")),
+    };
+    let mut response = match result {
         Ok(response) => response,
         Err(Failure(status, code, fields)) => (
             StatusCode::from_u16(status).unwrap(),
