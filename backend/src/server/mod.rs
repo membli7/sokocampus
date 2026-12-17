@@ -1,11 +1,13 @@
 mod basket;
 mod catalogue;
 mod counts;
+mod expenses;
 mod goods;
 mod identity;
 mod limits;
 mod orders;
 mod queue;
+mod reports;
 mod shop;
 mod slots;
 use crate::domain::*;
@@ -208,7 +210,7 @@ async fn dispatch(
         (
             "GET",
             "orders" | "receipt" | "basket" | "shop/incoming" | "shop/products" | "shop/slots"
-            | "shop/counts" | "shop/queue",
+            | "shop/counts" | "shop/queue" | "shop/report",
         ) => {
             let mut conn = db.acquire().await?;
             let actor = browser.require(&mut conn).await?;
@@ -235,6 +237,7 @@ async fn dispatch(
                 ));
             }
             match path {
+                "shop/report" => reports::read(&mut conn, &params, actor.has("TREASURER")).await,
                 "orders" => {
                     Ok(Json(orders::list(&mut conn, &actor.id, cursor).await?).into_response())
                 }
@@ -269,7 +272,7 @@ async fn dispatch(
         (
             "POST",
             "identity" | "orders" | "basket" | "shop/products" | "shop/slots" | "shop/counts"
-            | "shop/queue" | "shop/receiving",
+            | "shop/queue" | "shop/receiving" | "shop/expenses",
         ) => {
             browser.verify(app, headers)?;
             let input: V = serde_json::from_slice(&body).map_err(|_| invalid())?;

@@ -88,7 +88,7 @@ export function Money({ amount }) {
   const [whole, fraction] = amount.split(".");
   return (
     <span className="money">
-      KSh {BigInt(whole ?? 0).toLocaleString("en-US")}.{fraction ?? "00"}
+      KSh {whole === "-0" ? "-0" : BigInt(whole ?? 0).toLocaleString("en-US")}.{fraction ?? "00"}
     </span>
   );
 }

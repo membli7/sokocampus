@@ -39,6 +39,7 @@ pub(super) async fn write(app: &App, browser: &Browser, path: &str, b: &V) -> Re
     let mut tx = app.pool.begin().await?;
     let actor = browser.locked(&mut tx).await?;
     let (op, role, payload) = match path {
+        "shop/expenses" => expenses::parse(b)?,
         "shop/queue" => queue::parse(b)?,
         "orders" => orders::parse(b)?,
         "basket" => basket::parse(b)?,
@@ -52,14 +53,14 @@ pub(super) async fn write(app: &App, browser: &Browser, path: &str, b: &V) -> Re
     }
     let key = digest(uuid(b, "key")?);
     let goods = path == "shop/receiving";
-    let preview = goods && b.get("confirmation").is_none();
+    let preview = (goods || op == "expense") && b.get("confirmation").is_none();
     let fingerprint = if op == "queue" && payload["action"] == "collect" {
         let key = ring::hmac::Key::new(ring::hmac::HMAC_SHA256, &app.receipt_key);
         hex::encode(ring::hmac::sign(
             &key,
             format!("queue:{}", payload).as_bytes(),
         ))
-    } else if goods {
+    } else if goods || op == "expense" {
         digest(json!([payload.to_string(), b["confirmation"]]).to_string())
     } else {
         digest(payload.to_string())
@@ -69,7 +70,8 @@ pub(super) async fn write(app: &App, browser: &Browser, path: &str, b: &V) -> Re
         key,
         fingerprint,
     };
-    if goods || matches!(path, "orders" | "shop/queue") || op == "stock-approve" {
+    if goods || op == "expense" || matches!(path, "orders" | "shop/queue") || op == "stock-approve"
+    {
         q("SELECT cooperativeId FROM Fund WHERE cooperativeId='campus' FOR UPDATE")
             .fetch_optional(&mut *tx)
             .await?;
@@ -92,6 +94,7 @@ pub(super) async fn write(app: &App, browser: &Browser, path: &str, b: &V) -> Re
         }
     }
     let outcome = match path {
+        "shop/expenses" => expenses::save(&mut tx, &cmd, &payload, b).await?,
         "shop/queue" => queue::save(&mut tx, &cmd, &payload, app).await?,
         "orders" => orders::save(&mut tx, &cmd, &payload, &app.receipt_key).await?,
         "basket" => basket::save(&mut tx, &cmd, &payload).await?,
@@ -153,6 +156,18 @@ pub async fn post(
             "UPDATE Fund SET inventory=inventory-CAST(? AS DECIMAL(18,2)) WHERE cooperativeId='campus' AND inventory>=CAST(? AS DECIMAL(18,2))",
             "cost-",
         ),
+        "expense" => (
+            "operatingExpense",
+            "cash",
+            "UPDATE Fund SET cash=cash-CAST(? AS DECIMAL(18,2)) WHERE cooperativeId='campus' AND cash-deposits>=CAST(? AS DECIMAL(18,2))",
+            "expense-",
+        ),
+        "expenseReversal" => (
+            "cash",
+            "operatingExpense",
+            "UPDATE Fund SET cash=cash+CAST(? AS DECIMAL(18,2)) WHERE cooperativeId='campus' AND CAST(? AS DECIMAL(18,2))>0",
+            "expense-reversal-",
+        ),
         "loss" => (
             "inventoryLoss",
             "inventory",
@@ -166,13 +181,19 @@ pub async fn post(
     }
     let value = money(amount);
     let mut update = q(update).bind(&value).bind(&value);
-    if !matches!(kind, "loss" | "deposit" | "sale" | "cost") {
+    if !matches!(
+        kind,
+        "loss" | "deposit" | "sale" | "cost" | "expense" | "expenseReversal"
+    ) {
         update = update.bind(&value)
     }
     if update.execute(&mut *db).await?.rows_affected() != 1 {
         return Err(conflict("INSUFFICIENT_BALANCE"));
     }
-    let reversal: Option<String> = if kind == "refund" {
+    let reversal: Option<String> = if kind == "expenseReversal" {
+        Some(scalar("SELECT id FROM Journal WHERE cooperativeId='campus' AND kind='expense' AND source=? AND amount=CAST(? AS DECIMAL(18,2))")
+        .bind(source).bind(&value).fetch_one(&mut *db).await?)
+    } else if kind == "refund" {
         let original = scalar(
             "SELECT j.id FROM Journal j
              JOIN PaymentEvent p ON p.cooperativeId=j.cooperativeId AND p.journalId=j.id
