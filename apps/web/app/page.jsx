@@ -1,6 +1,7 @@
 "use client";
 import { usePanelFocus } from "./use-panel-focus";
 import { useEffect, useState, useRef } from "react";
+import { Orders } from "./orders";
 import { Shop } from "./products";
 import { BuyerMarket } from "./buyer-market";
 import { Market } from "./market";
@@ -13,9 +14,6 @@ const labels = {
   MEMBER: "Member",
   TREASURER: "Treasurer",
   STAFF: "Shop staff",
-};
-const emptyStates = {
-  "My orders": "Order history is not available yet. You can still browse campus produce.",
 };
 const market = "Campus market";
 const messages = {
@@ -237,6 +235,8 @@ export default function Page() {
               )
             ) : !user && !error ? (
               <output id="workspace-title">Checking permissions…</output>
+            ) : view === "My orders" && buyer ? (
+              <Orders key={user.username} csrf={user.csrf} />
             ) : shop && allowed(view) ? (
               <Shop
                 key={user?.username}
@@ -250,15 +250,13 @@ export default function Page() {
               <div className="panel stack">
                 <h2 id="workspace-title">{shop ? "Shop overview" : "Order history"}</h2>
                 <Empty>
-                  {allowed(view)
-                    ? emptyStates[view]
-                    : shop
-                      ? signed
-                        ? "Only shop staff and treasurers can view this workspace."
-                        : "Sign in with a staff or treasurer account to manage the shop."
-                      : signed
-                        ? "This account does not have access to this area."
-                        : "Sign in with an account that has access to this area."}
+                  {shop
+                    ? signed
+                      ? "Only shop staff and treasurers can view this workspace."
+                      : "Sign in with a staff or treasurer account to manage the shop."
+                    : signed
+                      ? "This account does not have access to this area."
+                      : "Sign in with an account that has access to this area."}
                 </Empty>
                 <a href="/">Back to Campus market</a>
               </div>

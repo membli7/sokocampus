@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "@soko/client";
 import { Alert, Button, Field, Money, Status } from "@soko/ui";
+import { Checkout, Receipt } from "./orders";
 import { Market } from "./market";
 
 const path = "/api/v1/basket";
@@ -25,7 +26,7 @@ const formatter = new Intl.DateTimeFormat("en-KE", {
 function windowLabel(slot) {
   return formatter.formatRange(new Date(slot.startsAt), new Date(slot.endsAt));
 }
-function Hold({ hold, deadline, send, busy }) {
+function Hold({ hold, deadline, send, busy, csrf, complete, total }) {
   const [now, tick] = useState(Date.now);
   useEffect(() => {
     const timer = setInterval(() => tick(Date.now()), 1000);
@@ -37,12 +38,15 @@ function Hold({ hold, deadline, send, busy }) {
       <strong>{windowLabel(hold)} · Nairobi time</strong>
       <p>Campus cooperative shop · No payment taken</p>
       {seconds > 0 ? (
-        <div className="actions">
-          <Status>Reserved</Status>
-          <strong role="timer">
-            {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")} remaining
-          </strong>
-        </div>
+        <>
+          <div className="actions">
+            <Status>Reserved</Status>
+            <strong role="timer">
+              {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")} remaining
+            </strong>
+          </div>
+          <Checkout csrf={csrf} orderId={hold.orderId} total={total} complete={complete} />
+        </>
       ) : (
         <>
           <Alert>Hold expired. Your items are still in the basket.</Alert>
@@ -204,6 +208,7 @@ export function BuyerMarket({ csrf }) {
   const [view, show] = useState();
   const [busy, wait] = useState(false);
   const [pages, navigate] = useState([]);
+  const [paid, receipt] = useState();
   const [message, announce] = useState("");
   const [error, fail] = useState("");
   const [revision, refresh] = useState(0);
@@ -233,8 +238,23 @@ export function BuyerMarket({ csrf }) {
     navigate([]);
     refresh((n) => n + 1);
   }
+  function complete({ orderId, state }) {
+    heading.current.focus();
+    fail("");
+    receipt(state === "PAID" ? orderId : null);
+    announce(
+      {
+        PAID: "Simulated payment received.",
+        CANCELLED: "Hold cancelled. Your basket is saved.",
+        EXPIRED: "Hold expired. Choose another time.",
+        FAILED: "Simulated payment failed. Choose a new pickup time to retry.",
+      }[state],
+    );
+    reload();
+  }
   async function send(input) {
     if (busy) return;
+    receipt(null);
     const fingerprint = JSON.stringify(input);
     if (pending.current?.fingerprint !== fingerprint)
       pending.current = { fingerprint, key: crypto.randomUUID() };
@@ -298,14 +318,17 @@ export function BuyerMarket({ csrf }) {
             Refresh basket
           </button>
         </div>
-        {message && <Alert>{message}</Alert>}
+        {message && <Alert error={message.startsWith("Simulated payment failed")}>{message}</Alert>}
+        {paid && <Receipt key={paid} orderId={paid} success />}
         {error && <Alert error>{error}</Alert>}
         {view === null ? (
           <Alert error>Could not load your basket. Refresh or sign in again.</Alert>
         ) : !view ? (
           <output>Loading basket…</output>
         ) : !view.items.length ? (
-          <p>Add produce below to choose a pickup time.</p>
+          paid ? null : (
+            <p>Add produce below to choose a pickup time.</p>
+          )
         ) : (
           <div className="basket-review">
             <div className="stack">
@@ -326,7 +349,15 @@ export function BuyerMarket({ csrf }) {
               </div>
             </div>
             {view.hold ? (
-              <Hold hold={view.hold} deadline={view.deadline} send={send} busy={busy} />
+              <Hold
+                csrf={csrf}
+                complete={complete}
+                total={view.total}
+                hold={view.hold}
+                deadline={view.deadline}
+                send={send}
+                busy={busy}
+              />
             ) : dirty ? (
               <output>Select Update to recalculate the total before choosing a pickup time.</output>
             ) : (

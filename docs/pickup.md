@@ -27,6 +27,6 @@ An authorised local operator should inspect the linked records, fix the cause, t
 
 ## Verification
 
-Run `pnpm test:integration` and, after `pnpm build`, `pnpm test:e2e --workers=1`. The pickup integration fixture moves deadlines and lease timestamps in disposable MySQL to simulate a stopped worker, a crashed claim and retries without changing the system clock. The browser fixture simulates a full slot and verifies a capacity increase. These are synthetic tests. Payment races and exact payment deadline checks remain in T05.3.
+Run `pnpm test:integration` and, after `pnpm build`, `pnpm test:e2e --workers=1`. The pickup integration fixture moves deadlines and lease timestamps in disposable MySQL to simulate a stopped worker, a crashed claim and retries without changing the system clock. The browser fixture simulates a full slot and verifies a capacity increase. These are synthetic tests. The [checkout tests](checkout.md) cover payment races and the exact expiry boundary.
 
 On the small integration database, EXPLAIN used the cooperative/start index for future slots and the cooperative prefix of the primary key with filesort for the combined due/expired lease query. Recheck that plan under representative queue load before scaling.

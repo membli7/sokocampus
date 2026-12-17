@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { setup } from "../support/supply.js";
-test("buyer reviews stock and price, reserves and returns to the basket after timeout", async ({
+test("buyer reviews stock, recovers after timeout and failure, pays and refunds", async ({
   page,
 }, info) => {
   test.setTimeout(60000);
@@ -112,6 +112,63 @@ test("buyer reviews stock and price, reserves and returns to the basket after ti
     await basket.getByText("Choose another time").click();
     await expect(basket.getByLabel(/Quantity for/)).toHaveValue("3");
     await expect(tile.getByText("40 available")).toBeVisible();
+    expect((await db.batch.findUniqueOrThrow({ where: key(batch.id) })).reserved).toBe(0);
+    async function reserve() {
+      await pickup.check();
+      await basket.getByRole("button", { name: /Reserve for/ }).click();
+      await expect(basket.getByRole("timer")).toBeVisible();
+    }
+    await reserve();
+    await basket.getByText("Cancel hold", { exact: true }).click();
+    await basket.getByText("Confirm cancellation").click();
+    await expect(basket.getByText(/Hold cancelled/)).toBeVisible();
+    await reserve();
+    await basket.getByText("Simulate failed payment").click();
+    await expect(basket.getByRole("alert")).toContainText("payment failed");
+    await expect(basket.getByLabel(/Quantity for/)).toHaveValue("3");
+    await reserve();
+    await basket.screenshot({ path: info.outputPath("checkout.png") });
+    const pay = basket.getByRole("button", { name: /Simulate payment of/ });
+    await expect(pay).toContainText("1,081.50");
+    await page.route(
+      "**/api/v1/orders",
+      async (route) => {
+        const response = await route.fetch();
+        expect(response.status()).toBe(200);
+        await route.abort();
+      },
+      { times: 1 },
+    );
+    await pay.click();
+    await expect(basket.getByRole("alert")).toContainText("Result unknown");
+    await pay.press("Enter");
+    const receipt = page.getByRole("region", { name: "Payment receipt" });
+    await expect(receipt.getByText("Simulated M-Pesa receipt")).toBeVisible();
+    await expect(receipt.getByText("Show collection code")).toBeVisible();
+    await receipt.screenshot({ path: info.outputPath("receipt.png") });
+    await receipt.getByText("Show collection code").click();
+    const shown = await receipt.getByLabel("Private collection code").count();
+    await receipt.getByText("Hide collection code").click();
+    expect(shown).toBe(1);
+    await receipt.getByText("View my order").click();
+    await expect(page.getByRole("heading", { name: "My orders" })).toBeVisible();
+    await expect(receipt.getByText("Show collection code")).toBeVisible();
+    const order = page.locator(".order-history").filter({ hasText: "Paid · Awaiting packing" });
+    await order.getByText("Cancel order", { exact: true }).click();
+    await order.getByText("Keep order").click();
+    await order.getByText("Cancel order", { exact: true }).click();
+    await order.getByRole("button", { name: /Confirm refund of/ }).click();
+    await expect(page.getByText("Order cancelled. Simulated refund recorded.")).toBeVisible();
+    await expect(receipt.getByText("Simulated refund", { exact: true })).toBeVisible();
+    await expect(receipt.getByText(/collection code invalidated/i)).toBeVisible();
+    await expect(receipt.getByText("Show collection code")).toHaveCount(0);
+    await page
+      .locator(".order-history")
+      .filter({ hasText: "Cancelled · Refunded" })
+      .screenshot({ path: info.outputPath("refunded.png") });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true,
+    );
     expect((await db.batch.findUniqueOrThrow({ where: key(batch.id) })).reserved).toBe(0);
   } finally {
     await db.listing.update({ where: key(listing.id), data: { published: false } });

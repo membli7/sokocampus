@@ -64,3 +64,28 @@
   padding-top: 16px;
   border-top: 1px solid var(--line);
 }
+.receipt,
+.order-history {
+  overflow-wrap: anywhere;
+}
+.receipt h3 {
+  font-weight: 700;
+  font-size: 20px;
+}
+.receipt {
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+}
+.collection-code {
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  font-variant-numeric: tabular-nums;
+}
+button.quiet.danger {
+  color: var(--accent);
+  border: 1px solid currentColor;
+}
+.order-history > .actions > .money {
+  margin-left: auto;
+}

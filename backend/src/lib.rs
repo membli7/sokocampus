@@ -14,20 +14,40 @@ pub async fn connect() -> MySqlPool {
             ),
         "Expected local SokoCampus database"
     );
+    // Never take clock values from a request. Only the disposable integration
+    // process can freeze its own sessions for exact deadline tests.
+    let clock = env::var("SOKO_TEST_NOW")
+        .ok()
+        .filter(|v| !v.is_empty())
+        .map(|v| {
+            assert!(cfg!(debug_assertions) && options.get_database() == Some("soko_integration"));
+            let seconds = v.parse::<i64>().expect("invalid integration clock");
+            assert!((1..=2147483647).contains(&seconds));
+            seconds
+        });
     MySqlPoolOptions::new()
         .max_connections(10)
         .acquire_timeout(Duration::from_secs(4))
-        .after_connect(|c, _| {
+        .after_connect(move |c, _| {
             Box::pin(async move {
                 sqlx::query("SET SESSION TRANSACTION ISOLATION LEVEL READ COMMITTED")
                     .execute(&mut *c)
                     .await?;
-                sqlx::query("SET time_zone='+00:00'").execute(c).await?;
+                sqlx::query("SET time_zone='+00:00'")
+                    .execute(&mut *c)
+                    .await?;
+                if let Some(seconds) = clock {
+                    sqlx::query("SET SESSION timestamp=?")
+                        .bind(seconds)
+                        .execute(c)
+                        .await?;
+                }
                 Ok(())
             })
         })
         .connect_lazy_with(options)
 }
+pub mod checkout;
 pub mod domain;
 pub mod outbox;
 pub mod pickup;

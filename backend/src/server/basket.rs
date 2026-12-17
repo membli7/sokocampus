@@ -40,7 +40,7 @@ async fn available(db: &mut Db, listing: &str) -> Result<i64> {
     .await?)
 }
 
-async fn lines(db: &mut Db, buyer: &str, order: Option<&str>) -> Result<V> {
+pub(super) async fn lines(db: &mut Db, buyer: &str, order: Option<&str>) -> Result<V> {
     let rows = q("SELECT x.listingId,x.quantity,CAST(x.price AS CHAR),
  COALESCE(p.marketName,p.name),COALESCE(p.marketUnit,p.unit),COALESCE(p.marketGrade,p.grade)
  FROM (

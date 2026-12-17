@@ -218,7 +218,7 @@ Seven migrations applied on an empty MySQL database and existing local databases
 
 ### T05 — Slots, checkout and simulated payment
 
-- [ ] After T04, build slot management and the transactional outbox with leased worker processing before taking reservations. Let signed-in buyers add, change and remove basket items. Recalculate quantities, prices and totals on the server. Implement stock and slot holds, simulated success and failure, expiry, buyer order history, private receipt retrieval, cancellation and refund. Provide a controlled test clock and a documented way to process due jobs.
+- [x] After T04, build slot management and the transactional outbox with leased worker processing before taking reservations. Let signed-in buyers add, change and remove basket items. Recalculate quantities, prices and totals on the server. Implement stock and slot holds, simulated success and failure, expiry, buyer order history, private receipt retrieval, cancellation and refund. Provide a controlled test clock and a documented way to process due jobs.
 
 **Screen** — Keep quantity, line totals and pickup details visible while the buyer chooses a slot. Show remaining time on a hold. Mark full slots with text. Before payment show the final amount and simulation label. On success display a receipt with order reference, pickup instructions and “View my order”. If a hold expires, keep the basket and let the buyer select another time.
 
@@ -236,7 +236,13 @@ Passed formatting, lint with informational findings, type checking, contract com
 
 Inspected price review at [360px](docs/basket-360.png) and [1440px](docs/basket-1440.png) and the [phone](docs/hold-360.png) and [desktop](docs/hold-1440.png) countdown. The browser fixture changed KSh 350 to KSh 360.50 per box. Reserving three boxes held KSh 1,081.50 of produce and reduced availability from 40 to 37. Advancing the disposable order deadline restored 40 available and kept three in the basket. No payment or user trial occurred.
 
-Passed 7 Rust tests, 26 Jest unit tests, 23 integration tests and 30 Chrome checks with one worker. Format, lint (informational findings), type checking, contract, build and all three schema comparisons passed. The pnpm audit found no known vulnerabilities. Native 200% zoom and load trials remain open. T05 remains open for T05.3 payment, cancellation, refund and order history.
+Passed 7 Rust tests, 26 Jest unit tests, 23 integration tests and 30 Chrome checks with one worker. Format, lint (informational findings), type checking, contract, build and all three schema comparisons passed. The pnpm audit found no known vulnerabilities. Native 200% zoom and load trials remain open. T05.3 remained pending at this stage.
+
+**T05.3 verified 17 December 2026.** [Checkout and My orders](docs/checkout.md) cover simulated success and failure, retries, private receipts, cancellation, refunds and pickup reminders. Verified the exact deadline with the worker stopped, concurrent expiry, replay, owner isolation, rollback and one linked refund and release. No migration required.
+
+Case D reserved 30 of 40 boxes at KSh 350. Cash rose from KSh 5,000 to KSh 15,500 with KSh 10,500 in deposits, KSh 5,000 spendable and no sales or cost of goods sold. The fixture posting adapter rejected a KSh 5,001 expense. Refund restored KSh 5,000 cash, zero deposits and 40 available boxes.
+
+Passed 9 Rust, 26 Jest unit, 24 integration and 30 Chrome tests. Inspected checkout, receipt and refund at 360 and 1440 px. Format, lint, type checks, contract, build, schema checks and pnpm audit passed. MySQL EXPLAIN used the cooperative and buyer history index for newest-first order IDs. Native 200% zoom, load tests and human trials remain open.
 
 ### T06 — Pickup and handover
 

@@ -14,6 +14,7 @@ function stop(code) {
 function start(args, web = false) {
   const env = { ...process.env, API_PORT, WEB_PORT, GOOGLE_CLIENT_ID };
   if (web) {
+    Reflect.deleteProperty(env, "RECEIPT_KEY");
     Reflect.deleteProperty(env, "DATABASE_URL");
     Reflect.deleteProperty(env, "MYSQL_PASSWORD");
     Reflect.deleteProperty(env, "MYSQL_ROOT_PASSWORD");

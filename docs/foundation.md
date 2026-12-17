@@ -18,7 +18,7 @@ pnpm dev
 
 If Chrome is already installed, you can skip the Chromium download and run `$env:PLAYWRIGHT_CHANNEL = "chrome"` in PowerShell before `pnpm test:e2e`.
 
-Run `env:init` once. It generates two random passwords from [.env.example](../.env.example) and refuses to overwrite an existing `.env`. Keep this file private. The app password accepts 16 to 128 letters, digits, hyphens or underscores. The MySQL image reads the passwords and [init.sql](../prisma/init.sql) on first volume initialization. Preserve the same credentials on subsequent starts.
+Run `env:init` once. It generates two random passwords and a random 32-byte receipt key from [.env.example](../.env.example) and refuses to overwrite an existing `.env`. Keep this file private. On upgrades from before checkout, run `pnpm receipt:key` once to add the missing `RECEIPT_KEY` to the ignored `.env`. It preserves an existing valid key. Restore the original key with any database backup. Generating a replacement prevents retrieval of existing collection codes. The app password accepts 16 to 128 letters, digits, hyphens or underscores. The MySQL image reads the passwords and [init.sql](../prisma/init.sql) on first volume initialization. Preserve the same credentials on subsequent starts.
 
 Open [SokoCampus](http://127.0.0.1:3100) and choose **Check connection**. The browser uses the generated client and a same-origin Next.js route. The Rust API reads the migrated heartbeat table through SQLx. A successful check displays **API and database connected.** If it fails, check MySQL readiness, the migration status and the API port, then choose **Check again**.
 

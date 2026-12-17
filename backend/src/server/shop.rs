@@ -35,10 +35,11 @@ pub struct Command<'a> {
     pub key: String,
     pub fingerprint: String,
 }
-pub(super) async fn write(pool: &MySqlPool, browser: &Browser, path: &str, b: &V) -> Result<V> {
-    let mut tx = pool.begin().await?;
+pub(super) async fn write(app: &App, browser: &Browser, path: &str, b: &V) -> Result<V> {
+    let mut tx = app.pool.begin().await?;
     let actor = browser.locked(&mut tx).await?;
     let (op, role, payload) = match path {
+        "orders" => orders::parse(b)?,
         "basket" => basket::parse(b)?,
         "shop/products" => catalogue::parse(b)?,
         "shop/slots" => slots::parse(b)?,
@@ -61,7 +62,7 @@ pub(super) async fn write(pool: &MySqlPool, browser: &Browser, path: &str, b: &V
         key,
         fingerprint,
     };
-    if goods || op == "stock-approve" {
+    if goods || path == "orders" || op == "stock-approve" {
         q("SELECT cooperativeId FROM Fund WHERE cooperativeId='campus' FOR UPDATE")
             .fetch_optional(&mut *tx)
             .await?;
@@ -84,6 +85,7 @@ pub(super) async fn write(pool: &MySqlPool, browser: &Browser, path: &str, b: &V
         }
     }
     let outcome = match path {
+        "orders" => orders::save(&mut tx, &cmd, &payload, &app.receipt_key).await?,
         "basket" => basket::save(&mut tx, &cmd, &payload).await?,
         "shop/products" => catalogue::save(&mut tx, &cmd, &payload).await?,
         "shop/slots" => slots::save(&mut tx, &cmd, &payload).await?,
@@ -119,6 +121,18 @@ pub async fn post(
             "UPDATE Fund SET cash=cash+CAST(? AS DECIMAL(18,2)),advances=advances-CAST(? AS DECIMAL(18,2)) WHERE cooperativeId='campus' AND advances>=CAST(? AS DECIMAL(18,2))",
             "goods-",
         ),
+        "deposit" => (
+            "cash",
+            "deposits",
+            "UPDATE Fund SET cash=cash+CAST(? AS DECIMAL(18,2)),deposits=deposits+CAST(? AS DECIMAL(18,2)) WHERE cooperativeId='campus'",
+            "deposit-",
+        ),
+        "refund" => (
+            "deposits",
+            "cash",
+            "UPDATE Fund SET deposits=deposits-CAST(? AS DECIMAL(18,2)),cash=cash-CAST(? AS DECIMAL(18,2)) WHERE cooperativeId='campus' AND LEAST(cash,deposits)>=CAST(? AS DECIMAL(18,2))",
+            "refund-",
+        ),
         "loss" => (
             "inventoryLoss",
             "inventory",
@@ -132,14 +146,46 @@ pub async fn post(
     }
     let value = money(amount);
     let mut update = q(update).bind(&value).bind(&value);
-    if kind != "loss" {
+    if !matches!(kind, "loss" | "deposit") {
         update = update.bind(&value)
     }
     if update.execute(&mut *db).await?.rows_affected() != 1 {
         return Err(conflict("INSUFFICIENT_BALANCE"));
     }
+    let reversal: Option<String> = if kind == "refund" {
+        let original = scalar(
+            "SELECT j.id FROM Journal j
+             JOIN PaymentEvent p ON p.cooperativeId=j.cooperativeId AND p.journalId=j.id
+             WHERE j.cooperativeId='campus' AND j.source=? AND j.kind='deposit'
+             AND p.orderId=? AND p.kind='SUCCESS'
+             AND p.amount=j.amount AND j.amount=CAST(? AS DECIMAL(18,2))",
+        )
+        .bind(source)
+        .bind(source)
+        .bind(&value)
+        .fetch_optional(&mut *db)
+        .await?
+        .ok_or_else(|| conflict("REVIEW_REQUIRED"))?;
+        Some(original)
+    } else {
+        None
+    };
     let entry = id();
-    q("INSERT INTO Journal(id,cooperativeId,actorId,source,kind,debit,credit,amount,requestHash,fingerprint) VALUES (?,'campus',?,?,?,?,?,?,?,?)")
- .bind(&entry).bind(cmd.actor).bind(source).bind(kind).bind(debit).bind(credit).bind(&value).bind(digest(format!("{prefix}{}",cmd.key))).bind(digest(json!([source,value,cmd.fingerprint]).to_string())).execute(db).await?;
+    q(
+        "INSERT INTO Journal(id,cooperativeId,actorId,source,kind,debit,credit,amount,
+       requestHash,fingerprint,reversalOf) VALUES (?,'campus',?,?,?,?,?,?,?,?,?)",
+    )
+    .bind(&entry)
+    .bind(cmd.actor)
+    .bind(source)
+    .bind(kind)
+    .bind(debit)
+    .bind(credit)
+    .bind(&value)
+    .bind(digest(format!("{prefix}{}", cmd.key)))
+    .bind(digest(json!([source, value, cmd.fingerprint]).to_string()))
+    .bind(reversal)
+    .execute(db)
+    .await?;
     Ok(entry)
 }

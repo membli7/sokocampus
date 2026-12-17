@@ -4,6 +4,7 @@ mod counts;
 mod goods;
 mod identity;
 mod limits;
+mod orders;
 mod shop;
 mod slots;
 use crate::domain::*;
@@ -85,6 +86,7 @@ fn fields(body: &V, allowed: &[&str]) -> Result<()> {
 struct App {
     pool: MySqlPool,
     origin: String,
+    receipt_key: [u8; 32],
     secret: [u8; 32],
     limits: Mutex<limits::Limits>,
     google: String,
@@ -104,6 +106,10 @@ pub async fn run() {
     let state = Arc::new(App {
         pool: crate::connect().await,
         origin: format!("http://127.0.0.1:{web}"),
+        receipt_key: hex::decode(env::var("RECEIPT_KEY").expect("RECEIPT_KEY required"))
+            .ok()
+            .and_then(|v| v.try_into().ok())
+            .expect("Invalid RECEIPT_KEY"),
         secret: rand::random(),
         limits: Mutex::default(),
         google: env::var("GOOGLE_CLIENT_ID").unwrap_or_default(),
@@ -198,11 +204,15 @@ async fn dispatch(
                 .map_err(|_| err(503, "MARKET_UNAVAILABLE"))?,
         )
         .into_response()),
-        ("GET", "basket" | "shop/incoming" | "shop/products" | "shop/slots" | "shop/counts") => {
+        (
+            "GET",
+            "orders" | "receipt" | "basket" | "shop/incoming" | "shop/products" | "shop/slots"
+            | "shop/counts",
+        ) => {
             let mut conn = db.acquire().await?;
             let actor = browser.require(&mut conn).await?;
             let allowed = match path {
-                "basket" => actor.has("BUYER"),
+                "orders" | "receipt" | "basket" => actor.has("BUYER"),
                 "shop/slots" => actor.has("STAFF"),
                 _ => actor.has("STAFF") || actor.has("TREASURER"),
             };
@@ -224,6 +234,23 @@ async fn dispatch(
                 ));
             }
             match path {
+                "orders" => {
+                    Ok(Json(orders::list(&mut conn, &actor.id, cursor).await?).into_response())
+                }
+                "receipt" => {
+                    let order = params
+                        .iter()
+                        .find(|(k, _)| k == "orderId")
+                        .map(|(_, v)| v.as_str())
+                        .ok_or_else(invalid)?;
+                    if params.len() != 1 || order.len() != 36 || Uuid::parse_str(order).is_err() {
+                        return Err(invalid());
+                    }
+                    Ok(
+                        Json(orders::receipt(&mut conn, &actor.id, order, &app.receipt_key).await?)
+                            .into_response(),
+                    )
+                }
                 "basket" => {
                     Ok(Json(basket::read(&mut conn, &actor.id, cursor).await?).into_response())
                 }
@@ -237,7 +264,7 @@ async fn dispatch(
         }
         (
             "POST",
-            "identity" | "basket" | "shop/products" | "shop/slots" | "shop/counts"
+            "identity" | "orders" | "basket" | "shop/products" | "shop/slots" | "shop/counts"
             | "shop/receiving",
         ) => {
             browser.verify(app, headers)?;
@@ -245,7 +272,7 @@ async fn dispatch(
             if path == "identity" {
                 return browser.command(app, input).await;
             }
-            Ok(Json(shop::write(db, &browser, path, &input).await?).into_response())
+            Ok(Json(shop::write(app, &browser, path, &input).await?).into_response())
         }
         _ => Err(not_found()),
     }

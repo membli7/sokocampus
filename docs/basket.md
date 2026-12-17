@@ -20,7 +20,7 @@ Unknown fields including totals and owner IDs return 400. Missing sessions or bu
 
 The buyer account lock serialises basket changes and limits the buyer to one active hold. A reservation checks for a held order, conditionally claims the reviewed future slot and locks listings in ID order. It verifies the review fingerprint against server data, locks candidate batches in ID order and allocates by receipt time with batch ID as the tie-breaker. Blocked batches are excluded. Each allocation carries the cost and extra cents left after prior consumption, losses and other reservations. Reservation increases reserved quantity while on-hand stays unchanged.
 
-The HELD order, lines, reservations, movements, slot commitment, idempotent result and expiry job commit together. Failure rolls everything back. No journal entry is made. The database sets expiry to the earlier of 15 minutes or pickup start. The timer is advisory. The [worker](pickup.md) and buyer expiry command lock the same order. The basket persists through expiry. Payment and voluntary cancellation follow in T05.3.
+The HELD order, lines, reservations, movements, slot commitment, idempotent result and expiry job commit together. Failure rolls everything back. No journal entry is made. The database sets expiry to the earlier of 15 minutes or pickup start. The timer is advisory. The [worker](pickup.md) and buyer expiry command lock the same order. The basket persists through expiry. See [checkout](checkout.md) for payment, cancellation and refund rules.
 
 ## Query plans
 

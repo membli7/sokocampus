@@ -35,6 +35,18 @@ pub(crate) async fn expire(db: &mut Db, source: &str) -> Result<()> {
     .fetch_one(&mut *db)
     .await?;
     require(started == 1 || order.get::<i64, _>(3) == 1)?;
+    release(db, source, &buyer, &slot, "HELD", "EXPIRED").await
+}
+
+// Caller holds the order lock and has validated the state transition.
+pub(crate) async fn release(
+    db: &mut Db,
+    source: &str,
+    buyer: &str,
+    slot: &str,
+    from: &str,
+    to: &str,
+) -> Result<()> {
     require(
         q("UPDATE PickupSlot
          SET committed=committed-1
@@ -83,19 +95,26 @@ pub(crate) async fn expire(db: &mut Db, source: &str) -> Result<()> {
         )?;
         q("INSERT INTO
              StockMovement(cooperativeId,id,batchId,actorId,kind,quantity,cost,allocationId,source)
-             SELECT cooperativeId,UUID(),batchId,?,'RELEASE',quantity,cost,id,CONCAT('expiry:',id)
+             SELECT cooperativeId,UUID(),batchId,?,'RELEASE',quantity,cost,id,CONCAT(?,':',id)
              FROM Allocation
              WHERE cooperativeId='campus' AND id=?")
-        .bind(&buyer)
+        .bind(buyer)
+        .bind(match to {
+            "EXPIRED" => "expiry",
+            "FAILED" => "failure",
+            _ => "cancel",
+        })
         .bind(id)
         .execute(&mut *db)
         .await?;
     }
     require(
         q("UPDATE CustomerOrder
-         SET state='EXPIRED',closedAt=UTC_TIMESTAMP(3)
-         WHERE cooperativeId='campus' AND id=? AND state='HELD'")
+         SET state=?,closedAt=UTC_TIMESTAMP(3)
+         WHERE cooperativeId='campus' AND id=? AND state=?")
+        .bind(to)
         .bind(source)
+        .bind(from)
         .execute(db)
         .await?
         .rows_affected()
@@ -126,6 +145,21 @@ async fn handle(db: &mut Db, operation: &str, source: &str) -> Result<()> {
             .execute(db)
             .await?;
             Ok(())
+        }
+        "pickup-open" => {
+            // DONE makes an in-app reminder visible to this order's active buyer.
+            // No external delivery. Closed orders have no reminder to dispatch.
+            let active: i64 = scalar(
+                "SELECT COUNT(*) FROM CustomerOrder o
+                JOIN Membership m ON m.cooperativeId=o.cooperativeId AND m.accountId=o.buyerId
+                JOIN RoleGrant g ON g.cooperativeId=m.cooperativeId AND g.accountId=m.accountId
+                JOIN Receipt r ON r.cooperativeId=o.cooperativeId AND r.orderId=o.id
+                WHERE o.cooperativeId='campus' AND o.id=? AND m.active=1 AND g.role='BUYER'",
+            )
+            .bind(source)
+            .fetch_one(&mut *db)
+            .await?;
+            require(active == 1)
         }
         "hold-expiry" => expire(db, source).await,
         _ => require(false),

@@ -3,8 +3,8 @@ import { randomUUID as uuid } from "node:crypto";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import request from "supertest";
-import { createApi } from "../support/api.js";
-import { campus, database as db, manage, token, supplyFixture } from "@soko/db";
+import { buyerApi } from "../support/buyers.js";
+import { campus, database as db, supplyFixture } from "@soko/db";
 
 const scope = { cooperativeId: campus };
 const where = (id) => ({ ...scope, id });
@@ -18,33 +18,7 @@ const worker = (...args) =>
 const past = new Date(Date.now() - 60000);
 
 test("buyer isolation, price review, competing holds, expiry and mixed FIFO costs", async () => {
-  process.env.WEB_PORT = "3100";
-  const { app } = await createApi();
-  const path = "/api/v1/basket",
-    identity = "/api/v1/identity";
-  const password = token();
-  async function signed(role) {
-    const username = "pk-" + token().slice(0, 12);
-    await manage("tests", "create", username, [role], password);
-    const http = request.agent(app.getHttpServer());
-    const origin = "http://127.0.0.1:3100";
-    const anonymous = await http.get(identity).expect(200);
-    const login = await http
-      .post(identity)
-      .set("Origin", origin)
-      .set("X-CSRF", anonymous.body.csrf)
-      .send({ action: "login", username, password })
-      .expect(200);
-    const csrf = login.body.csrf ?? (await http.get(identity)).body.csrf;
-    const { id } = await db.account.findUniqueOrThrow({ where: { username } });
-    return {
-      username,
-      id,
-      http,
-      save: (body) => http.post(path).set("Origin", origin).set("X-CSRF", csrf).send(body),
-    };
-  }
-
+  const { app, signed, path } = await buyerApi();
   const listingId = uuid(),
     slotId = uuid(),
     batchIds = [uuid(), uuid()],

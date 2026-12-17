@@ -4,10 +4,11 @@ import { once } from "node:events";
 import { createInterface } from "node:readline";
 import { setTimeout as delay } from "node:timers/promises";
 
-export async function createApi(keys) {
+export async function createApi(keys, clock) {
   const env = {
     ...process.env,
     API_PORT: "0",
+    ...(clock ? { SOKO_TEST_NOW: String(clock) } : {}),
     WEB_PORT: process.env.WEB_PORT || "3100",
     SOKO_FIXTURE_JWKS: JSON.stringify(keys),
   };

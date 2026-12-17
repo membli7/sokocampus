@@ -32,7 +32,7 @@ After setup and identity seeding, run `pnpm demo soko_demo supply` only on the d
 3. For replacements, receive the last two boxes with a new note and zero rejections. Alternatively, sign in as `treasurer`, expand the same delivery and choose **Record supplier refund**. Enter a unique reference and two units. Review KSh 500 and confirm the simulated refund. No external payment occurs.
 4. A settled line leaves the queue. Repeating the seed preserves its history. Use separate disposable fixtures to try both endings. Unpriced batches stay off Campus market.
 
-See the [receiving contract](docs/receiving.md) for the transaction and tests. For pricing, see [Products and prices](docs/catalogue.md). Buyer checkout, collection and reports remain [planned work](task.md). Docker startup still needs verification.
+See the [receiving contract](docs/receiving.md) for the transaction and tests. For pricing, see [Products and prices](docs/catalogue.md). Collection and reports remain [planned work](task.md). Docker startup still needs verification.
 
 ### Price received stock
 
@@ -49,6 +49,14 @@ Search by product, public farm label, grade or unit. **In stock only** hides sol
 After staff [schedule a pickup](#schedule-pickups), sign in as `buyer` and open **Campus market**. Choose **Add to basket**, enter a quantity and select **Update**. Use **Remove** to drop a line. Check the KSh total and Nairobi pickup time, then choose **Reserve for** the displayed amount. If a price changes, review the new total and select a time again.
 
 A buyer can have one unpaid hold at a time. It ends after 15 minutes or at pickup start, whichever comes first. Reload to check the remaining time. After expiry, choose another time with the saved basket. No payment is taken. See [reservation rules and tests](docs/basket.md).
+
+### Simulate checkout and refunds
+
+For an existing installation without a receipt key, run `pnpm receipt:key` once before starting the API. New installations get a key from `pnpm env:init`. Keep the original key with your private backups.
+
+In the reserved basket, check the total and pickup time. Choose **Simulate failed payment** to release the hold and try another reservation. Choose **Simulate payment** to get a receipt. No real money moves. Keep the collection code private.
+
+Select **View my order** or return through **Account → My orders**. Choose **Cancel order**, review the amount and confirm the refund. Reopen the receipt to verify the refund and invalidated code. See the [checkout guide](docs/checkout.md).
 
 ### Reconcile a batch
 
