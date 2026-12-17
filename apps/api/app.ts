@@ -1,7 +1,7 @@
 import "reflect-metadata";
 import { MarketController } from "./market";
 import { ShopController } from "./shop";
-import { IdentityController } from "./identity";
+import { BrowserSession,IdentityController } from "./identity";
 import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { Controller, Get, Module, ServiceUnavailableException, Req } from "@nestjs/common";
@@ -54,7 +54,7 @@ class HealthController {
   }
 }
 
-@Module({ controllers: [HealthController, IdentityController, ShopController, MarketController] })
+@Module({ providers:[BrowserSession],controllers: [HealthController, IdentityController, ShopController, MarketController] })
 class ApiModule {}
 
 export async function createApi() {

@@ -5,7 +5,7 @@ export function hasGrant(actor: Principal, scope: string, role: string) {
 export function permits(
   actor: Principal,
   scope: string,
-  action: "supply.read" | "password.change" | "stock.receive" | "price.set",
+  action: "supply.read" | "password.change" | "stock.receive" | "supplier.refund" | "price.set",
   ownerId?: string,
 ) {
   if (!actor.id || !scope || actor.cooperativeId !== scope) return false;
@@ -14,6 +14,7 @@ export function permits(
       return hasGrant(actor, scope, "STAFF") || hasGrant(actor, scope, "TREASURER");
     case "stock.receive":
       return hasGrant(actor, scope, "STAFF");
+    case "supplier.refund":
     case "price.set":
       return hasGrant(actor, scope, "TREASURER");
     case "password.change":

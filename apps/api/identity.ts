@@ -2,7 +2,7 @@ import { AttemptLimiter } from "./attempts";
 import { googleSubject } from "./google";
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import {
-  Body,
+  Body, Injectable,
   Controller,
   Get,
   HttpException,
@@ -105,20 +105,30 @@ function validate(req: Request, body: Command) {
     next: body.newPassword ?? "",
   };
 }
-@Controller("identity")
-export class IdentityController implements OnModuleDestroy {
+@Injectable()
+export class BrowserSession {
   // The local proxy shares one socket address across browsers. Authenticate the
   // existing nonce before using it as a client key, even on direct API calls.
   private readonly nonceKey = randomBytes(32);
-  private signNonce(id: string) {
+  signNonce(id: string) {
     return id + createHmac("sha256", this.nonceKey).update(id).digest("hex").slice(0, 32);
   }
-  private browserNonce(req: Request) {
+  browserNonce(req: Request) {
     const value = cookie(req, "nonce");
     if (!value) return "";
     const signed = this.signNonce(value.slice(0, 32));
     return timingSafeEqual(Buffer.from(value), Buffer.from(signed)) ? value : "";
   }
+
+ verify(req:Request){
+  const raw=session(req),nonce=this.browserNonce(req);
+  if(req.headers.origin!=="http://127.0.0.1:"+process.env.WEB_PORT || !nonce || req.headers["x-csrf"]!==digest(nonce+":"+raw))fail(req,403,"REFRESH");
+  return {raw,nonce};
+ }
+}
+@Controller("identity")
+export class IdentityController implements OnModuleDestroy {
+  constructor(private readonly browser: BrowserSession) {}
   private readonly attempts = new AttemptLimiter();
   onModuleDestroy() {
     this.attempts.close();
@@ -145,7 +155,7 @@ export class IdentityController implements OnModuleDestroy {
     roles: Role[];
   }> {
     const account = await resolveSession(session(req));
-    const nonce = this.browserNonce(req) || this.signNonce(token().slice(0, 32));
+    const nonce = this.browser.browserNonce(req) || this.browser.signNonce(token().slice(0, 32));
     write(res, "nonce", nonce);
     return {
       ...(process.env.GOOGLE_CLIENT_ID && !account
@@ -193,14 +203,7 @@ export class IdentityController implements OnModuleDestroy {
     @Res({ passthrough: true }) res: ServerResponse,
     @Body() body: Command,
   ) {
-    const raw = session(req),
-      nonce = this.browserNonce(req);
-    if (
-      req.headers.origin !== "http://127.0.0.1:" + process.env.WEB_PORT ||
-      !nonce ||
-      req.headers["x-csrf"] !== digest(nonce + ":" + raw)
-    )
-      fail(req, 403, "REFRESH");
+    const {raw,nonce}=this.browser.verify(req);
     const { action, username, password, next } = validate(req, body);
     if (action === "logout") {
       await logout(raw);

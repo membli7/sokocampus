@@ -17,3 +17,8 @@ export { listIncoming } from "./application/incoming";
 export { outstanding } from "./domain/supply";
 export { incomingQuery } from "./infrastructure/supply";
 export { publishedStock } from "./infrastructure/market";
+
+import { receiving } from "./application/receiving";
+import { receivingTransaction } from "./infrastructure/receiving";
+export const recordGoods = receiving(receivingTransaction);
+export * from "./domain/receiving";

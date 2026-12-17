@@ -266,6 +266,46 @@
         ]
       }
     },
+    "/api/v1/shop/receiving": {
+      "post": {
+        "operationId": "ShopController_receiving",
+        "parameters": [
+          {
+            "name": "X-CSRF",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GoodsInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GoodsResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Shop"
+        ]
+      }
+    },
     "/api/v1/shop/incoming": {
       "get": {
         "operationId": "ShopController_incoming",
@@ -342,6 +382,82 @@
   "servers": [],
   "components": {
     "schemas": {
+      "GoodsInput": {
+        "type": "object",
+        "properties": {
+          "operation": {
+            "type": "string",
+            "enum": [
+              "receive",
+              "refund"
+            ]
+          },
+          "lineId": {
+            "type": "string"
+          },
+          "reference": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "accepted": {
+            "type": "number"
+          },
+          "rejected": {
+            "type": "number"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "quantity": {
+            "type": "number"
+          },
+          "confirmation": {
+            "type": "string",
+            "description": "Omit to preview. Return the preview token to confirm."
+          }
+        },
+        "required": [
+          "operation",
+          "lineId",
+          "reference",
+          "key"
+        ]
+      },
+      "GoodsResponse": {
+        "type": "object",
+        "properties": {
+          "amount": {
+            "type": "string"
+          },
+          "extraCentUnits": {
+            "type": "number"
+          },
+          "outstanding": {
+            "type": "number"
+          },
+          "advance": {
+            "type": "string"
+          },
+          "confirmation": {
+            "type": "string"
+          },
+          "recordId": {
+            "type": "string"
+          },
+          "batchId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "amount",
+          "extraCentUnits",
+          "outstanding",
+          "advance",
+          "confirmation"
+        ]
+      },
       "IncomingLine": {
         "type": "object",
         "properties": {
