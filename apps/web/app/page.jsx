@@ -286,7 +286,7 @@ export default function Page() {
                       <p>
                         {" "}
                         {user.roles.includes("STAFF")
-                          ? "Receive deliveries and edit public product details."
+                          ? "Receive deliveries, edit products and manage pickup times."
                           : "Set selling prices and record simulated supplier refunds."}
                       </p>
                     ) : buyer && view === market ? (

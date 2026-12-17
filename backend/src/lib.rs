@@ -29,4 +29,6 @@ pub async fn connect() -> MySqlPool {
         .connect_lazy_with(options)
 }
 pub mod domain;
+pub mod outbox;
+pub mod pickup;
 pub mod server;

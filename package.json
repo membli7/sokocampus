@@ -23,6 +23,7 @@
     "test:unit": "node scripts/rust.js test --locked && node --experimental-vm-modules node_modules/jest/bin/jest.js --runInBand tests/unit",
     "test:integration": "node scripts/database.js integration check && pnpm compile && node --experimental-vm-modules node_modules/jest/bin/jest.js --runInBand tests/integration",
     "build": "pnpm compile && pnpm --filter @soko/web build",
+    "jobs": "node scripts/jobs.js",
     "dev": "pnpm compile && node scripts/start.js demo",
     "test:e2e": "node scripts/database.js e2e check && pnpm compile && playwright test",
     "env:init": "node scripts/setup.js"

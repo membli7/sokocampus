@@ -40,6 +40,7 @@ pub(super) async fn write(pool: &MySqlPool, browser: &Browser, path: &str, b: &V
     let actor = browser.locked(&mut tx).await?;
     let (op, role, payload) = match path {
         "shop/products" => catalogue::parse(b)?,
+        "shop/slots" => slots::parse(b)?,
         "shop/counts" => counts::parse(b)?,
         _ => goods::parse(b)?,
     };
@@ -83,6 +84,7 @@ pub(super) async fn write(pool: &MySqlPool, browser: &Browser, path: &str, b: &V
     }
     let outcome = match path {
         "shop/products" => catalogue::save(&mut tx, &cmd, &payload).await?,
+        "shop/slots" => slots::save(&mut tx, &cmd, &payload).await?,
         "shop/counts" => counts::save(&mut tx, &cmd, &payload).await?,
         _ => goods::save(&mut tx, &cmd, b, &payload).await?,
     };

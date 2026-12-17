@@ -7,7 +7,7 @@ Use the [phase definitions and acceptance checks](docs/architecture.md) alongsid
 - [x] Phase 1 — Layer boundaries
 - [x] Phase 2 — Authentication and authorisation
 - [ ] Phase 3 — Inventory and finance
-- [ ] Phase 4 — Outbox and workers
+- [x] Phase 4 — Outbox and workers
 - [ ] Phase 5 — Checkout and collection
 - [ ] Phase 6 — Reconciliation
 - [ ] Phase 7 — Live notifications
@@ -225,6 +225,12 @@ Seven migrations applied on an empty MySQL database and existing local databases
 **Acceptance checks** — Verify basket edits, out-of-stock recovery and rejection of client-supplied totals. Race two independent requests for the final unit and then for the final slot. Exactly one succeeds in each test and the loser retains no partial hold. Replay a payment and a cancellation. Verify one receipt, one refund and one release. Reject late payment on expired holds. Paid, uncollected orders remain outside recognised sales.
 
 Also test a stopped worker, a confirmation exactly at expiry, payment racing expiry, a retry after payment failure, a price change during a hold, mixed-cost batches and a slot reduction below committed capacity. With KSh 5,000 cash before a KSh 10,500 prepayment, confirm KSh 15,500 cash, KSh 10,500 customer deposits and KSh 5,000 spendable. Block a KSh 5,001 expense despite enough total cash.
+
+**T05.1 verified 17 December 2026.** Staff can create and edit future Nairobi pickup windows under Shop overview. [Phone](docs/pickup-360.png) and [desktop](docs/pickup-1440.png) Chrome checks covered invalid times, a simulated full slot, fixed booked times and a capacity increase. The [worker guide](docs/pickup.md) covers due jobs and operator replay. No migration required.
+
+Disposable MySQL tests ran the Rust API and competing workers. They covered access denials, command replay, rescheduling, capacity below commitments, release rollback, simulated crash recovery from a persisted lease, expiry with one stock release, paid-order preservation, three failed attempts and repaired replay. Test fixtures set deadlines directly. Buyer holds, payment races and confirmation at the exact deadline remain open for T05.2–3.
+
+Passed formatting, lint with informational findings, type checking, contract comparison, build, three schema checks, 6 Rust tests, 26 Jest unit tests, 22 integration tests and 28 Chrome checks with one worker. The pnpm audit reported no known vulnerabilities. Native 200% zoom and load testing remain open.
 
 ### T06 — Pickup and handover
 

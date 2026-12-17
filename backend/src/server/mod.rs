@@ -4,6 +4,7 @@ mod goods;
 mod identity;
 mod limits;
 mod shop;
+mod slots;
 use crate::domain::*;
 use axum::{
     Json, Router,
@@ -196,10 +197,10 @@ async fn dispatch(
                 .map_err(|_| err(503, "MARKET_UNAVAILABLE"))?,
         )
         .into_response()),
-        ("GET", "shop/incoming" | "shop/products" | "shop/counts") => {
+        ("GET", "shop/incoming" | "shop/products" | "shop/slots" | "shop/counts") => {
             let mut conn = db.acquire().await?;
             let actor = browser.require(&mut conn).await?;
-            if !actor.has("TREASURER") && !actor.has("STAFF") {
+            if !actor.has("STAFF") && (path == "shop/slots" || !actor.has("TREASURER")) {
                 return Err(err(403, "DENIED"));
             }
             let mut cursors = params
@@ -217,6 +218,7 @@ async fn dispatch(
                 ));
             }
             match path {
+                "shop/slots" => Ok(Json(slots::list(&mut conn, cursor).await?).into_response()),
                 "shop/incoming" => shop::incoming(&mut conn, cursor).await,
                 "shop/products" => {
                     Ok(Json(catalogue::cards(&mut conn, None).await?).into_response())
@@ -224,7 +226,10 @@ async fn dispatch(
                 _ => Ok(Json(counts::list(&mut conn, cursor).await?).into_response()),
             }
         }
-        ("POST", "identity" | "shop/products" | "shop/counts" | "shop/receiving") => {
+        (
+            "POST",
+            "identity" | "shop/products" | "shop/slots" | "shop/counts" | "shop/receiving",
+        ) => {
             browser.verify(app, headers)?;
             let input: V = serde_json::from_slice(&body).map_err(|_| invalid())?;
             if path == "identity" {

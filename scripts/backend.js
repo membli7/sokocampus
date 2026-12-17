@@ -10,6 +10,7 @@ export function backend(name, env, stdio = "inherit") {
     const forward = [
       "DATABASE_URL",
       "API_PORT",
+      ...(env.SOKO_JOB ? ["SOKO_JOB"] : []),
       "WEB_PORT",
       "GOOGLE_CLIENT_ID",
       "NODE_ENV",

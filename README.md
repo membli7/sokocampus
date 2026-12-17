@@ -32,7 +32,7 @@ After setup and identity seeding, run `pnpm demo soko_demo supply` only on the d
 3. For replacements, receive the last two boxes with a new note and zero rejections. Alternatively, sign in as `treasurer`, expand the same delivery and choose **Record supplier refund**. Enter a unique reference and two units. Review KSh 500 and confirm the simulated refund. No external payment occurs.
 4. A settled line leaves the queue. Repeating the seed preserves its history. Use separate disposable fixtures to try both endings. Unpriced batches stay off Campus market.
 
-See the [receiving contract](docs/receiving.md) for the transaction and tests. For pricing, see [Products and prices](docs/catalogue.md). Checkout, pickup and reports remain [planned work](task.md). Docker startup still needs verification.
+See the [receiving contract](docs/receiving.md) for the transaction and tests. For pricing, see [Products and prices](docs/catalogue.md). Buyer checkout, collection and reports remain [planned work](task.md). Docker startup still needs verification.
 
 ### Price received stock
 
@@ -52,6 +52,10 @@ Use a separate disposable run for this example so the planned demonstration keep
 2. Count again. If the extra box was an empty carton, record 40 with zero spoiled and explain the correction. The 40 boxes return to sale.
 3. To record damage, enter 40 physical boxes including one spoiled box. Describe the damage and record the count.
 4. As **treasurer**, expand the paused batch, choose **Review loss** and check the cost and remaining quantity. Choose **Approve loss of KSh 250.00**. Refresh Campus market to see 39 available boxes.
+
+### Schedule pickups
+
+Sign in as `staff` and open **Shop overview → Pickup times**. Set a future start and end in Nairobi time, enter the number of orders and choose **Add pickup time**. Use **Edit** to change capacity. Booked times are fixed. See [worker processing and recovery](docs/pickup.md) for the local commands and expiry tests.
 
 ## Planned demonstration
 
@@ -73,6 +77,6 @@ The expected closing position is **KSh 15,000 cash and KSh 2,500 in stock**. Cas
 
 ## Implementation and evaluation
 
-The workspace uses strict TypeScript, pnpm, Next.js, NestJS, a background worker and MySQL/InnoDB through Prisma. The connection check verifies the connection from the browser to the database. Receiving is available in Shop overview. Pickup remains planned.
+The workspace uses JavaScript, pnpm, Next.js, a Rust API and worker, MySQL/InnoDB and Prisma migrations. The connection check verifies the connection from the browser to the database. Receiving is available in Shop overview. Staff can schedule pickups. Buyer booking remains planned.
 
 The [handoff checklist](task.md#t09--reproducible-handoff-and-bbit-evidence) covers the report, diagrams, test evidence and trial worksheet. Compare pickup waiting time, stock discrepancies and report preparation time with the paper process. Record sample sizes, methods and limitations. The figures above are test expectations. No trial results are claimed.
