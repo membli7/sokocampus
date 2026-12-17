@@ -35,7 +35,7 @@ export class ShopController {
           ? 403
           : result === "LINE_NOT_FOUND"
             ? 404
-            : result === "INVALID_QUANTITY"
+            : result === "INVALID_QUANTITY" || result === "INVALID_INPUT"
               ? 400
               : 409;
     fail(req, status, result);

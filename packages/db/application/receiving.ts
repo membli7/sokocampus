@@ -20,6 +20,12 @@ export function receiving(transaction: ReceivingTransaction) {
     transaction(session, command, async (actor, store) => {
       const action = command.operation === "receive" ? "stock.receive" : "supplier.refund";
       if (!permits(actor, actor.cooperativeId, action)) return "DENIED";
+      if (
+        !command.reference.trim() ||
+        !command.key.trim() ||
+        (command.operation === "receive" && command.rejected > 0 && !command.reason?.trim())
+      )
+        return "INVALID_INPUT";
       await store.lock();
       if (command.confirmation) {
         const previous = await store.replay();

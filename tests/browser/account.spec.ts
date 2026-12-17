@@ -33,7 +33,9 @@ test("sign in, change password and switch out", async ({ page }, info) => {
   await expect(page.getByRole("heading", { name: "Shop overview" })).toBeVisible();
   await page.getByText("Tomatoes", { exact: true }).click();
   await expect(page.getByText("Outstanding", { exact: true })).toBeVisible();
-  await expect(page.getByText("40 of 40", { exact: true })).toBeVisible();
+  await expect(
+    page.locator(".delivery", { hasText: "supply-001" }).getByText("40 of 40", { exact: true }),
+  ).toBeVisible();
   await page.screenshot({ path: info.outputPath("account.png"), fullPage: true });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.getByText("Account", { exact: true }).click();

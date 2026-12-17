@@ -42,8 +42,10 @@ export function ReceiptSummary({ saved }: { saved: Saved }) {
           </span>
           {result.batchId && (
             <span>
-              Batch {result.batchId} · {command.accepted} on hand · 0 reserved · {command.accepted}{" "}
-              available · 0 collected
+              Batch {result.batchId}
+              <br />
+              At receipt · {command.accepted} on hand · 0 reserved · {command.accepted} available ·
+              0 collected
             </span>
           )}
         </>

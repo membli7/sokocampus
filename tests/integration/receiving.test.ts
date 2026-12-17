@@ -28,15 +28,20 @@ async function fixture() {
     },
   });
   const lineId = await supplyFixture(cooperativeId, actor.username, "tests");
-  const run = receiving(
-    createReceivingTransaction(async () => ({
-      ...scope,
-      id: actor.id,
-      username: actor.username,
-      roles: ["STAFF", "TREASURER"],
-    })),
+  const staff = await database.account.create({
+    data: {
+      username: "s-" + cooperativeId,
+      passwordHash: "disabled",
+      memberships: { create: { cooperativeId, grants: { create: { role: "STAFF" } } } },
+    },
+  });
+  const transaction = createReceivingTransaction(async (raw) =>
+    raw === "receive"
+      ? { ...scope, id: staff.id, username: staff.username, roles: ["STAFF"] }
+      : { ...scope, id: actor.id, username: actor.username, roles: ["TREASURER"] },
   );
-  const submit = (cmd: Goods) => run("fixture", cmd);
+  const run = receiving(transaction);
+  const submit = (cmd: Goods) => run(cmd.operation, cmd);
   const receipt = (accepted: number, rejected = 0): Goods => ({
     operation: "receive",
     accepted,
@@ -62,7 +67,7 @@ async function fixture() {
     const fund = await database.fund.findUniqueOrThrow({ where: scope });
     return [fund.cash, fund.inventory, fund.advances].map((n) => n.toFixed(2));
   }
-  return { scope, receipt, refund, review, submit, balances };
+  return { scope, receipt, refund, review, submit, balances, transaction };
 }
 test("partial and rejected-only deliveries, retry conflicts and replacement reconcile", async () => {
   const { scope, receipt, review, submit, balances } = await fixture();
@@ -118,4 +123,23 @@ test("receipt and refund cannot both settle the last two boxes", async () => {
     ["5500.00", "9500.00", "0.00"],
     ["5000.00", "10000.00", "0.00"],
   ]).toContainEqual(await balances());
+});
+
+test("a failure after writing the receipt rolls the entire transaction back", async () => {
+  const { scope, receipt, review, submit, balances, transaction } = await fixture();
+  const cmd = await review(receipt(40));
+  const crash = receiving((raw, command, run) =>
+    transaction(raw, command, async (actor, store) => {
+      const result = await run(actor, store);
+      if (typeof result === "string") throw Error(result);
+      throw Error("simulated failure before commit");
+    }),
+  );
+  await expect(crash("receive", cmd)).rejects.toThrow("simulated failure before commit");
+  expect(await balances()).toEqual(["5000.00", "0.00", "10000.00"]);
+  expect(await database.delivery.count({ where: scope })).toBe(0);
+  expect(await database.stockMovement.count({ where: scope })).toBe(0);
+  expect(await database.commandResult.count({ where: scope })).toBe(0);
+  expect(await database.journal.count({ where: scope })).toBe(2);
+  expect(await submit(cmd)).toMatchObject({ outstanding: 0, amount: "10000.00" });
 });

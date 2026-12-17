@@ -49,6 +49,9 @@ export function parseGoods(req: Request, body: GoodsInput): Goods {
   const reference = typeof body.reference === "string" ? body.reference.trim() : "";
   if (!reference || reference.length > 120)
     fail(req, 400, "INVALID_INPUT", { reference: "Enter a reference of up to 120 characters." });
+  const counts = operation === "receive" ? [body.accepted, body.rejected] : [body.quantity];
+  if (!counts.every((n) => typeof n === "number" && Number.isSafeInteger(n) && n >= 0))
+    fail(req, 400, "INVALID_QUANTITY");
   const base = { lineId, key, reference, confirmation };
   if (operation === "refund") return { ...base, operation, quantity: body.quantity ?? -1 };
   const reason = typeof body.reason === "string" ? body.reason.trim() : "";
