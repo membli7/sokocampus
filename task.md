@@ -180,6 +180,14 @@ All 23 unit, 19 MySQL integration and 22 Chrome tests passed. The Chrome journey
 
 Applied six migrations on a blank MySQL 8.4 database and upgraded the local demo, integration and E2E databases with no schema drift. Passed format, lint, typecheck, generated client comparison, build, 25 unit tests, 19 integration tests and 24 Chrome tests at 360 and 1440px. The dependency audit reported no known vulnerabilities. Reproduce with the pinned tools and `PLAYWRIGHT_CHANNEL=chrome` using `pnpm test:e2e --workers=1`. Full case C and the remaining T04 checks stay open.
 
+- [x] T04.3 — Browse Campus market. See the [walkthrough](README.md#browse-campus-market).
+
+**Verified 17 December 2026.** The MySQL workflow fixture checked case C before any deposits or collections. It showed 40 available boxes at KSh 350, KSh 10,000 inventory, zero supplier advances and zero sale postings. The test computed KSh 4,000 projected gross profit from listing price, available quantity and batch cost. This is a projection, not recognised revenue.
+
+A signed-out Chrome session saw the [received product at 360px](docs/market-360.png) from the disposable E2E database. The feature and grid both reflected the price change from KSh 350 to KSh 360.50 on refresh. A separate four-product browser fixture checked one, two and three columns at 360, [800](docs/market-800.png) and [1440](docs/market-1440.png) pixels, 4:3 crops, a broken image, farm search, sold-out recovery and filter persistence. The weekly selection uses Nairobi Monday boundaries. Pickup time selection displays an availability notice until T05.
+
+Passed 25 unit, 19 integration and 26 browser checks, formatting, lint (informational findings), type checking, contract comparison, build and all three schema comparisons. Audit reported no known vulnerabilities. Reproduce with the root checks and `PLAYWRIGHT_CHANNEL=chrome` using `pnpm test:e2e --workers=1`. No migration required. T04 stays open for counts and losses.
+
 **Shop Overview** — Select a delivery, enter accepted and rejected units, then review the batch and outstanding balance. Show on-hand, reserved, available and collected quantities separately. Let a treasurer set a positive price. Reflect availability and price changes in Campus Market.
 
 **Campus Market** — Lead with the campus location and a featured weekly box. Pair an editorial produce photo with the seller, price, pickup location and “Choose pickup time”. Below it, provide search, availability filtering and a product grid using consistent 4:3 photos. Use three columns on wide screens, two where they fit and one on small phones. Stack the feature on mobile. Keep a sold-out listing informative and offer a way back to available products.

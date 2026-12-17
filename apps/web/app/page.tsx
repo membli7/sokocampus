@@ -225,34 +225,14 @@ export default function Page() {
             shop
               ? "Campus shop operations"
               : view === market
-                ? "Fresh produce for pickup at the campus shop"
+                ? "Pickup at the campus cooperative shop"
                 : "Your campus purchases"
           }
         />
         <div className="columns market-layout">
           <section className="stack" aria-labelledby="workspace-title">
             {view === market ? (
-              <>
-                <Market />
-                <div className="pickup">
-                  <svg
-                    width="24"
-                    height="24"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    aria-hidden="true"
-                  >
-                    <path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z" />
-                    <circle cx="12" cy="10" r="3" />
-                  </svg>
-                  <div>
-                    <h2>Pickup point</h2>
-                    <p>Campus cooperative shop</p>
-                  </div>
-                </div>
-              </>
+              <Market />
             ) : !user && !error ? (
               <output id="workspace-title">Checking permissions…</output>
             ) : shop && allowed(view) ? (

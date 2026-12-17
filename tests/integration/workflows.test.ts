@@ -1,5 +1,5 @@
 import "./environment";
-import { database, post, token, publishedStock } from "@soko/db";
+import { cents, database, post, token, publishedStock } from "@soko/db";
 import type { Role } from "@prisma/client";
 
 jest.setTimeout(60000);
@@ -178,7 +178,18 @@ test("one purchase traces through a delivery, buyer receipt, collection and both
         price: "350.00",
         available: 40,
       };
-      expect(await market()).toEqual([item]);
+      const live = await market();
+      expect(live).toEqual([item]);
+      // Case C, before any reservations, payments or handovers.
+      const atListing = await tx.fund.findUniqueOrThrow({ where: scope });
+      expect(atListing.advances.toFixed(2)).toBe("0.00");
+      expect(atListing.inventory.toFixed(2)).toBe("10000.00");
+      expect(await tx.journal.count({ where: { ...scope, kind: "sale" } })).toBe(0);
+      const listed = live[0];
+      if (!listed) throw Error("Expected priced tomatoes");
+      const projected =
+        cents(listed.price) * BigInt(listed.available) - cents(batch.totalCost.toFixed(2));
+      expect(projected).toBe(400000n);
       expect(await publishedStock("campus", tx)).toEqual([]);
       const stockKey = { cooperativeId_id: { ...scope, id: batchId } };
       await tx.batch.update({ where: stockKey, data: { blocked: true } });

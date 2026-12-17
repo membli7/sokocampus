@@ -1,12 +1,89 @@
 "use client";
-import { useEffect, useState } from "react";
+import Image from "next/image";
+import { useEffect, useRef, useState } from "react";
 import { api, type components } from "@soko/client";
-import { Button, Empty, Product, Status } from "@soko/ui";
+import { Button, Empty, Money, Product, Status } from "@soko/ui";
 import { ProduceBasket } from "./basket";
 
 type Listing = components["schemas"]["MarketListing"];
 
-function ListingTile({ item }: { item: Listing }) {
+function weeklyPick(items: Listing[]) {
+  const available = items.filter((item) => item.available > 0);
+  if (!available.length) return undefined;
+  const boxes = available.filter((item) => /^(box|crate)$/i.test(item.unit));
+  const pool = boxes.length ? boxes : available;
+  const pictured = pool.filter((item) => item.photo);
+  const choices = pictured.length ? pictured : pool;
+  // Monday boundary in Nairobi. 5 January 1970 was a Monday.
+  const week = Math.floor((Date.now() - Date.UTC(1970, 0, 4, 21)) / 604800000);
+  return choices[week % choices.length];
+}
+
+function Feature({ item }: { item: Listing }) {
+  const [failed, markFailed] = useState(false);
+  const [open, setOpen] = useState(false);
+  return (
+    <section className="weekly-pick" aria-labelledby="pick-name">
+      <div className="pick-photo">
+        {item.photo && !failed ? (
+          <Image
+            src={item.photo}
+            alt={item.name}
+            fill
+            unoptimized
+            loading="eager"
+            onError={() => markFailed(true)}
+          />
+        ) : (
+          <div className="pick-fallback">
+            <ProduceBasket />
+            <span>Photo unavailable</span>
+          </div>
+        )}
+      </div>
+      <div className="pick-copy">
+        <span className="pick-label">
+          {/^(box|crate)$/i.test(item.unit) ? "This week’s box" : "This week’s pick"}
+        </span>
+        <h2 id="pick-name">{item.name}</h2>
+        <p>
+          {item.farm || "Campus cooperative"} · Grade {item.grade}
+        </p>
+        <div className="pick-price">
+          <Money amount={item.price} /> per {item.unit}
+        </div>
+        <div className="pick-point">
+          <svg
+            width="20"
+            height="20"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            aria-hidden="true"
+          >
+            <path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z" />
+            <circle cx="12" cy="10" r="3" />
+          </svg>
+          Campus cooperative shop
+        </div>
+        <Button
+          type="button"
+          aria-expanded={open}
+          aria-controls="pickup-info"
+          onClick={() => setOpen(!open)}
+        >
+          Choose pickup time
+        </Button>
+        <p id="pickup-info" hidden={!open}>
+          Pickup times aren’t open yet. No stock has been reserved.
+        </p>
+      </div>
+    </section>
+  );
+}
+
+function ListingTile({ item, showAvailable }: { item: Listing; showAvailable?: () => void }) {
   const [failed, setFailed] = useState(false);
   return (
     <Product
@@ -20,18 +97,18 @@ function ListingTile({ item }: { item: Listing }) {
         {item.farm && <span>{item.farm}</span>}
         <span>Grade {item.grade}</span>
         <Status>{item.available ? item.available + " available" : "Sold out"}</Status>
-        {item.photo === "/produce/tomatoes.jpg" && !failed && (
-          <small className="photo-credit">
-            <a href="https://commons.wikimedia.org/wiki/File:Tomato_je.jpg">Softeis</a> ·{" "}
-            <a href="https://creativecommons.org/licenses/by-sa/3.0/">CC BY-SA 3.0</a>
-          </small>
-        )}
       </div>
+      {!item.available && showAvailable && (
+        <button className="text-link" type="button" onClick={showAvailable}>
+          See available produce
+        </button>
+      )}
     </Product>
   );
 }
 
 export function Market() {
+  const searchBox = useRef<HTMLInputElement>(null);
   const [items, setItems] = useState<Listing[]>();
   const [failed, setFailed] = useState(false);
   const [search, setSearch] = useState("");
@@ -80,51 +157,82 @@ export function Market() {
     );
   const query = search.trim().toLowerCase();
   const results = items.filter(
-    (item) => (!available || item.available > 0) && item.name.toLowerCase().includes(query),
+    (item) =>
+      (!available || item.available > 0) &&
+      [item.name, item.farm, item.grade, item.unit].some((text) =>
+        text?.toLowerCase().includes(query),
+      ),
   );
+  const pick = weeklyPick(items);
+  function filters(inStock: boolean) {
+    setAvailable(inStock);
+    setSearch("");
+    searchBox.current?.focus();
+  }
   return (
     <>
-      <div className="total">
-        <h2 id="workspace-title">Shop produce</h2>
-        <button type="button" className="text-link" onClick={refresh}>
-          Refresh market
-        </button>
-      </div>
-      <label>
-        Search produce
-        <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} />
-      </label>
-      <div className="actions">
-        <label className="availability-filter">
-          <input
-            type="checkbox"
-            checked={available}
-            onChange={(e) => setAvailable(e.target.checked)}
-          />
-          In stock only
-        </label>
-        <output>
-          {results.length} {results.length === 1 ? "product" : "products"}
-        </output>
+      {!query && !available && pick && <Feature key={pick.id} item={pick} />}
+      {!pick && (
+        <p className="notice">
+          All produce is sold out. Refresh the market to check for new stock.
+        </p>
+      )}
+      <div className="market-tools">
+        <div className="market-title">
+          <h2 id="workspace-title">Shop produce</h2>
+          <button type="button" className="text-link" onClick={refresh}>
+            Refresh market
+          </button>
+        </div>
+        <div className="market-filters">
+          <label>
+            Search produce
+            <input
+              ref={searchBox}
+              type="search"
+              placeholder="Product, farm, grade or unit"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+            />
+          </label>
+          <label className="availability-filter">
+            <input
+              type="checkbox"
+              checked={available}
+              onChange={(event) => setAvailable(event.target.checked)}
+            />
+            In stock only
+          </label>
+          <output>
+            {results.length} {results.length === 1 ? "product" : "products"}
+          </output>
+          {(search || available) && (
+            <button type="button" className="text-link" onClick={() => filters(false)}>
+              Clear filters
+            </button>
+          )}
+        </div>
       </div>
       {results.length ? (
         <div className="produce-grid">
           {results.map((item) => (
-            <ListingTile key={item.id} item={item} />
+            <ListingTile
+              key={item.id}
+              item={item}
+              showAvailable={pick ? () => filters(true) : undefined}
+            />
           ))}
         </div>
       ) : (
-        <>
-          <Empty>No produce matches your filters.</Empty>
-          <Button
-            onClick={() => {
-              setSearch("");
-              setAvailable(false);
-            }}
-          >
-            Clear filters
-          </Button>
-        </>
+        <Empty>No produce matches your filters.</Empty>
+      )}
+      {(results.some((item) => item.photo === "/produce/tomatoes.jpg") ||
+        (!query && !available && pick?.photo === "/produce/tomatoes.jpg")) && (
+        <p className="photo-credit">
+          Tomato photo by{" "}
+          <a href="https://commons.wikimedia.org/wiki/File:Tomato_je.jpg">Softeis</a> ·{" "}
+          <a href="https://creativecommons.org/licenses/by-sa/3.0/">CC BY-SA 3.0</a>
+        </p>
       )}
     </>
   );

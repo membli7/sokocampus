@@ -239,6 +239,11 @@ test("staff edit received produce and only a treasurer can list and reprice it",
   await expect(tile.getByText("Grade Premium")).toBeVisible();
   await expect(tile.getByText("Per crate")).toBeVisible();
   await expect(tile.getByRole("img")).toBeVisible();
+  const feature = market.locator(".weekly-pick");
+  await expect(feature.getByText(title)).toBeVisible();
+  await expect(feature.getByText("KSh 350.00")).toBeVisible();
+  await expect(feature.getByText("Campus cooperative shop")).toBeVisible();
+  await expect(feature.getByRole("img")).toHaveJSProperty("complete", true);
   await market.screenshot({ path: info.outputPath("published.png"), fullPage: true });
   for (const screen of [page, market])
     expect(await screen.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
@@ -251,6 +256,7 @@ test("staff edit received produce and only a treasurer can list and reprice it",
   await expect(card.locator(".product-identity").getByText("KSh 360.50")).toBeVisible();
   await market.getByText("Refresh market").click();
   await expect(tile.getByText("KSh 360.50")).toBeVisible();
+  await expect(feature.getByText("KSh 360.50")).toBeVisible();
   await card.getByText("Manage price").click();
   await card.getByLabel("List on Campus market").uncheck();
   await card.getByText("Review price").click();

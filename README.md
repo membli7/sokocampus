@@ -36,6 +36,12 @@ See the [receiving contract](docs/receiving.md) for the transaction and tests. F
 
 In **Shop overview → Products & prices**, staff can edit public product details and choose a photo. A treasurer can set KSh 350 per box, select **List on Campus market** and confirm. Open Campus market to check the listing. See the [catalogue setup and photo credits](docs/catalogue.md).
 
+### Browse Campus market
+
+Open **Campus market** after a treasurer publishes a received product. The weekly feature prioritises available boxes and crates, then other available produce. Within that group it prefers listings with photos. Selection rotates on Mondays in Nairobi and can change when availability changes. The pickup point is the campus cooperative shop. **Choose pickup time** currently explains that booking is unavailable. It creates no hold or payment.
+
+Search by product, public farm label, grade or unit. **In stock only** hides sold-out items. **See available produce** clears the search and shows available alternatives. **Refresh market** retrieves updated prices and stock while retaining filters. **Clear filters** restores the full catalogue.
+
 ## Planned demonstration
 
 1. Start with KSh 15,000 in opening funds and a prepaid delivery of 40 boxes costing KSh 10,000. The shop has KSh 5,000 left in cash.
