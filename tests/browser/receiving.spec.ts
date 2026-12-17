@@ -190,7 +190,7 @@ test("staff edit received produce and only a treasurer can list and reprice it",
   await card.getByText("Review product").click();
   await expect(card.getByText("Save product", { exact: true })).toBeVisible();
   await page.evaluate(() => window.scrollTo(0, 0));
-  await page.screenshot({ path: info.outputPath("details.png"), fullPage: true });
+  await card.screenshot({ path: info.outputPath("details.png") });
   await card.getByText("Save product", { exact: true }).click();
   await expect(page.getByText(/saved. Off sale/)).toBeVisible();
   await page.getByText("Account", { exact: true }).click();
@@ -208,11 +208,30 @@ test("staff edit received produce and only a treasurer can list and reprice it",
   await card.getByText("Review price").click();
   await expect(card.getByText("KSh 350.00")).toBeVisible();
   await page.evaluate(() => window.scrollTo(0, 0));
-  await page.screenshot({ path: info.outputPath("pricing.png"), fullPage: true });
+  await card.screenshot({ path: info.outputPath("pricing.png") });
+  const committed = page.waitForResponse(
+    (r) => r.url().endsWith("/api/v1/shop/products") && r.request().method() === "POST",
+  );
   await card.getByText("Confirm price").click();
   await expect(page.getByText(/saved. Listed/)).toBeVisible();
-  const market = await page.context().newPage();
-  await market.goto("/");
+  const saved = await committed;
+  const payload = saved.request().postDataJSON();
+  const repeat = async (data: unknown) =>
+    page.request.post("/api/v1/shop/products", {
+      headers: {
+        Origin: new URL(page.url()).origin,
+        "X-CSRF": saved.request().headers()["x-csrf"] ?? "",
+      },
+      data: data as Record<string, unknown>,
+    });
+  const replay = await repeat(payload);
+  expect(replay.status()).toBe(200);
+  expect(await replay.json()).toEqual(await saved.json());
+  expect((await repeat({ ...payload, price: "351.00" })).status()).toBe(409);
+  expect((await repeat({ ...payload, key: crypto.randomUUID() })).status()).toBe(409);
+  const market = await page.context().browser()?.newPage({ viewport: page.viewportSize() });
+  if (!market) throw Error("Missing visitor context");
+  await market.goto(new URL("/", page.url()).href);
   const tile = market.locator("article").filter({ hasText: title });
   await expect(tile.getByText("40 available")).toBeVisible();
   await expect(tile.getByText("KSh 350.00")).toBeVisible();
@@ -229,7 +248,7 @@ test("staff edit received produce and only a treasurer can list and reprice it",
   await card.getByLabel(/Selling price/).fill("360.5");
   await card.getByText("Review price").click();
   await card.getByText("Confirm price").click();
-  await expect(card.getByText("KSh 360.50")).toBeVisible();
+  await expect(card.locator(".product-identity").getByText("KSh 360.50")).toBeVisible();
   await market.getByText("Refresh market").click();
   await expect(tile.getByText("KSh 360.50")).toBeVisible();
   await card.getByText("Manage price").click();
@@ -239,5 +258,5 @@ test("staff edit received produce and only a treasurer can list and reprice it",
   await expect(page.getByText(/saved. Off sale/)).toBeVisible();
   const response = await market.request.get("/api/v1/market");
   expect(await response.json()).not.toContainEqual(expect.objectContaining({ name: title }));
-  await market.close();
+  await market.context().close();
 });

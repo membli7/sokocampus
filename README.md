@@ -30,7 +30,11 @@ After setup and identity seeding, run `pnpm demo soko_demo supply` only on the d
 3. For replacements, receive the last two boxes with a new note and zero rejections. Alternatively, sign in as `treasurer`, expand the same delivery and choose **Record supplier refund**. Enter a unique reference and two units. Review KSh 500 and confirm the simulated refund. No external payment occurs.
 4. A settled line leaves the queue. Repeating the seed preserves its history. Use separate disposable fixtures to try both endings. Unpriced batches stay off Campus market.
 
-See the [receiving contract](docs/receiving.md) for the transaction and tests. Pricing, checkout, pickup and reports remain [planned work](task.md). Docker startup still needs verification.
+See the [receiving contract](docs/receiving.md) for the transaction and tests. For pricing, see [Products and prices](docs/catalogue.md). Checkout, pickup and reports remain [planned work](task.md). Docker startup still needs verification.
+
+### Price received stock
+
+In **Shop overview → Products & prices**, staff can edit public product details and choose a photo. A treasurer can set KSh 350 per box, select **List on Campus market** and confirm. Open Campus market to check the listing. See the [catalogue setup and photo credits](docs/catalogue.md).
 
 ## Planned demonstration
 
