@@ -1,6 +1,68 @@
 {
   "openapi": "3.0.0",
   "paths": {
+    "/api/v1/shop/products": {
+      "get": {
+        "operationId": "CatalogueController_products",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ProductCard"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Catalogue"
+        ]
+      },
+      "post": {
+        "operationId": "CatalogueController_change",
+        "parameters": [
+          {
+            "name": "X-CSRF",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProductInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedProduct"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Catalogue"
+        ]
+      }
+    },
     "/api/v1/health/live": {
       "get": {
         "operationId": "HealthController_live",
@@ -382,6 +444,134 @@
   "servers": [],
   "components": {
     "schemas": {
+      "ProductCard": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "grade": {
+            "type": "string"
+          },
+          "unit": {
+            "type": "string"
+          },
+          "farm": {
+            "type": "string"
+          },
+          "photo": {
+            "type": "string"
+          },
+          "version": {
+            "type": "number"
+          },
+          "onHand": {
+            "type": "number"
+          },
+          "reserved": {
+            "type": "number"
+          },
+          "available": {
+            "type": "number"
+          },
+          "price": {
+            "type": "string",
+            "nullable": true
+          },
+          "published": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "grade",
+          "unit",
+          "farm",
+          "photo",
+          "version",
+          "onHand",
+          "reserved",
+          "available",
+          "price",
+          "published"
+        ]
+      },
+      "ProductInput": {
+        "type": "object",
+        "properties": {
+          "productId": {
+            "type": "string"
+          },
+          "version": {
+            "type": "number"
+          },
+          "key": {
+            "type": "string"
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "price",
+              "details"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "grade": {
+            "type": "string"
+          },
+          "unit": {
+            "type": "string"
+          },
+          "farm": {
+            "type": "string"
+          },
+          "photo": {
+            "type": "string",
+            "enum": [
+              "",
+              "/produce/tomatoes.jpg",
+              "/produce/carrots.jpg"
+            ]
+          },
+          "price": {
+            "type": "string"
+          },
+          "published": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "productId",
+          "version",
+          "key",
+          "action"
+        ]
+      },
+      "SavedProduct": {
+        "type": "object",
+        "properties": {
+          "productId": {
+            "type": "string"
+          },
+          "version": {
+            "type": "number"
+          },
+          "published": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "productId",
+          "version",
+          "published"
+        ]
+      },
       "GoodsInput": {
         "type": "object",
         "properties": {
@@ -525,6 +715,9 @@
           },
           "available": {
             "type": "number"
+          },
+          "farm": {
+            "type": "string"
           },
           "photo": {
             "type": "string"
