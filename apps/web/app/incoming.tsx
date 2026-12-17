@@ -36,7 +36,7 @@ function Delivery({ line }: { line: Line }) {
       </summary>
       <div className="stack delivery-info">
         <div>
-          <Status>Paid · Awaiting goods</Status>
+          <Status>{line.received ? "Paid · Partially received" : "Paid · Awaiting goods"}</Status>
         </div>
         <dl>
           {[
@@ -63,23 +63,36 @@ function Delivery({ line }: { line: Line }) {
 export function Incoming() {
   const [attempt, retry] = useState(0);
   const [history, setHistory] = useState<string[]>([]);
+  const interacted = useRef(false);
   const cursor = history.at(-1);
   return (
     <DeliveryList
       key={attempt + ":" + cursor}
       cursor={cursor}
-      retry={() => retry((value) => value + 1)}
-      previous={() => setHistory(history.slice(0, -1))}
-      advance={(id) => setHistory([...history, id])}
+      focusHeading={interacted.current}
+      retry={() => {
+        interacted.current = true;
+        retry((value) => value + 1);
+      }}
+      previous={() => {
+        interacted.current = true;
+        setHistory(history.slice(0, -1));
+      }}
+      advance={(id) => {
+        interacted.current = true;
+        setHistory([...history, id]);
+      }}
     />
   );
 }
 function DeliveryList({
+  focusHeading,
   retry,
   cursor,
   previous,
   advance,
 }: {
+  focusHeading: boolean;
   retry: () => void;
   cursor?: string;
   previous: () => void;
@@ -90,7 +103,7 @@ function DeliveryList({
   const [rows, setRows] = useState<Line[]>();
   const [problem, setProblem] = useState("");
   useEffect(() => {
-    if (cursor) title.current?.focus();
+    if (focusHeading) title.current?.focus();
     const controller = new AbortController();
     async function load() {
       try {
@@ -111,7 +124,7 @@ function DeliveryList({
     }
     void load();
     return () => controller.abort();
-  }, [cursor]);
+  }, [cursor, focusHeading]);
   return (
     <div className="panel stack">
       <h2 ref={title} tabIndex={-1} id="workspace-title">
@@ -134,7 +147,7 @@ function DeliveryList({
         </Empty>
       ) : (
         <>
-          <p>Select a delivery to review the quantities before receiving goods.</p>
+          <p>Select a delivery to compare ordered and outstanding quantities.</p>
           {rows.map((line) => (
             <Delivery key={line.id} line={line} />
           ))}

@@ -5,11 +5,6 @@ import { Market } from "./market";
 import { GoogleButton } from "./google-button";
 import { api } from "@soko/client";
 import { Header, Heading, Button, Field, Alert, Status, Empty } from "@soko/ui";
-const areas = {
-  BUYER: "My orders",
-  TREASURER: "Shop overview",
-  STAFF: "Shop overview",
-};
 const labels = {
   BUYER: "Buyer",
   FARMER: "Farmer",
@@ -18,7 +13,7 @@ const labels = {
   STAFF: "Shop staff",
 };
 const emptyStates: Record<string, string> = {
-  "My orders": "No orders to show. Order history is not available yet.",
+  "My orders": "Order history is not available yet. You can still browse campus produce.",
 };
 const market = "Campus market";
 type Profile = { username?: string; csrf: string; roles: (keyof typeof labels)[] };
@@ -63,10 +58,17 @@ export default function Page() {
       active = false;
     };
   }, []);
-  function destinationsFor(roles: Profile["roles"]) {
-    return roles.flatMap((role) => (role === "FARMER" || role === "MEMBER" ? [] : [areas[role]]));
+  function access(roles: Profile["roles"]) {
+    const navigation = [market];
+    if (roles.includes("STAFF") || roles.includes("TREASURER")) navigation.push("Shop overview");
+    const buyer = roles.includes("BUYER");
+    return {
+      navigation,
+      buyer,
+      allowed: (target: string) => navigation.includes(target) || (buyer && target === "My orders"),
+    };
   }
-  const links = [...new Set([market, ...destinationsFor(user?.roles ?? [])])];
+  const { navigation, buyer, allowed } = access(user?.roles ?? []);
   async function submit(action: "login" | "logout" | "password", form?: HTMLFormElement) {
     if (!user || pending) return;
     busy(true);
@@ -93,13 +95,15 @@ export default function Page() {
       set(undefined);
       const updated = await profile();
       set(updated);
-      const destinations = destinationsFor(updated.roles);
+      const next = access(updated.roles);
       const destination =
-        action === "login"
-          ? destinations.includes(view)
+        action !== "login"
+          ? market
+          : view !== market && next.allowed(view)
             ? view
-            : (destinations[0] ?? market)
-          : market;
+            : next.navigation.includes("Shop overview")
+              ? "Shop overview"
+              : market;
       select(destination);
       history.replaceState(
         null,
@@ -122,7 +126,6 @@ export default function Page() {
   const signed = !!user?.username;
   const google = user?.username?.startsWith("google-");
   const shop = view === "Shop overview";
-  const navigation = [...new Set([market, "Shop overview", ...links])];
   function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     void submit(signed ? "password" : "login", event.currentTarget);
@@ -167,6 +170,16 @@ export default function Page() {
             <details name="header-menu">
               <summary>Account</summary>
               <div className="popover">
+                <strong>{google ? "Google account" : user.username}</strong>
+                <span>{user.roles.map((role) => labels[role]).join(", ")}</span>
+                {buyer && (
+                  <a
+                    href="/?view=My%20orders"
+                    aria-current={view === "My orders" ? "page" : undefined}
+                  >
+                    My orders
+                  </a>
+                )}
                 {!google && (
                   <button
                     type="button"
@@ -206,7 +219,7 @@ export default function Page() {
       />
       <main className="wrap">
         <Heading
-          title={links.includes(view) ? view : "Access restricted"}
+          title={allowed(view) ? view : !user && !error ? "Checking access…" : "Access restricted"}
           detail={
             shop
               ? "Campus shop operations"
@@ -239,13 +252,15 @@ export default function Page() {
                   </div>
                 </div>
               </>
-            ) : shop && links.includes(view) ? (
+            ) : !user && !error ? (
+              <output id="workspace-title">Checking permissions…</output>
+            ) : shop && allowed(view) ? (
               <Incoming key={user?.username} />
             ) : (
               <div className="panel stack">
                 <h2 id="workspace-title">{shop ? "Shop overview" : "Order history"}</h2>
                 <Empty>
-                  {links.includes(view)
+                  {allowed(view)
                     ? emptyStates[view]
                     : shop
                       ? signed
@@ -280,7 +295,11 @@ export default function Page() {
                         <Status key={role}>{labels[role]}</Status>
                       ))}
                     </div>
-                    <p>Choose a destination in the navigation bar.</p>
+                    {shop && allowed(view) ? (
+                      <p>Review outstanding deliveries. Receiving is not yet available.</p>
+                    ) : buyer && view === market ? (
+                      <p>Find My orders in your Account menu.</p>
+                    ) : null}
                   </>
                 ) : shop ? null : (
                   <p>

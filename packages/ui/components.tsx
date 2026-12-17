@@ -1,3 +1,4 @@
+"use client";
 import type { ComponentProps, ReactNode } from "react";
 import { Wordmark } from "./index";
 export function Header({
@@ -10,8 +11,21 @@ export function Header({
   account: ReactNode;
 }) {
   return (
-    <header>
-      <div className={links.length <= 3 ? "wrap bar direct" : "wrap bar"}>
+    <header
+      onKeyDown={(event) => {
+        if (event.key !== "Escape") return;
+        const menu = event.currentTarget.querySelector<HTMLDetailsElement>("details[open]");
+        if (menu) {
+          menu.open = false;
+          menu.querySelector("summary")?.focus();
+        }
+      }}
+      onBlur={(event) => {
+        const menu = event.target.closest("details");
+        if (menu && !menu.contains(event.relatedTarget)) menu.open = false;
+      }}
+    >
+      <div className="wrap bar">
         <Wordmark />
         <nav aria-label="Main">
           {links.map((label) => (

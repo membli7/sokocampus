@@ -63,7 +63,7 @@ export default function Signup() {
   return (
     <>
       <Header
-        links={["Campus market", "Shop overview"]}
+        links={["Campus market"]}
         current=""
         account={<a href="/#account">Sign in</a>}
       />

@@ -447,35 +447,36 @@ th:last-child {
   text-underline-offset: 4px;
   padding-inline: 4px;
 }
-.bar.direct nav {
+.bar nav {
   background: var(--canvas);
   border-radius: 14px;
   padding: 4px;
 }
-.bar.direct .account {
-  margin-left: 0;
+.account .popover {
+  width: min(280px, calc(100% - 32px));
+  gap: 4px;
+}
+.account .popover strong,
+.account .popover span {
+  padding-inline: 12px;
+}
+.account .popover span {
+  color: var(--secondary);
+  font-size: 14px;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 12px;
+}
+.popover {
+  max-height: calc(100dvh - 100px);
+  overflow-y: auto;
+}
+.popover .quiet {
+  width: 100%;
 }
 #account input {
   min-width: 0;
 }
 @media (max-width: 880px) {
-  .bar.direct > details {
-    display: none;
-  }
-  .bar.direct .account {
-    margin-left: auto;
-  }
-  .bar.direct nav {
-    display: flex;
-    order: 3;
-    width: 100%;
-    font-size: 14px;
-  }
-  .bar.direct nav a {
-    justify-content: center;
-    flex: 1 1 auto;
-    padding-inline: 6px;
-  }
   .wrap.signup {
     display: block;
     max-width: 560px;
@@ -486,11 +487,6 @@ th:last-child {
   }
   .signup h1 {
     font-size: 28px;
-  }
-}
-@media (max-width: 600px) {
-  header:has(.direct) {
-    position: relative;
   }
 }
 
@@ -536,6 +532,14 @@ th:last-child {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 12px;
+}
+.delivery dl > div {
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+  text-align: right;
+}
+.delivery dl > div:last-child {
+  color: var(--forest);
 }
 .delivery dd {
   font-size: 20px;

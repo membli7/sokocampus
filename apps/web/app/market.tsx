@@ -59,13 +59,13 @@ export function Market() {
         <Button onClick={refresh}>Try again</Button>
       </div>
     );
-  if (!items) return <output id="workspace-title">Loading produce...</output>;
+  if (!items) return <output id="workspace-title">Loading campus produce…</output>;
   if (!items.length)
     return (
       <div className="market-empty">
         <ProduceBasket />
         <h2 id="workspace-title">No produce listed yet</h2>
-        <p>Check back when the shop lists its next delivery.</p>
+        <p>Ordering is closed until the shop lists its next delivery.</p>
         <button type="button" className="text-link" onClick={refresh}>
           Refresh market
         </button>
