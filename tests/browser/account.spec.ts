@@ -18,10 +18,17 @@ test("sign in, change password and switch out", async ({ page }, info) => {
     await page.getByLabel("Username").fill(username);
     await page.getByLabel("Password", { exact: true }).fill(secret);
     await page.locator("form").getByRole("button", { name: "Sign in" }).click();
-    await expect(page.getByText("Shop staff", { exact: true })).toBeVisible();
+    await expect(page.locator("main").getByText("Shop staff", { exact: true })).toBeVisible();
   }
   await login(password);
   await expect(page.getByRole("heading", { name: "Shop overview" })).toBeVisible();
+  const menu = page.getByText("Menu", { exact: true });
+  if (await menu.isVisible()) {
+    await menu.press("Enter");
+    await page.getByRole("link", { name: "Shop overview" }).press("Escape");
+    await expect(menu).toBeFocused();
+    await menu.press("Enter");
+  }
   await page.getByRole("link", { name: "Shop overview" }).click();
   await expect(page.getByRole("heading", { name: "Shop overview" })).toBeVisible();
   await page.getByText("Tomatoes", { exact: true }).click();
