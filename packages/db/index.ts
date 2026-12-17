@@ -22,3 +22,5 @@ import { receiving } from "./application/receiving";
 import { receivingTransaction } from "./infrastructure/receiving";
 export const recordGoods = receiving(receivingTransaction);
 export * from "./domain/receiving";
+export { receiving } from "./application/receiving";
+export { createReceivingTransaction } from "./infrastructure/receiving";

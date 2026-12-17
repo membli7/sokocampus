@@ -2,7 +2,8 @@ import { AttemptLimiter } from "./attempts";
 import { googleSubject } from "./google";
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import {
-  Body, Injectable,
+  Body,
+  Injectable,
   Controller,
   Get,
   HttpException,
@@ -120,11 +121,17 @@ export class BrowserSession {
     return timingSafeEqual(Buffer.from(value), Buffer.from(signed)) ? value : "";
   }
 
- verify(req:Request){
-  const raw=session(req),nonce=this.browserNonce(req);
-  if(req.headers.origin!=="http://127.0.0.1:"+process.env.WEB_PORT || !nonce || req.headers["x-csrf"]!==digest(nonce+":"+raw))fail(req,403,"REFRESH");
-  return {raw,nonce};
- }
+  verify(req: Request) {
+    const raw = session(req),
+      nonce = this.browserNonce(req);
+    if (
+      req.headers.origin !== "http://127.0.0.1:" + process.env.WEB_PORT ||
+      !nonce ||
+      req.headers["x-csrf"] !== digest(nonce + ":" + raw)
+    )
+      fail(req, 403, "REFRESH");
+    return { raw, nonce };
+  }
 }
 @Controller("identity")
 export class IdentityController implements OnModuleDestroy {
@@ -203,7 +210,7 @@ export class IdentityController implements OnModuleDestroy {
     @Res({ passthrough: true }) res: ServerResponse,
     @Body() body: Command,
   ) {
-    const {raw,nonce}=this.browser.verify(req);
+    const { raw, nonce } = this.browser.verify(req);
     const { action, username, password, next } = validate(req, body);
     if (action === "logout") {
       await logout(raw);

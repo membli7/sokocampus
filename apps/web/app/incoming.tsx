@@ -4,8 +4,10 @@ import { useEffect, useRef, useState } from "react";
 import { api, type components } from "@soko/client";
 import { Button, Empty, Status } from "@soko/ui";
 
+import { ReceiptSummary, Receiving, type Saved, type ShopAccess } from "./receiving";
+type Controls = { access: ShopAccess; onSave: (saved: Saved) => void };
 type Line = components["schemas"]["IncomingLine"];
-function Delivery({ line }: { line: Line }) {
+function Delivery({ line, ...controls }: { line: Line } & Controls) {
   return (
     <details className="delivery">
       <summary>
@@ -55,18 +57,27 @@ function Delivery({ line }: { line: Line }) {
           Check the product, grade and quantity against the delivery note. Stock stays off sale
           until receipt and pricing.
         </p>
+        <Receiving line={line} {...controls} />
       </div>
     </details>
   );
 }
 
-export function Incoming() {
+export function Incoming({ access }: { access: ShopAccess }) {
+  const [saved, setSaved] = useState<Saved>();
   const [attempt, retry] = useState(0);
   const [history, setHistory] = useState<string[]>([]);
   const [interacted, setInteracted] = useState(false);
   const cursor = history.at(-1);
   return (
     <DeliveryList
+      access={access}
+      saved={saved}
+      onSave={(result) => {
+        setSaved(result);
+        setInteracted(true);
+        retry((n) => n + 1);
+      }}
       key={attempt + ":" + cursor}
       cursor={cursor}
       focusHeading={interacted}
@@ -86,18 +97,22 @@ export function Incoming() {
   );
 }
 function DeliveryList({
+  access,
+  saved,
+  onSave,
   focusHeading,
   retry,
   cursor,
   previous,
   advance,
 }: {
+  saved: Saved | undefined;
   focusHeading: boolean;
   retry: () => void;
   cursor?: string;
   previous: () => void;
   advance: (id: string) => void;
-}) {
+} & Controls) {
   const title = useRef<HTMLHeadingElement>(null);
   const [next, setNext] = useState<string | null>(null);
   const [rows, setRows] = useState<Line[]>();
@@ -130,6 +145,7 @@ function DeliveryList({
       <h2 ref={title} tabIndex={-1} id="workspace-title">
         Incoming deliveries
       </h2>
+      {saved && <ReceiptSummary saved={saved} />}
       {problem ? (
         <>
           <p role="alert" className="notice error">
@@ -149,7 +165,7 @@ function DeliveryList({
         <>
           <p>Select a delivery to compare ordered and outstanding quantities.</p>
           {rows.map((line) => (
-            <Delivery key={line.id} line={line} />
+            <Delivery key={line.id} line={line} access={access} onSave={onSave} />
           ))}
         </>
       )}

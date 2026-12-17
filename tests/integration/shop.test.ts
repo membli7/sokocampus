@@ -1,4 +1,5 @@
 import "./environment";
+import { randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import request from "supertest";
 import { createApi } from "@soko/api";
@@ -143,6 +144,37 @@ test("paid supplies are replay-safe, scoped, read-only and do not create invento
       expect(res.body).toEqual(expected);
     }
     await staff.http.post(path).send({ sellingPrice: "1.00", paid: true }).expect(404);
+
+    const receiving = "/api/v1/shop/receiving";
+    const receipt = {
+      lineId: id,
+      key: randomUUID(),
+      reference: "incoming",
+      operation: "receive",
+      accepted: 38,
+      rejected: 2,
+      reason: "damaged",
+    };
+    const refund = {
+      lineId: id,
+      key: randomUUID(),
+      reference: "supplier",
+      operation: "refund",
+      quantity: 2,
+    };
+    const origin = "http://127.0.0.1:3100";
+    for (const { http } of [buyer, staff, finance]) {
+      const profile = await http.get(identity);
+      const submit = (body: object) =>
+        http.post(receiving).set("Origin", origin).set("X-CSRF", profile.body.csrf).send(body);
+      await http.post(receiving).set("Origin", origin).send(receipt).expect(403);
+      await http.post(receiving).set("X-CSRF", profile.body.csrf).send(receipt).expect(403);
+      await submit(receipt).expect(http === staff.http ? 200 : 403);
+      await submit(refund).expect(http === finance.http ? 200 : 403);
+      await submit({ ...receipt, lineId: otherLine }).expect(http === staff.http ? 404 : 403);
+      await submit({ ...receipt, amount: "0.10" }).expect(400);
+      await submit({ ...receipt, reason: "" }).expect(400);
+    }
     await manage("tests", "suspend", staff.username);
     await staff.http.get(path).expect(401);
   } finally {

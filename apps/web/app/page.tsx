@@ -256,7 +256,14 @@ export default function Page() {
             ) : !user && !error ? (
               <output id="workspace-title">Checking permissions…</output>
             ) : shop && allowed(view) ? (
-              <Incoming key={user?.username} />
+              <Incoming
+                key={user?.username}
+                access={{
+                  csrf: user?.csrf ?? "",
+                  staff: !!user?.roles.includes("STAFF"),
+                  treasurer: !!user?.roles.includes("TREASURER"),
+                }}
+              />
             ) : (
               <div className="panel stack">
                 <h2 id="workspace-title">{shop ? "Shop overview" : "Order history"}</h2>
@@ -299,7 +306,12 @@ export default function Page() {
                       ))}
                     </div>
                     {shop && allowed(view) ? (
-                      <p>Review outstanding deliveries. Receiving is not yet available.</p>
+                      <p>
+                        {" "}
+                        {user.roles.includes("STAFF")
+                          ? "Record accepted and rejected units against a delivery note."
+                          : "Record simulated supplier refunds for outstanding units."}
+                      </p>
                     ) : buyer && view === market ? (
                       <p>Find My orders in your Account menu.</p>
                     ) : null}
