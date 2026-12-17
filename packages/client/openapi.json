@@ -735,6 +735,98 @@
           "Order"
         ]
       }
+    },
+    "/api/v1/shop/queue": {
+      "get": {
+        "operationId": "QueueController_list",
+        "parameters": [
+          {
+            "name": "cursor",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ACTIVE",
+                "PAID",
+                "PACKING",
+                "READY",
+                "MISSED",
+                "BLOCKED",
+                "COLLECTED"
+              ]
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-fA-F0-9-]{4,36}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QueuePage"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Queue"
+        ]
+      },
+      "post": {
+        "operationId": "QueueController_save",
+        "parameters": [
+          {
+            "name": "X-CSRF",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QueueInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QueueResult"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Queue"
+        ]
+      }
     }
   },
   "info": {
@@ -1782,6 +1874,212 @@
           "code",
           "refundReference",
           "items"
+        ],
+        "additionalProperties": false
+      },
+      "QueueInput": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "orderId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "action": {
+                "type": "string",
+                "enum": [
+                  "pack",
+                  "ready",
+                  "arrive",
+                  "missed"
+                ]
+              }
+            },
+            "required": [
+              "key",
+              "orderId",
+              "action"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "orderId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "action": {
+                "type": "string",
+                "enum": [
+                  "damage"
+                ]
+              },
+              "countId": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "key",
+              "orderId",
+              "action",
+              "countId"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "orderId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "action": {
+                "type": "string",
+                "enum": [
+                  "collect"
+                ]
+              },
+              "code": {
+                "type": "string",
+                "pattern": "^[0-9]{10}$",
+                "writeOnly": true
+              }
+            },
+            "required": [
+              "key",
+              "orderId",
+              "action",
+              "code"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      },
+      "QueueResult": {
+        "type": "object",
+        "properties": {
+          "orderId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "state": {
+            "type": "string"
+          },
+          "arrived": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "countId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          }
+        },
+        "required": [
+          "orderId",
+          "state"
+        ],
+        "additionalProperties": false
+      },
+      "QueuePage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "orderId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "state": {
+                  "type": "string"
+                },
+                "total": {
+                  "type": "string"
+                },
+                "startsAt": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "endsAt": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "arrivedAt": {
+                  "type": "string",
+                  "format": "date-time",
+                  "nullable": true
+                },
+                "started": {
+                  "type": "boolean"
+                },
+                "ended": {
+                  "type": "boolean"
+                },
+                "waitSeconds": {
+                  "type": "integer",
+                  "nullable": true
+                },
+                "countId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "nullable": true
+                },
+                "blocked": {
+                  "type": "boolean"
+                },
+                "lines": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "orderId",
+                "state",
+                "total",
+                "startsAt",
+                "endsAt",
+                "arrivedAt",
+                "started",
+                "ended",
+                "waitSeconds",
+                "countId",
+                "blocked",
+                "lines"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "next": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          }
+        },
+        "required": [
+          "items",
+          "next"
         ],
         "additionalProperties": false
       }

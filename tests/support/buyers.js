@@ -29,6 +29,12 @@ export async function buyerApi(clock) {
       username,
       id,
       http,
+      shop: (route, body) =>
+        http
+          .post("/api/v1/shop/" + route)
+          .set("Origin", origin)
+          .set("X-CSRF", csrf)
+          .send(body),
       command: (body) =>
         http.post("/api/v1/orders").set("Origin", origin).set("X-CSRF", csrf).send(body),
       save: (body) => http.post(path).set("Origin", origin).set("X-CSRF", csrf).send(body),

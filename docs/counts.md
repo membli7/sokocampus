@@ -8,7 +8,7 @@ Staff count all physical units including reserved and damaged units. Spoiled uni
 
 The treasurer reviews the latest unresolved count. Lost units equal expected minus observed plus spoiled. The server starts with the allocated receipt cost and subtracts the quantity and value of prior collections and losses. It uses the remaining extra-cent units first. A cost mismatch stops approval. Each approval links the evidence, staff member, treasurer, loss, movement and journal. Inventory and operating profit fall by the allocated cost. Cash stays unchanged.
 
-Any reserved quantity or active allocation blocks loss approval. Checkout and handover must check the locked batch for a pause when those features arrive. Repeat the paid-order release and refund scenario after T06. The synthetic reserved counter test covers only the approval guard.
+Any reserved quantity or active allocation blocks loss approval. Reservations and handovers check for a pause. Use the [pickup queue](handover.md) to resolve affected reservations and refunds before approval. The paid-order fixture checks that handover fails while the batch is paused and that only the approved loss reduces physical stock.
 
 ## API and concurrency
 

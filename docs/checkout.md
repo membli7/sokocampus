@@ -22,7 +22,7 @@ The API locks the buyer account, cooperative fund and scoped order before decidi
 | Fail payment or cancel a hold | Release the booking and allocations once. Keep the basket for another reservation. |
 | Cancel a paid, packing or ready order | Record a simulated refund, reverse the deposit with a linked journal entry, invalidate the code and release both resources in one transaction. |
 
-Release never increases physical stock. Collected orders reject cancellation. The reminder appears on refreshing My orders during the pickup window after the worker processes it. No message leaves the application. Staff verification and handover belong to T06.
+Release never increases physical stock. Collected orders reject cancellation. The reminder appears on refreshing My orders during the pickup window after the worker processes it. No message leaves the application. See [staff verification and handover](handover.md).
 
 ## Reproduce the checks
 

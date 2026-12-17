@@ -89,3 +89,53 @@ button.quiet.danger {
 .order-history > .actions > .money {
   margin-left: auto;
 }
+
+.queue-row,
+.queue-filters {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr) minmax(0, 1fr);
+  gap: 24px;
+  align-items: start;
+  overflow-wrap: anywhere;
+}
+.queue-filters {
+  align-items: end;
+}
+.queue-filters select {
+  display: block;
+  width: 100%;
+  padding: 8px;
+  border: 1px solid var(--secondary);
+  border-radius: var(--radius);
+  min-height: 44px;
+  background: white;
+  color: var(--ink);
+}
+.queue-filters .quiet {
+  justify-self: start;
+  border: 1px solid currentColor;
+}
+.queue-row {
+  border-top: 1px solid var(--line);
+  padding: 24px 0;
+}
+.queue-row h3 {
+  font-weight: 700;
+}
+.queue-row .stack {
+  gap: 8px;
+  min-width: 0;
+}
+.queue-row input,
+.queue-filters input,
+.queue-filters label {
+  min-width: 0;
+  width: 100%;
+}
+@media (max-width: 800px) {
+  .queue-row,
+  .queue-filters {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+}

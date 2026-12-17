@@ -39,6 +39,7 @@ pub(super) async fn write(app: &App, browser: &Browser, path: &str, b: &V) -> Re
     let mut tx = app.pool.begin().await?;
     let actor = browser.locked(&mut tx).await?;
     let (op, role, payload) = match path {
+        "shop/queue" => queue::parse(b)?,
         "orders" => orders::parse(b)?,
         "basket" => basket::parse(b)?,
         "shop/products" => catalogue::parse(b)?,
@@ -52,7 +53,13 @@ pub(super) async fn write(app: &App, browser: &Browser, path: &str, b: &V) -> Re
     let key = digest(uuid(b, "key")?);
     let goods = path == "shop/receiving";
     let preview = goods && b.get("confirmation").is_none();
-    let fingerprint = if goods {
+    let fingerprint = if op == "queue" && payload["action"] == "collect" {
+        let key = ring::hmac::Key::new(ring::hmac::HMAC_SHA256, &app.receipt_key);
+        hex::encode(ring::hmac::sign(
+            &key,
+            format!("queue:{}", payload).as_bytes(),
+        ))
+    } else if goods {
         digest(json!([payload.to_string(), b["confirmation"]]).to_string())
     } else {
         digest(payload.to_string())
@@ -62,7 +69,7 @@ pub(super) async fn write(app: &App, browser: &Browser, path: &str, b: &V) -> Re
         key,
         fingerprint,
     };
-    if goods || path == "orders" || op == "stock-approve" {
+    if goods || matches!(path, "orders" | "shop/queue") || op == "stock-approve" {
         q("SELECT cooperativeId FROM Fund WHERE cooperativeId='campus' FOR UPDATE")
             .fetch_optional(&mut *tx)
             .await?;
@@ -85,6 +92,7 @@ pub(super) async fn write(app: &App, browser: &Browser, path: &str, b: &V) -> Re
         }
     }
     let outcome = match path {
+        "shop/queue" => queue::save(&mut tx, &cmd, &payload, app).await?,
         "orders" => orders::save(&mut tx, &cmd, &payload, &app.receipt_key).await?,
         "basket" => basket::save(&mut tx, &cmd, &payload).await?,
         "shop/products" => catalogue::save(&mut tx, &cmd, &payload).await?,
@@ -133,6 +141,18 @@ pub async fn post(
             "UPDATE Fund SET deposits=deposits-CAST(? AS DECIMAL(18,2)),cash=cash-CAST(? AS DECIMAL(18,2)) WHERE cooperativeId='campus' AND LEAST(cash,deposits)>=CAST(? AS DECIMAL(18,2))",
             "refund-",
         ),
+        "sale" => (
+            "deposits",
+            "sales",
+            "UPDATE Fund SET deposits=deposits-CAST(? AS DECIMAL(18,2)) WHERE cooperativeId='campus' AND deposits>=CAST(? AS DECIMAL(18,2))",
+            "sale-",
+        ),
+        "cost" => (
+            "costOfGoodsSold",
+            "inventory",
+            "UPDATE Fund SET inventory=inventory-CAST(? AS DECIMAL(18,2)) WHERE cooperativeId='campus' AND inventory>=CAST(? AS DECIMAL(18,2))",
+            "cost-",
+        ),
         "loss" => (
             "inventoryLoss",
             "inventory",
@@ -146,7 +166,7 @@ pub async fn post(
     }
     let value = money(amount);
     let mut update = q(update).bind(&value).bind(&value);
-    if !matches!(kind, "loss" | "deposit") {
+    if !matches!(kind, "loss" | "deposit" | "sale" | "cost") {
         update = update.bind(&value)
     }
     if update.execute(&mut *db).await?.rows_affected() != 1 {

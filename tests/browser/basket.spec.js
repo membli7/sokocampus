@@ -1,9 +1,10 @@
 import { test, expect } from "@playwright/test";
 import { setup } from "../support/supply.js";
-test("buyer reviews stock, recovers after timeout and failure, pays and refunds", async ({
+test("buyer recovers, pays and refunds, then collects a second order", async ({
   page,
+  browser,
 }, info) => {
-  test.setTimeout(60000);
+  test.setTimeout(90000);
   const { staff, finance, password, source, tag } = await setup(true);
   const { database: db, manage, campus, post } = await import("@soko/db");
   const scope = { cooperativeId: campus },
@@ -170,6 +171,71 @@ test("buyer reviews stock, recovers after timeout and failure, pays and refunds"
       true,
     );
     expect((await db.batch.findUniqueOrThrow({ where: key(batch.id) })).reserved).toBe(0);
+    await page.getByText("Back to Campus market").click();
+    await tile.getByText("Add to basket").click();
+    await reserve();
+    await pay.click();
+    await receipt.getByText("Show collection code").click();
+    const code = await receipt.getByLabel("Private collection code").textContent();
+    await receipt.getByText("Hide collection code").click();
+    await receipt.getByText("View my order").click();
+    const paid = await db.customerOrder.findFirstOrThrow({
+      where: { ...scope, slotId: slot.id, state: "PAID" },
+    });
+    await db.pickupSlot.update({
+      where: key(slot.id),
+      data: { startsAt: new Date(Date.now() - 60000), endsAt: new Date(Date.now() + 3540000) },
+    });
+    const shop = await browser.newPage({ viewport: page.viewportSize() });
+    shop.setDefaultTimeout(10000);
+    try {
+      await shop.goto(new URL(page.url()).origin);
+      await shop.getByLabel("Username").fill(staff);
+      await shop.getByLabel("Password", { exact: true }).fill(password);
+      await shop.locator("form").getByRole("button", { name: "Sign in" }).click();
+      await shop.getByRole("button", { name: "Pickup queue" }).click();
+      const queue = shop.getByRole("region", { name: "Pickup queue" });
+      await queue.getByLabel("Order reference").fill(paid.id.slice(0, 8));
+      await queue.getByLabel("Order status").selectOption("PAID");
+      const filtered = shop.waitForResponse((response) => {
+        const url = new URL(response.url());
+        return (
+          url.pathname === "/api/v1/shop/queue" &&
+          url.searchParams.get("search") === paid.id.slice(0, 8) &&
+          url.searchParams.get("status") === "PAID"
+        );
+      });
+      await queue.getByRole("button", { name: "Apply filters", exact: true }).click();
+      expect((await filtered).status()).toBe(200);
+      await expect(queue.locator(".queue-row")).toHaveCount(1);
+      await expect(queue.locator(".queue-row")).toContainText(paid.id);
+      await expect(queue.getByRole("button", { name: "Start packing", exact: true })).toBeVisible();
+      await queue.screenshot({ path: info.outputPath("queue.png") });
+      await queue.getByRole("button", { name: "Start packing", exact: true }).click();
+      await expect(queue.getByRole("button", { name: "Mark ready", exact: true })).toBeEnabled();
+      await page.getByText("Refresh orders").click();
+      const latest = page.locator(".order-history").filter({ hasText: paid.id });
+      await expect(latest.getByText("Packing", { exact: true }).first()).toBeVisible();
+      await queue.getByRole("button", { name: "Mark ready", exact: true }).click();
+      await expect(queue.locator(".badge")).toHaveText("Ready");
+      await queue.getByRole("button", { name: "Record arrival", exact: true }).click();
+      await expect(queue.getByLabel("Collection code")).toBeVisible();
+      await queue.screenshot({ path: info.outputPath("ready.png") });
+      expect(await shop.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+        true,
+      );
+      await queue.getByLabel("Collection code").fill(code);
+      await queue.getByRole("button", { name: "Confirm collection", exact: true }).press("Enter");
+      await expect(queue.getByText(/Collection confirmed/)).toBeVisible();
+      await expect(queue.getByText(/Waited/)).toBeVisible();
+      await queue.screenshot({ path: info.outputPath("collected.png") });
+      await page.getByText("Refresh orders").click();
+      await expect(latest.getByText("Collected", { exact: true }).first()).toBeVisible();
+      await expect(latest.getByText("Show collection code")).toHaveCount(0);
+      await expect(latest.getByText("Cancel order")).toHaveCount(0);
+    } finally {
+      await shop.close();
+    }
   } finally {
     await db.listing.update({ where: key(listing.id), data: { published: false } });
     await db.pickupSlot.updateMany({

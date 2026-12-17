@@ -32,7 +32,7 @@ After setup and identity seeding, run `pnpm demo soko_demo supply` only on the d
 3. For replacements, receive the last two boxes with a new note and zero rejections. Alternatively, sign in as `treasurer`, expand the same delivery and choose **Record supplier refund**. Enter a unique reference and two units. Review KSh 500 and confirm the simulated refund. No external payment occurs.
 4. A settled line leaves the queue. Repeating the seed preserves its history. Use separate disposable fixtures to try both endings. Unpriced batches stay off Campus market.
 
-See the [receiving contract](docs/receiving.md) for the transaction and tests. For pricing, see [Products and prices](docs/catalogue.md). Collection and reports remain [planned work](task.md). Docker startup still needs verification.
+See the [receiving contract](docs/receiving.md) for the transaction and tests. For pricing, see [Products and prices](docs/catalogue.md). Reports remain [planned work](task.md). Docker startup still needs verification.
 
 ### Price received stock
 
@@ -57,6 +57,13 @@ For an existing installation without a receipt key, run `pnpm receipt:key` once 
 In the reserved basket, check the total and pickup time. Choose **Simulate failed payment** to release the hold and try another reservation. Choose **Simulate payment** to get a receipt. No real money moves. Keep the collection code private.
 
 Select **View my order** or return through **Account → My orders**. Choose **Cancel order**, review the amount and confirm the refund. Reopen the receipt to verify the refund and invalidated code. See the [checkout guide](docs/checkout.md).
+
+### Collect an order
+
+1. Leave a simulated payment active. As `staff`, open **Shop overview → Pickup queue**. Enter the first few characters of the order reference and choose **Apply filters**.
+2. Choose **Start packing** and **Mark ready**. In the buyer session open **My orders → Refresh orders** to check progress.
+3. Choose **Record arrival** when the buyer arrives. Once the slot starts, ask the buyer to open the receipt and show the code privately. Enter it in **Collection code** and choose **Confirm collection**.
+4. Check the confirmation and waiting time. Refresh the buyer’s orders to see **Collected**. See [handover and exceptions](docs/handover.md) for missed pickups and damaged stock.
 
 ### Reconcile a batch
 

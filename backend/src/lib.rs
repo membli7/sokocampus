@@ -49,6 +49,7 @@ pub async fn connect() -> MySqlPool {
 }
 pub mod checkout;
 pub mod domain;
+pub mod handover;
 pub mod outbox;
 pub mod pickup;
 pub mod reservation;

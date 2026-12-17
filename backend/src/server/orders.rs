@@ -12,14 +12,17 @@ fn cipher(key: &[u8; 32]) -> Result<aead::LessSafeKey> {
         aead::UnboundKey::new(&aead::AES_256_GCM, key).map_err(|_| crypto_error())?,
     ))
 }
+pub(super) fn verifier(key: &[u8; 32]) -> hmac::Key {
+    let signing = hmac::Key::new(hmac::HMAC_SHA256, key);
+    let derived = hmac::sign(&signing, b"soko/collection/verifier/v1");
+    hmac::Key::new(hmac::HMAC_SHA256, derived.as_ref())
+}
 fn issue(key: &[u8; 32], order: &str) -> Result<(String, String)> {
     let code = format!(
         "{:010}",
         rand::thread_rng().gen_range(0..10_000_000_000_u64)
     );
-    let signing = hmac::Key::new(hmac::HMAC_SHA256, key);
-    let derived = hmac::sign(&signing, b"soko/collection/verifier/v1");
-    let verifier = hmac::Key::new(hmac::HMAC_SHA256, derived.as_ref());
+    let verifier = verifier(key);
     let hash = hex::encode(hmac::sign(&verifier, format!("{order}:{code}").as_bytes()));
     let nonce = rand::random::<[u8; 12]>();
     let mut data = code.into_bytes();
@@ -172,16 +175,7 @@ pub(super) async fn save(db: &mut Db, cmd: &shop::Command<'_>, b: &V, key: &[u8;
         Outcome::Expired => "EXPIRED",
         Outcome::Cancelled => "CANCELLED",
         Outcome::Refunded => {
-            let journal = shop::post(db, cmd, &order, "refund", amount).await?;
-            event(db, &order, "REFUND", &total, Some(&journal)).await?;
-            let invalidated = q("UPDATE Receipt SET invalidatedAt=UTC_TIMESTAMP(3)
-    WHERE cooperativeId='campus' AND orderId=? AND invalidatedAt IS NULL")
-            .bind(&order)
-            .execute(&mut *db)
-            .await?;
-            if invalidated.rows_affected() != 1 {
-                return Err(conflict("REVIEW_REQUIRED"));
-            }
+            refund(db, cmd, &order, &total).await?;
             "CANCELLED"
         }
     };
@@ -191,6 +185,25 @@ pub(super) async fn save(db: &mut Db, cmd: &shop::Command<'_>, b: &V, key: &[u8;
     Ok(json!({"orderId":order,"state":next}))
 }
 
+pub(super) async fn refund(
+    db: &mut Db,
+    cmd: &shop::Command<'_>,
+    order: &str,
+    total: &str,
+) -> Result<()> {
+    let amount = cents(total).ok_or_else(invalid)?;
+    let journal = shop::post(db, cmd, order, "refund", amount).await?;
+    event(db, order, "REFUND", total, Some(&journal)).await?;
+    let invalidated = q("UPDATE Receipt SET invalidatedAt=UTC_TIMESTAMP(3)
+    WHERE cooperativeId='campus' AND orderId=? AND invalidatedAt IS NULL")
+    .bind(order)
+    .execute(&mut *db)
+    .await?;
+    if invalidated.rows_affected() != 1 {
+        return Err(conflict("REVIEW_REQUIRED"));
+    }
+    Ok(())
+}
 pub(super) async fn list(db: &mut Db, buyer: &str, cursor: Option<&str>) -> Result<V> {
     let rows = q("SELECT o.id,o.state,CAST(o.total AS CHAR),
     DATE_FORMAT(o.createdAt,'%Y-%m-%dT%H:%i:%s.%fZ'),

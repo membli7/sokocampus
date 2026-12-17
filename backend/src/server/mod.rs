@@ -5,6 +5,7 @@ mod goods;
 mod identity;
 mod limits;
 mod orders;
+mod queue;
 mod shop;
 mod slots;
 use crate::domain::*;
@@ -207,13 +208,13 @@ async fn dispatch(
         (
             "GET",
             "orders" | "receipt" | "basket" | "shop/incoming" | "shop/products" | "shop/slots"
-            | "shop/counts",
+            | "shop/counts" | "shop/queue",
         ) => {
             let mut conn = db.acquire().await?;
             let actor = browser.require(&mut conn).await?;
             let allowed = match path {
                 "orders" | "receipt" | "basket" => actor.has("BUYER"),
-                "shop/slots" => actor.has("STAFF"),
+                "shop/queue" | "shop/slots" => actor.has("STAFF"),
                 _ => actor.has("STAFF") || actor.has("TREASURER"),
             };
             if !allowed {
@@ -254,6 +255,9 @@ async fn dispatch(
                 "basket" => {
                     Ok(Json(basket::read(&mut conn, &actor.id, cursor).await?).into_response())
                 }
+                "shop/queue" => {
+                    Ok(Json(queue::list(&mut conn, &params, cursor).await?).into_response())
+                }
                 "shop/slots" => Ok(Json(slots::list(&mut conn, cursor).await?).into_response()),
                 "shop/incoming" => shop::incoming(&mut conn, cursor).await,
                 "shop/products" => {
@@ -265,7 +269,7 @@ async fn dispatch(
         (
             "POST",
             "identity" | "orders" | "basket" | "shop/products" | "shop/slots" | "shop/counts"
-            | "shop/receiving",
+            | "shop/queue" | "shop/receiving",
         ) => {
             browser.verify(app, headers)?;
             let input: V = serde_json::from_slice(&body).map_err(|_| invalid())?;
