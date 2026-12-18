@@ -78,6 +78,10 @@ Use a separate disposable run for this example so the planned demonstration keep
 
 Sign in as `staff` and open **Shop overview → Pickup times**. Set a future start and end in Nairobi time, enter the number of orders and choose **Add pickup time**. Use **Edit** to change capacity. Booked times are fixed. See [worker processing and recovery](docs/pickup.md) for the local commands and expiry tests.
 
+## Visual and accessibility checks
+
+Run `pnpm build` followed by `pnpm test:review` using the same local MySQL setup as integrated acceptance. See the [review evidence](docs/ui-review/README.md) for phone and desktop captures, keyboard coverage and native zoom checks.
+
 ## Integrated acceptance
 
 After `pnpm build`, run `pnpm test:acceptance` to follow one delivery through both modules on phone and desktop. The [acceptance guide](docs/acceptance.md) describes the disposable MySQL databases, required local permissions and regression checks.

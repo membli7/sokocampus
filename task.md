@@ -304,7 +304,7 @@ Passed 13 Rust tests, 27 Jest unit tests, 27 MySQL integration tests, 32 browser
 
 ### T08a — Visual and accessibility review
 
-- [ ] After T08, run a browser walkthrough with seeded records. Save a repeatable browser test and capture the views below at 390 × 844 and 1440 × 1024. Also check the layout at 360px, 768px and 200% browser zoom. Store review evidence under docs/ui-review/ or link to equivalent test artifacts.
+- [x] After T08, run a browser walkthrough with seeded records. Save a repeatable browser test and capture the views below at 390 × 844 and 1440 × 1024. Also check the layout at 360px, 768px and 200% browser zoom. Store review evidence under docs/ui-review/ or link to equivalent test artifacts.
 
 | View | Required evidence |
 | --- | --- |
@@ -315,6 +315,10 @@ Passed 13 Rust tests, 27 Jest unit tests, 27 MySQL integration tests, 32 browser
 | Shop Overview | A–E fixture totals, filtered details and empty period |
 
 **Acceptance checks** — Complete the buyer journey using only the keyboard. Check reading order, focus recovery, contrast, touch targets and status announcements. Confirm no clipped prices, hidden controls, unintended page scrolling or broken images. Compare the header, colours, spacing and labels across all five screens. Record defects, fixes and repeat checks. Leave this task open if the browser review is incomplete.
+
+**T08a verified 18 December 2026.** The [review guide and captures](docs/ui-review/README.md) cover 17 states across five screens. Chrome passed 85 state and layout checks at 360 × 800, 390 × 844, 768 × 1024, 1440 × 1024 and native 200% zoom. The buyer completed checkout with the keyboard. Sales and Cash links were narrower than 44 CSS pixels. Both passed after widening. See the guide for contrast, focus, status, reading order, capture fixes and repeat checks.
+
+Passed 13 Rust, 27 Jest unit, 27 MySQL integration and 32 Chrome regression tests, both fresh financial journeys and both review projects. Build, formatting, lint, type checks, contract, schema comparisons, demo reconciliation and pnpm audit passed. No temporary acceptance databases or grants remained. No physical device, screen reader speech or human trial was evaluated.
 
 ### T08b — Automated checks and local recovery
 

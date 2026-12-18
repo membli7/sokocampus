@@ -6,8 +6,11 @@ import { PrismaClient } from "@prisma/client";
 import { config } from "./config.js";
 
 const projects = process.argv.slice(2);
-if (projects.some((p) => !["phone", "desktop"].includes(p)) || process.env.SOKO_ACCEPTANCE_DB)
-  throw Error("Select phone or desktop or omit both for the full run");
+if (
+  projects.some((p) => !["phone", "desktop", "review", "zoom"].includes(p)) ||
+  process.env.SOKO_ACCEPTANCE_DB
+)
+  throw Error("Select phone, desktop, review or zoom");
 const url = new URL(config("e2e").DATABASE_URL);
 url.username = "root";
 url.password = parseEnv(readFileSync(".env", "utf8")).MYSQL_ROOT_PASSWORD;
