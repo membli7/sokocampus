@@ -4,6 +4,7 @@ import { api } from "@soko/client";
 import { Button } from "@soko/ui";
 import { SafetyActions, AuditEvent } from "./moderation";
 const titles = {
+  saved: "Saved posts",
   review: "Reports and appeals",
   audit: "Audit trail",
   blocked: "Blocked accounts",
@@ -96,6 +97,13 @@ export function Board({ user, onPlan }) {
   async function send(action, id, extra = {}) {
     if (busy) return;
     if (
+      action === "clearSaved" &&
+      !confirm(
+        "Remove all your saved posts, including any that are currently hidden? The original posts stay on the board.",
+      )
+    )
+      return;
+    if (
       action === "withdraw" &&
       !confirm("Permanently clear your post? This also ends any appeal.")
     )
@@ -116,11 +124,13 @@ export function Board({ user, onPlan }) {
         body: {
           action,
           key: token,
-          ...(id
-            ? { id, ...extra }
-            : action === "reply"
-              ? { parentId: reply.root, message: message.trim() }
-              : { topic, message: message.trim() }),
+          ...(action === "clearSaved"
+            ? {}
+            : id
+              ? { id, ...extra }
+              : action === "reply"
+                ? { parentId: reply.root, message: message.trim() }
+                : { topic, message: message.trim() }),
         },
         signal: AbortSignal.timeout(10000),
       });
@@ -140,6 +150,17 @@ export function Board({ user, onPlan }) {
         );
         return;
       }
+      if (action === "save" || action === "unsave") {
+        const saving = action === "save";
+        if (view === "saved") {
+          setPosts((old) => old.filter((p) => p.id !== id));
+          heading.current?.focus();
+        } else {
+          setPosts((old) => old.map((p) => (p.id === id ? { ...p, saved: saving } : p)));
+        }
+        note(saving ? "Saved to your account." : "Removed from saved posts.");
+        return;
+      }
       if (composing) {
         if (action === "reply") setThread(reply.root);
         clearDraft();
@@ -149,6 +170,7 @@ export function Board({ user, onPlan }) {
       if (action === "block" || (action === "withdraw" && id === reply?.root)) clearDraft();
       note(
         {
+          clearSaved: "Saved posts cleared.",
           publish: "Published",
           reply: "Reply published",
           withdraw: "Withdrawn",
@@ -199,6 +221,9 @@ export function Board({ user, onPlan }) {
           <>
             {buyer && !restricted && (
               <>
+                <button type="button" disabled={busy} onClick={() => navigate(null, "saved")}>
+                  Saved posts
+                </button>
                 <button type="button" disabled={busy} onClick={() => navigate(null, "decisions")}>
                   My decisions
                 </button>
@@ -296,6 +321,17 @@ export function Board({ user, onPlan }) {
           </Button>
         </form>
       )}
+      {view === "saved" && !restricted && (
+        <>
+          <p>
+            Only you can see this list. Posts appear in publication order and disappear when you
+            lose access.
+          </p>
+          <button type="button" disabled={busy} onClick={() => send("clearSaved")}>
+            Clear saved posts
+          </button>
+        </>
+      )}
       <div className="hubRow">
         <input
           type="search"
@@ -356,7 +392,16 @@ export function Board({ user, onPlan }) {
             </small>
             <p>{p.message}</p>
             <div className="hubRow">
-              {!view && !thread && (
+              {buyer && !restricted && (!view || view === "saved") && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => send(p.saved ? "unsave" : "save", p.id)}
+                >
+                  {p.saved ? "Remove from saved" : "Save post"}
+                </button>
+              )}
+              {(!view || view === "saved") && !thread && (
                 <button type="button" disabled={busy} onClick={() => navigate(p.parentId || p.id)}>
                   View discussion
                 </button>
@@ -381,14 +426,14 @@ export function Board({ user, onPlan }) {
                   Reply publicly
                 </button>
               )}
-              {!view && (
+              {(!view || view === "saved") && (
                 <button type="button" onClick={() => onPlan(p.message.slice(0, 100))}>
                   Add to planner
                 </button>
               )}
             </div>
             {(view === "review" || buyer) && (
-              <SafetyActions post={p} view={view} busy={busy} send={send} />
+              <SafetyActions post={p} view={view === "saved" ? "" : view} busy={busy} send={send} />
             )}
           </article>
         ),

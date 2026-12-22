@@ -51,3 +51,13 @@ Run `pnpm db:generate`, `pnpm db:test`, `pnpm contract:check`, `pnpm test:unit`,
 1. Check the latest branch workflow and rehearse verification, moderation staffing, retention and recovery before launch. Review username privacy and staff grants.
 2. Verify installation on Android and iOS. Plan private offline storage separately. Never cache session, board or purchase responses in a shared cache.
 3. Complete accessibility and operational checks. Consider opt-in study circles, structured event times, listing expiry and saved searches separately.
+
+## Saved posts · 22 December 2026
+
+Sign in as a buyer and open Campus board. Choose **Save post** on a listing, event, discussion or reply. **Saved posts** follows the account across sessions. Open the discussion or start a planner draft from that list. The planner still uses the existing device storage choice. Use **Remove from saved** for one item or **Clear saved posts** to remove all bookmarks, including hidden references.
+
+The API accepts save and unsave with a post ID and clearSaved without a target. Every write uses the existing session, CSRF protection and command key. The database stores only account, cooperative and post references. GET /api/v1/board?view=saved uses normal feed visibility and cursor pagination by publication time. Blocks, suspended memberships, verified-only restrictions and hidden roots filter subsequent reads. Restoring access can make an uncleared bookmark visible again. Staff review and audit responses omit bookmark data. Clearing bookmarks leaves the existing command retry history intact.
+
+Apply 202612220004_bookmarks after the moderation migration and regenerate Prisma before starting the API. For rollback, revert the client and API together and retain the additive table. No existing posts or saved device data are migrated.
+
+The local production web build, Prisma validation, generated client check, 32 JavaScript tests and eight browser cases passed with simulated board responses. The branch workflow runs real multi-account tests in tests/integration/board.test.js and tests/browser/moderation.spec.js. Check that workflow before release. Next, verify query performance on a large disposable feed, review retry record retention and check device installation.

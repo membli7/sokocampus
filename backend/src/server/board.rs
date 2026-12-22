@@ -32,10 +32,14 @@ pub(super) fn parse(b: &V) -> Result<shop::Parsed> {
             json!({"action":action,"topic":topic,"message":message}),
         ));
     }
+    if action == "clearSaved" {
+        fields(b, &["action", "key"])?;
+        return Ok(("board", "BUYER", json!({"action":action})));
+    }
     let post = uuid(b, "id")?;
     let mut payload = json!({"action":action,"id":post});
     let role = match action {
-        "withdraw" | "block" | "unblock" => {
+        "withdraw" | "block" | "unblock" | "save" | "unsave" => {
             fields(b, &["action", "key", "id"])?;
             "BUYER"
         }
@@ -141,8 +145,32 @@ pub(super) async fn save(db: &mut Db, cmd: &shop::Command<'_>, b: &V, verified: 
             .execute(db).await?;
         return Ok(json!({"id":post}));
     }
+    if action == "clearSaved" {
+        q("DELETE FROM CampusBookmark WHERE accountId=? AND cooperativeId='campus'")
+            .bind(actor)
+            .execute(db)
+            .await?;
+        return Ok(json!({"cleared":true}));
+    }
     let post = uuid(b, "id")?;
     match action {
+        "save" => {
+            visible(db, actor, post, verified, false).await?;
+            q("INSERT INTO CampusBookmark(accountId,cooperativeId,postId) VALUES (?,'campus',?)
+               ON DUPLICATE KEY UPDATE postId=CampusBookmark.postId")
+                .bind(actor)
+                .bind(post)
+                .execute(db)
+                .await?;
+        }
+        "unsave" => {
+            // Do not reveal whether a now-inaccessible target still exists.
+            q("DELETE FROM CampusBookmark WHERE accountId=? AND cooperativeId='campus' AND postId=?")
+                .bind(actor)
+                .bind(post)
+                .execute(db)
+                .await?;
+        }
         "unblock" => {
             if q("DELETE FROM CampusBlock WHERE cooperativeId='campus' AND blockerId=? AND id=?")
                 .bind(actor)

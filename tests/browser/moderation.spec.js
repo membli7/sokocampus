@@ -56,6 +56,12 @@ test("students report, block and appeal with independent staff review", async ({
     },
   });
   await visit(peer);
+  await click("Save post", article);
+  await expect(article.getByRole("button", { name: "Remove from saved" })).toBeVisible();
+  await page.reload();
+  await click("Saved posts");
+  await inspect("saved");
+  await click("Back to board");
   await click("Report", article);
   await article.getByLabel("Report category").selectOption("Spam");
   await inspect("report");
@@ -66,6 +72,10 @@ test("students report, block and appeal with independent staff review", async ({
   await click("Block", article);
   await expect(page.getByText("Account blocked")).toBeVisible();
   await expect(article).toHaveCount(0);
+  await click("Saved posts");
+  await expect(page.getByText("No entries here yet.")).toBeVisible();
+  await expect(article).toHaveCount(0);
+  await click("Back to board");
   await click("Blocked accounts");
   await click("Unblock");
   await expect(page.getByText("Account unblocked")).toBeVisible();

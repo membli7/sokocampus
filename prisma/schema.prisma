@@ -40,6 +40,7 @@ model Account {
 }
 
 model Membership {
+  bookmarks                     CampusBookmark[]
   boardVerified                 Boolean          @default(false)
   campusReports                 CampusReport[]
   campusActions                 CampusAction[]
@@ -717,6 +718,7 @@ model OutboxJob {
 }
 
 model CampusPost {
+  bookmarks     CampusBookmark[]
   reports       CampusReport[]
   actions       CampusAction[]
   parentId      String?      @db.Char(36)
@@ -735,6 +737,17 @@ model CampusPost {
   @@index([authorId, cooperativeId, createdAt])
   @@index([parentId, state, createdAt, id])
   @@unique([id, cooperativeId])
+}
+
+model CampusBookmark {
+  accountId     String     @db.Char(36)
+  cooperativeId String     @db.VarChar(40)
+  postId        String     @db.Char(36)
+  owner         Membership @relation(fields: [accountId, cooperativeId], references: [accountId, cooperativeId], onDelete: Cascade, onUpdate: Restrict)
+  post          CampusPost @relation(fields: [postId, cooperativeId], references: [id, cooperativeId], onDelete: Cascade, onUpdate: Restrict)
+
+  @@id([accountId, cooperativeId, postId])
+  @@index([postId, cooperativeId])
 }
 
 model CampusReport {

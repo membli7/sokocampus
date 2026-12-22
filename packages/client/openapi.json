@@ -36,13 +36,14 @@
           {
             "in": "query",
             "name": "view",
-            "description": "Mutually exclusive with thread and review. Audit is staff-only. Blocked accounts and decisions belong to the current buyer.",
+            "description": "Mutually exclusive with thread and review. Audit is staff-only. Blocked accounts and decisions belong to the current buyer. Saved posts are private to the current buyer and recheck visibility.",
             "schema": {
               "type": "string",
               "enum": [
                 "blocked",
                 "decisions",
-                "audit"
+                "audit",
+                "saved"
               ]
             }
           }
@@ -125,6 +126,10 @@
                               "appeal": {
                                 "type": "string",
                                 "nullable": true
+                              },
+                              "saved": {
+                                "type": "boolean",
+                                "description": "Only the current viewer's bookmark status on ordinary reads."
                               }
                             },
                             "additionalProperties": false
@@ -279,7 +284,9 @@
                         "enum": [
                           "withdraw",
                           "block",
-                          "unblock"
+                          "unblock",
+                          "save",
+                          "unsave"
                         ]
                       },
                       "key": {
@@ -292,7 +299,7 @@
                       }
                     },
                     "additionalProperties": false,
-                    "description": "Block by visible post ID. Unblock by the ID from the caller’s blocked list."
+                    "description": "Block by visible post ID. Unblock by the ID from the caller’s blocked list. Save or unsave a post by ID for the current user."
                   },
                   {
                     "type": "object",
@@ -395,6 +402,26 @@
                       }
                     },
                     "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "action",
+                      "key"
+                    ],
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "clearSaved"
+                        ]
+                      },
+                      "key": {
+                        "type": "string",
+                        "format": "uuid"
+                      }
+                    },
+                    "additionalProperties": false
                   }
                 ]
               }
@@ -407,17 +434,33 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "required": [
-                    "id"
-                  ],
-                  "properties": {
-                    "id": {
-                      "type": "string",
-                      "format": "uuid"
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "required": [
+                        "id"
+                      ],
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid"
+                        }
+                      },
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "required": [
+                        "cleared"
+                      ],
+                      "properties": {
+                        "cleared": {
+                          "type": "boolean"
+                        }
+                      },
+                      "additionalProperties": false
                     }
-                  },
-                  "additionalProperties": false
+                  ]
                 }
               }
             }

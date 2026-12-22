@@ -99,3 +99,57 @@ test("student opens a discussion, replies and returns to the board", async ({ pa
   await expect(page.getByRole("button", { name: "Publish post" })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
+
+test("private saves support keyboard access, planning and clearing with confirmation", async ({
+  page,
+}) => {
+  const item = {
+    id: "ad17f391-4959-44b6-ab44-4e68c171466b",
+    mine: false,
+    topic: "Gigs",
+    author: "peer",
+    message: "Tutor wanted",
+    parentId: null,
+    createdAt: "2026-12-22T09:00:00Z",
+    saved: false,
+  };
+  const actions = [];
+  await page.route("**/api/v1/identity", (route) =>
+    route.fulfill({ json: { username: "learner", roles: ["BUYER"], csrf: "test" } }),
+  );
+  await page.route("**/api/v1/board*", (route) => {
+    const req = route.request();
+    if (req.method() === "POST") {
+      const { action } = req.postDataJSON();
+      actions.push(action);
+      item.saved = action === "save";
+      return route.fulfill({ json: action === "clearSaved" ? { cleared: true } : { id: item.id } });
+    }
+    const saved = new URL(req.url()).searchParams.get("view") === "saved";
+    return route.fulfill({
+      json: { items: saved && !item.saved ? [] : [item], next: null, verifiedOnly: false },
+    });
+  });
+  const button = (name) => page.getByRole("button", { name, exact: true });
+  await page.goto("/campus#board");
+  await button("Save post").press("Enter");
+  await expect(button("Remove from saved")).toBeVisible();
+  await button("Saved posts").click();
+  await expect(page.getByText("Tutor wanted")).toBeVisible();
+  await button("Add to planner").click();
+  await expect(page.getByPlaceholder("e.g. Submit database assignment")).toHaveValue(item.message);
+  await page.getByText("Campus board", { exact: true }).click();
+  await button("Saved posts").click();
+  await button("Remove from saved").click();
+  await expect(page.locator("article")).toHaveCount(0);
+  await button("Back to board").click();
+  await button("Save post").click();
+  await button("Saved posts").click();
+  page.once("dialog", (d) => d.dismiss());
+  await button("Clear saved posts").click();
+  await expect(page.getByText("Tutor wanted")).toBeVisible();
+  page.once("dialog", (d) => d.accept());
+  await button("Clear saved posts").click();
+  await expect(page.getByText("Saved posts cleared.")).toBeVisible();
+  expect(actions).toEqual(["save", "unsave", "save", "clearSaved"]);
+});

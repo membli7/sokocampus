@@ -13,7 +13,7 @@ pub(in crate::server) async fn list(
         match (k.as_str(), v.as_str()) {
             ("cursor", _) => (),
             ("review", "1") if view.is_none() => view = Some("review"),
-            ("view", name @ ("audit" | "blocked" | "decisions")) if view.is_none() => {
+            ("view", name @ ("audit" | "blocked" | "decisions" | "saved")) if view.is_none() => {
                 view = Some(name)
             }
             ("thread", s) if thread.is_none() && s.len() == 36 && Uuid::parse_str(s).is_ok() => {
@@ -28,10 +28,10 @@ pub(in crate::server) async fn list(
     let staff = actor.has("STAFF");
     match view {
         Some("review" | "audit") if !staff => return Err(err(403, "DENIED")),
-        Some("decisions" | "blocked") if !actor.has("BUYER") => return Err(err(403, "DENIED")),
+        Some("decisions" | "blocked" | "saved") if !actor.has("BUYER") => return Err(err(403, "DENIED")),
         _ => (),
     }
-    if verified && (!staff || matches!(view, Some("decisions" | "blocked"))) {
+    if verified && (!staff || matches!(view, Some("decisions" | "blocked" | "saved"))) {
         require_verified(db, &actor.id).await?;
     }
     let mut items = match view {
@@ -100,12 +100,14 @@ async fn posts(
         }
         _ => AUDIENCE,
     };
-    let detail = if view.is_some() {
+    let ordinary = view.is_none() || view == Some("saved");
+    let detail = if ordinary {
+        ", (SELECT bm.postId FROM CampusBookmark bm
+           WHERE bm.accountId=? AND bm.cooperativeId=p.cooperativeId AND bm.postId=p.id)"
+    } else {
         ",
         (SELECT e.reason FROM CampusAction e WHERE e.postId=p.id AND e.cooperativeId=p.cooperativeId
          AND e.action IN ('remove','reinstate','uphold') ORDER BY e.sequence DESC LIMIT 1)"
-    } else {
-        ""
     };
     let evidence = if review {
         ",
@@ -119,14 +121,22 @@ async fn posts(
     };
     let mut sql=sqlx::QueryBuilder::new("SELECT p.id,p.topic,p.message,(SELECT username FROM Account WHERE id=p.authorId),p.authorId,
         DATE_FORMAT(p.createdAt,'%Y-%m-%dT%H:%i:%sZ'),p.parentId,p.state ");
-    sql.push(detail).push(evidence).push(scope).push("
+    sql.push(detail).push(evidence).push(scope);
+    if view == Some("saved") {
+        sql.push(" AND EXISTS (SELECT 1 FROM CampusBookmark b WHERE b.accountId=?
+                  AND b.cooperativeId=p.cooperativeId AND b.postId=p.id)");
+    }
+    sql.push("
         AND (? IS NULL OR p.parentId=? OR (p.id=? AND p.parentId IS NULL AND ? IS NULL))
         AND (? IS NULL OR (p.createdAt,p.id)<(SELECT createdAt,id FROM CampusPost WHERE cooperativeId='campus' AND id=?))
         ORDER BY (p.id=?) DESC,p.createdAt DESC,p.id DESC LIMIT 21");
     let query = match view {
         Some("review") => sql.build(),
         Some("decisions") => sql.build().bind(actor),
-        _ => sql.build().bind(verified).bind(actor).bind(actor),
+        _ => {
+            let feed = sql.build().bind(actor).bind(verified).bind(actor).bind(actor);
+            if view == Some("saved") { feed.bind(actor) } else { feed }
+        }
     };
     let rows = query
         .bind(thread)
@@ -143,7 +153,9 @@ async fn posts(
         let s = |i: usize| row.get::<String, _>(i);
         let parent: Option<String> = row.try_get(6)?;
         let mut item = json!({"parentId":parent,"id":s(0),"topic":s(1),"message":s(2),"author":s(3),"mine":s(4)==actor,"createdAt":s(5)});
-        if view.is_some() {
+        if ordinary {
+            item["saved"] = json!(row.try_get::<Option<String>, _>(8)?.is_some());
+        } else {
             item["state"] = json!(s(7));
             item["reason"] = json!(row.try_get::<Option<String>, _>(8)?);
         }

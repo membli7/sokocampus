@@ -200,6 +200,8 @@ test("verified mode requires trusted campus verification, revokes sessions and f
       unverified = await actor(["BUYER"], strict);
     const legacy = await post(owner);
     await unverified.get().expect(403);
+    await unverified.get("?view=saved").expect(403);
+    await unverified.send({ action: "save", id: legacy }).expect(403);
     await unverified.send(publish()).expect(403);
     await unverified.send({ ...publish(), boardVerified: true }).expect(400);
     await unverified.send(report(legacy)).expect(403);
@@ -208,6 +210,7 @@ test("verified mode requires trusted campus verification, revokes sessions and f
     const student = await session(unverified.account, strict);
     expect(await items(student, thread(legacy))).toEqual([]);
     await student.send(report(legacy)).expect(404);
+    await student.send({ action: "save", id: legacy }).expect(404);
     await student.send({ action: "reply", parentId: legacy, message: "Hi" }).expect(404);
     const id = await post(student);
     expect(await items(student, thread(id))).toHaveLength(1);
@@ -247,6 +250,7 @@ test("legacy flags stay quarantined and a foreign cooperative never enters campu
   expect(await items(peer, thread(legacy))).toEqual([]);
   expect(await items(peer, thread(away))).toEqual([]);
   await peer.send(report(away)).expect(404);
+  await peer.send({ action: "save", id: away }).expect(404);
   await peer.send({ action: "block", id: away }).expect(404);
   await staff.send(decision("remove", hidden)).expect(404);
   const queue = await items(staff, "?review=1");
@@ -294,4 +298,74 @@ test("staff can page audit entries with tied timestamps without exposing withdra
   const rows = [...first.items, ...second].slice(0, 22);
   expect(new Set(rows.map((e) => e.postId))).toEqual(new Set(ids));
   expect(JSON.stringify(rows)).not.toContain("Private draft");
+});
+
+test("bookmarks follow the viewer across sessions and never override moderation or a block", async () => {
+  const owner = await actor(),
+    reader = await actor(),
+    second = await session(reader.account),
+    peer = await actor(),
+    staff = await actor(["STAFF"]);
+  const id = await post(owner),
+    child = await post(peer, { action: "reply", parentId: id, message: "See you there" });
+  const save = { action: "save", id },
+    query = "?view=saved";
+  await staff.get(query).expect(403);
+  await staff.send(save).expect(403);
+  await reader.get(query + "&thread=" + id).expect(400);
+  await reader.send({ ...save, accountId: peer.account.id }).expect(400);
+  expect(await outcomes(reader.send(save), second.send(save))).toEqual([200, 200]);
+  const [saved] = await items(second, query);
+  expect(saved).toMatchObject({ id, saved: true });
+  for (const field of ["reason", "state", "reportCount", "accountId"])
+    expect(saved).not.toHaveProperty(field);
+  expect(await items(owner, query)).toEqual([]);
+  expect((await items(owner, thread(id)))[0].saved).toBe(false);
+  await peer.send({ action: "unsave", id }).expect(200);
+  await reader.send({ action: "save", id: child }).expect(200);
+  expect(await items(second, query)).toHaveLength(2);
+  const block = await post(owner, { action: "block", id: await post(reader) });
+  expect(await items(second, query)).toEqual([]);
+  await reader.send({ action: "save", id: child }).expect(404);
+  await owner.send({ action: "unblock", id: block }).expect(200);
+  expect(await items(second, query)).toHaveLength(2);
+  await peer.send(report(id)).expect(200);
+  await staff.send(decision("remove", id)).expect(200);
+  expect(await items(reader, query)).toEqual([]);
+  await reader.send(save).expect(404);
+  await reader.send({ action: "clearSaved", accountId: peer.account.id }).expect(400);
+  await second.send({ action: "clearSaved" }).expect(200);
+  expect(await database.campusBookmark.count({ where: { accountId: reader.account.id } })).toBe(0);
+});
+
+test("saved posts page without duplicates and clearing one account leaves another intact", async () => {
+  const owner = await actor(),
+    reader = await actor(),
+    peer = await actor();
+  const ids = Array.from({ length: 22 }, uuid);
+  await database.campusPost.createMany({
+    data: ids.map((id) => ({
+      id,
+      authorId: owner.account.id,
+      cooperativeId: "campus",
+      topic: "Gigs",
+      message: "Tutoring",
+      createdAt: new Date("2026-12-22T10:00:00Z"),
+    })),
+  });
+  await database.campusBookmark.createMany({
+    data: ids.map((postId) => ({ postId, accountId: reader.account.id, cooperativeId: "campus" })),
+  });
+  await peer.send({ action: "save", id: ids[0] }).expect(200);
+  const query = "?view=saved";
+  const first = (await reader.get(query).expect(200)).body;
+  expect(first.items).toHaveLength(20);
+  const last = await items(reader, query + "&cursor=" + first.next);
+  expect(last).toHaveLength(2);
+  expect(new Set([...first.items, ...last].map((p) => p.id))).toEqual(new Set(ids));
+  await reader.send({ action: "clearSaved" }).expect(200);
+  expect(await items(reader, query)).toEqual([]);
+  expect(await items(peer, query)).toHaveLength(1);
+  await peer.send({ action: "unsave", id: ids[0] }).expect(200);
+  expect(await items(peer, query)).toEqual([]);
 });
