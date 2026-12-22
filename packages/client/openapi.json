@@ -21,7 +21,8 @@
               "enum": [
                 "1"
               ]
-            }
+            },
+            "description": "Staff review of pending reports and appeals. Cannot be combined with thread or view."
           },
           {
             "in": "query",
@@ -30,6 +31,19 @@
             "schema": {
               "type": "string",
               "format": "uuid"
+            }
+          },
+          {
+            "in": "query",
+            "name": "view",
+            "description": "Mutually exclusive with thread and review. Audit is staff-only. Blocked accounts and decisions belong to the current buyer.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "blocked",
+                "decisions",
+                "audit"
+              ]
             }
           }
         ],
@@ -42,56 +56,149 @@
                   "type": "object",
                   "required": [
                     "items",
-                    "next"
+                    "next",
+                    "verifiedOnly"
                   ],
                   "properties": {
                     "items": {
                       "type": "array",
                       "items": {
-                        "type": "object",
-                        "required": [
-                          "id",
-                          "author",
-                          "topic",
-                          "message",
-                          "mine",
-                          "createdAt",
-                          "parentId"
-                        ],
-                        "properties": {
-                          "id": {
-                            "type": "string",
-                            "format": "uuid"
+                        "oneOf": [
+                          {
+                            "type": "object",
+                            "required": [
+                              "id",
+                              "author",
+                              "topic",
+                              "message",
+                              "mine",
+                              "createdAt",
+                              "parentId"
+                            ],
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "author": {
+                                "type": "string"
+                              },
+                              "topic": {
+                                "type": "string"
+                              },
+                              "message": {
+                                "type": "string"
+                              },
+                              "mine": {
+                                "type": "boolean"
+                              },
+                              "createdAt": {
+                                "type": "string",
+                                "format": "date-time"
+                              },
+                              "parentId": {
+                                "type": "string",
+                                "format": "uuid",
+                                "nullable": true
+                              },
+                              "state": {
+                                "type": "string",
+                                "enum": [
+                                  "HIDDEN",
+                                  "APPEALED",
+                                  "UPHELD",
+                                  "VISIBLE",
+                                  "FLAGGED"
+                                ]
+                              },
+                              "reason": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "reportCount": {
+                                "type": "integer"
+                              },
+                              "categories": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "appeal": {
+                                "type": "string",
+                                "nullable": true
+                              }
+                            },
+                            "additionalProperties": false
                           },
-                          "author": {
-                            "type": "string"
+                          {
+                            "type": "object",
+                            "required": [
+                              "id",
+                              "author"
+                            ],
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "author": {
+                                "type": "string"
+                              }
+                            },
+                            "additionalProperties": false
                           },
-                          "topic": {
-                            "type": "string"
-                          },
-                          "message": {
-                            "type": "string"
-                          },
-                          "mine": {
-                            "type": "boolean"
-                          },
-                          "createdAt": {
-                            "type": "string",
-                            "format": "date-time"
-                          },
-                          "parentId": {
-                            "type": "string",
-                            "format": "uuid",
-                            "nullable": true
+                          {
+                            "type": "object",
+                            "required": [
+                              "id",
+                              "postId",
+                              "actor",
+                              "action",
+                              "previous",
+                              "outcome",
+                              "reason",
+                              "createdAt"
+                            ],
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "postId": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "actor": {
+                                "type": "string"
+                              },
+                              "action": {
+                                "type": "string"
+                              },
+                              "previous": {
+                                "type": "string"
+                              },
+                              "outcome": {
+                                "type": "string"
+                              },
+                              "reason": {
+                                "type": "string"
+                              },
+                              "createdAt": {
+                                "type": "string",
+                                "format": "date-time"
+                              }
+                            },
+                            "additionalProperties": false
                           }
-                        },
-                        "additionalProperties": false
+                        ]
                       }
                     },
                     "next": {
                       "type": "string",
                       "format": "uuid",
                       "nullable": true
+                    },
+                    "verifiedOnly": {
+                      "type": "boolean"
                     }
                   },
                   "additionalProperties": false
@@ -171,9 +278,8 @@
                         "type": "string",
                         "enum": [
                           "withdraw",
-                          "report",
-                          "restore",
-                          "remove"
+                          "block",
+                          "unblock"
                         ]
                       },
                       "key": {
@@ -185,7 +291,8 @@
                         "format": "uuid"
                       }
                     },
-                    "additionalProperties": false
+                    "additionalProperties": false,
+                    "description": "Block by visible post ID. Unblock by the ID from the caller’s blocked list."
                   },
                   {
                     "type": "object",
@@ -217,6 +324,77 @@
                         "maxLength": 600
                       }
                     }
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "action",
+                      "key",
+                      "id",
+                      "category"
+                    ],
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "report"
+                        ]
+                      },
+                      "key": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "id": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "category": {
+                        "type": "string",
+                        "enum": [
+                          "Spam",
+                          "Harassment",
+                          "Scam",
+                          "Safety",
+                          "Other"
+                        ]
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "action",
+                      "key",
+                      "id",
+                      "reason"
+                    ],
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "remove",
+                          "restore",
+                          "appeal",
+                          "reinstate",
+                          "uphold"
+                        ]
+                      },
+                      "key": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "id": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "reason": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 300
+                      }
+                    },
+                    "additionalProperties": false
                   }
                 ]
               }
@@ -244,10 +422,20 @@
               }
             }
           },
+          "403": {
+            "description": "Role, membership, CSRF or independent review required"
+          },
+          "409": {
+            "description": "Already reported, changed case or conflicting retry"
+          },
+          "429": {
+            "description": "REPORT_LIMIT or TRY_LATER"
+          },
           "default": {
             "description": "Denied, invalid, throttled or unavailable"
           }
-        }
+        },
+        "description": "Three distinct reports per buyer per rolling ten minutes. Reports leave posts visible. Staff dismiss (restore) or remove. Only the author may appeal a removal. A different staff member can reinstate or uphold."
       }
     },
     "/api/v1/shop/products": {

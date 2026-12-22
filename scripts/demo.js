@@ -64,7 +64,18 @@ async function run() {
         cooperatives: await database.cooperative.count(),
       });
     } else {
-      if (!username || !["create", "roles", "recover", "suspend", "resume"].includes(action ?? ""))
+      if (
+        !username ||
+        ![
+          "create",
+          "roles",
+          "recover",
+          "suspend",
+          "resume",
+          "verify-board",
+          "unverify-board",
+        ].includes(action ?? "")
+      )
         throw Error("Invalid command");
       const roles = Object.values(Role).filter((role) => roleList?.split(",").includes(role));
       if (

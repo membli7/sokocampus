@@ -154,6 +154,7 @@ export default function Hub() {
           <div>
             {tab === "board" ? (
               <Board
+                key={user?.username}
                 user={user}
                 onPlan={(v) => {
                   edit(v);

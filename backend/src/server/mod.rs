@@ -86,6 +86,7 @@ fn fields(body: &V, allowed: &[&str]) -> Result<()> {
     Ok(())
 }
 struct App {
+    verified_board: bool,
     pool: MySqlPool,
     origin: String,
     receipt_key: [u8; 32],
@@ -106,6 +107,11 @@ pub async fn run() {
         .expect("WEB_PORT");
     assert!(web != 0 && web != port);
     let state = Arc::new(App {
+        verified_board: match env::var("SOKO_BOARD_ACCESS").as_deref() {
+            Ok("verified") => true,
+            Ok("open") | Err(env::VarError::NotPresent) => false,
+            _ => panic!("Invalid SOKO_BOARD_ACCESS"),
+        },
         pool: crate::connect().await,
         origin: format!("http://127.0.0.1:{web}"),
         receipt_key: hex::decode(env::var("RECEIPT_KEY").expect("RECEIPT_KEY required"))
@@ -208,8 +214,8 @@ async fn dispatch(
         .into_response()),
         (
             "GET",
-            "board" | "orders" | "receipt" | "basket" | "shop/incoming" | "shop/products" | "shop/slots"
-            | "shop/counts" | "shop/queue",
+            "board" | "orders" | "receipt" | "basket" | "shop/incoming" | "shop/products"
+            | "shop/slots" | "shop/counts" | "shop/queue",
         ) => {
             let mut conn = db.acquire().await?;
             let actor = browser.require(&mut conn).await?;
@@ -238,18 +244,8 @@ async fn dispatch(
             }
             match path {
                 "board" => {
-                    let review = params.iter().any(|(k, v)| k == "review" && v == "1");
-                    if review && !actor.has("STAFF") {
-                        return Err(err(403, "DENIED"));
-                    }
-                    let mut threads = params.iter().filter(|(k, _)| k == "thread");
-                    let thread = threads.next().map(|(_, v)| v.as_str());
-                    if threads.next().is_some()
-                        || thread.is_some_and(|v| review || v.len() != 36 || Uuid::parse_str(v).is_err())
-                    {
-                        return Err(invalid());
-                    }
-                    let data = board::list(&mut conn, &actor.id, cursor, review, thread).await?;
+                    let data =
+                        board::list(&mut conn, &actor, cursor, &params, app.verified_board).await?;
                     Ok(Json(data).into_response())
                 }
                 "orders" => {
@@ -285,8 +281,8 @@ async fn dispatch(
         }
         (
             "POST",
-            "identity" | "board" | "orders" | "basket" | "shop/products" | "shop/slots" | "shop/counts"
-            | "shop/queue" | "shop/receiving",
+            "identity" | "board" | "orders" | "basket" | "shop/products" | "shop/slots"
+            | "shop/counts" | "shop/queue" | "shop/receiving",
         ) => {
             browser.verify(app, headers)?;
             let input: V = serde_json::from_slice(&body).map_err(|_| invalid())?;

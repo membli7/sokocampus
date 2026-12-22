@@ -20,7 +20,10 @@ pub(super) fn parse(b: &V) -> Result<shop::Parsed> {
         }
         fields(b, &["action", "key", "topic", "message"])?;
         let topic = text(b, "topic")?;
-        if !matches!(topic, "Study" | "Events" | "Gigs" | "Exchange" | "Lost & found") {
+        if !matches!(
+            topic,
+            "Study" | "Events" | "Gigs" | "Exchange" | "Lost & found"
+        ) {
             return Err(invalid());
         }
         return Ok((
@@ -29,106 +32,252 @@ pub(super) fn parse(b: &V) -> Result<shop::Parsed> {
             json!({"action":action,"topic":topic,"message":message}),
         ));
     }
-    fields(b, &["action", "key", "id"])?;
+    let post = uuid(b, "id")?;
+    let mut payload = json!({"action":action,"id":post});
     let role = match action {
-        "withdraw" | "report" => "BUYER",
-        "remove" | "restore" => "STAFF",
+        "withdraw" | "block" | "unblock" => {
+            fields(b, &["action", "key", "id"])?;
+            "BUYER"
+        }
+        "report" => {
+            fields(b, &["action", "key", "id", "category"])?;
+            let category = text(b, "category")?;
+            if !matches!(
+                category,
+                "Spam" | "Harassment" | "Scam" | "Safety" | "Other"
+            ) {
+                return Err(invalid());
+            }
+            payload["category"] = json!(category);
+            "BUYER"
+        }
+        "appeal" | "remove" | "restore" | "uphold" | "reinstate" => {
+            fields(b, &["action", "key", "id", "reason"])?;
+            let reason = text(b, "reason")?.trim();
+            if reason.is_empty()
+                || reason.chars().count() > 300
+                || reason.chars().any(char::is_control)
+            {
+                return Err(invalid());
+            }
+            payload["reason"] = json!(reason);
+            if action == "appeal" { "BUYER" } else { "STAFF" }
+        }
         _ => return Err(invalid()),
     };
-    Ok(("board", role, json!({"action":action,"id":uuid(b,"id")?})))
+    Ok(("board", role, payload))
 }
 
-pub(super) async fn save(db: &mut Db, cmd: &shop::Command<'_>, b: &V) -> Result<V> {
+pub(super) async fn require_verified(db: &mut Db, actor: &str) -> Result<()> {
+    q("SELECT 1 FROM Membership WHERE cooperativeId='campus' AND accountId=? AND active=1 AND boardVerified=1")
+        .bind(actor).fetch_optional(db).await?.ok_or_else(||err(403,"BOARD_VERIFICATION_REQUIRED"))?;
+    Ok(())
+}
+
+// All ordinary reads and interactions use the same audience, including the
+// author of the discussion root. Staff review is a separate, explicit scope.
+const AUDIENCE: &str = "
+ FROM CampusPost p
+ JOIN Membership m ON m.accountId=p.authorId AND m.cooperativeId=p.cooperativeId
+ LEFT JOIN CampusPost root ON root.id=p.parentId AND root.cooperativeId=p.cooperativeId
+ LEFT JOIN Membership rm ON rm.accountId=root.authorId AND rm.cooperativeId=root.cooperativeId
+ WHERE p.cooperativeId='campus' AND p.state='VISIBLE' AND m.active=1
+ AND (p.parentId IS NULL OR (root.state='VISIBLE' AND root.parentId IS NULL AND rm.active=1))
+ AND (?=0 OR (m.boardVerified=1 AND (p.parentId IS NULL OR rm.boardVerified=1)))
+ AND NOT EXISTS (SELECT 1 FROM CampusBlock b WHERE b.cooperativeId=p.cooperativeId
+ AND ((b.blockerId=? AND b.blockedId IN (p.authorId,root.authorId))
+ OR (b.blockedId=? AND b.blockerId IN (p.authorId,root.authorId))))";
+
+async fn visible(
+    db: &mut Db,
+    actor: &str,
+    post: &str,
+    verified: bool,
+    root_only: bool,
+) -> Result<(String, String)> {
+    let mut sql = sqlx::QueryBuilder::new("SELECT p.authorId,p.topic ");
+    sql.push(AUDIENCE)
+        .push(" AND p.id=? AND (?=0 OR p.parentId IS NULL) FOR UPDATE OF p");
+    sql.build_query_as()
+        .bind(verified)
+        .bind(actor)
+        .bind(actor)
+        .bind(post)
+        .bind(root_only)
+        .fetch_optional(db)
+        .await?
+        .ok_or_else(|| {
+            err(
+                404,
+                if root_only {
+                    "DISCUSSION_UNAVAILABLE"
+                } else {
+                    "NOT_FOUND"
+                },
+            )
+        })
+}
+
+pub(super) async fn save(db: &mut Db, cmd: &shop::Command<'_>, b: &V, verified: bool) -> Result<V> {
     let action = text(b, "action")?;
+    let actor = cmd.actor;
+    // shop::write holds the account lock through commit, across sessions.
     if matches!(action, "publish" | "reply") {
-        // shop::write holds the actor's account lock through commit.
-        let count: i64 = scalar("SELECT COUNT(*) FROM CampusPost WHERE authorId=? AND cooperativeId='campus' AND createdAt>UTC_TIMESTAMP(3)-INTERVAL 1 MINUTE FOR UPDATE")
-            .bind(cmd.actor).fetch_one(&mut *db).await?;
+        let count: i64 = scalar("SELECT COUNT(*) FROM CampusPost WHERE authorId=? AND cooperativeId='campus' AND createdAt>UTC_TIMESTAMP(3)-INTERVAL 1 MINUTE")
+            .bind(actor).fetch_one(&mut *db).await?;
         if count >= 5 {
             return Err(err(429, "TRY_LATER"));
         }
-        // Lock the root while checking eligibility and inheriting its topic.
         let (parent, topic) = if action == "reply" {
             let root = uuid(b, "parentId")?;
-            let topic: String = scalar("SELECT p.topic FROM CampusPost p
- JOIN Membership m ON m.accountId=p.authorId AND m.cooperativeId=p.cooperativeId AND m.active=1
- WHERE p.cooperativeId='campus' AND p.id=? AND p.parentId IS NULL AND p.state='VISIBLE'
- FOR UPDATE")
-                .bind(root)
-                .fetch_optional(&mut *db)
-                .await?
-                .ok_or_else(|| err(404, "DISCUSSION_UNAVAILABLE"))?;
+            let (_, topic) = visible(db, actor, root, verified, true).await?;
             (Some(root), topic)
         } else {
             (None, text(b, "topic")?.to_owned())
         };
         let post = id();
         q("INSERT INTO CampusPost(id,cooperativeId,authorId,topic,message,parentId) VALUES (?,'campus',?,?,?,?)")
-            .bind(&post)
-            .bind(cmd.actor)
-            .bind(topic)
-            .bind(text(b, "message")?)
-            .bind(parent)
-            .execute(db)
-            .await?;
+            .bind(&post).bind(actor).bind(topic).bind(text(b, "message")?).bind(parent)
+            .execute(db).await?;
         return Ok(json!({"id":post}));
     }
     let post = uuid(b, "id")?;
-    let result = match action {
-        "withdraw" => q("UPDATE CampusPost SET state='REMOVED', message='' WHERE cooperativeId='campus' AND id=? AND authorId=? AND state IN ('VISIBLE','FLAGGED')").bind(post).bind(cmd.actor).execute(db).await?,
-        "report" => q("UPDATE CampusPost SET state='FLAGGED' WHERE cooperativeId='campus' AND id=? AND authorId<>? AND state='VISIBLE'").bind(post).bind(cmd.actor).execute(db).await?,
-        "remove" => q("UPDATE CampusPost SET state='REMOVED', message='' WHERE cooperativeId='campus' AND id=? AND state='FLAGGED'").bind(post).execute(db).await?,
-        "restore" => q("UPDATE CampusPost SET state='VISIBLE' WHERE cooperativeId='campus' AND id=? AND state='FLAGGED'").bind(post).execute(db).await?,
-        _ => return Err(invalid()),
-    };
-    if result.rows_affected() != 1 {
-        return Err(err(404, "NOT_FOUND"));
+    match action {
+        "unblock" => {
+            if q("DELETE FROM CampusBlock WHERE cooperativeId='campus' AND blockerId=? AND id=?")
+                .bind(actor)
+                .bind(post)
+                .execute(db)
+                .await?
+                .rows_affected()
+                != 1
+            {
+                return Err(err(404, "NOT_FOUND"));
+            }
+        }
+        "block" | "report" => {
+            let (author, _) = visible(db, actor, post, verified, false).await?;
+            if author == actor {
+                return Err(err(404, "NOT_FOUND"));
+            }
+            if action == "block" {
+                let block = id();
+                q("INSERT INTO CampusBlock(id,cooperativeId,blockerId,blockedId) VALUES (?,'campus',?,?)")
+                    .bind(&block).bind(actor).bind(author).execute(db).await?;
+                return Ok(json!({"id":block}));
+            }
+            report(db, actor, post, text(b, "category")?).await?;
+        }
+        _ => decide(db, actor, post, action, b).await?,
     }
     Ok(json!({"id":post}))
 }
 
-pub(super) async fn list(
-    db: &mut Db,
-    actor: &str,
-    cursor: Option<&str>,
-    review: bool,
-    thread: Option<&str>,
-) -> Result<V> {
-    // The root appears once on the first page, then replies newest first.
-    // Staff can still resolve flagged replies when their root is hidden.
-    let rows = q("SELECT p.id,p.topic,p.message,a.username,p.authorId,
- DATE_FORMAT(p.createdAt,'%Y-%m-%dT%H:%i:%sZ'),p.parentId
- FROM CampusPost p JOIN Account a ON a.id=p.authorId
- JOIN Membership m ON m.accountId=p.authorId AND m.cooperativeId=p.cooperativeId AND m.active=1
- WHERE p.cooperativeId='campus' AND p.state=?
- AND (p.parentId IS NULL OR p.state='FLAGGED' OR EXISTS (
-   SELECT 1 FROM CampusPost root JOIN Membership rm ON rm.accountId=root.authorId
-    AND rm.cooperativeId=root.cooperativeId AND rm.active=1
-   WHERE root.id=p.parentId AND root.cooperativeId=p.cooperativeId
-    AND root.parentId IS NULL AND root.state='VISIBLE'))
- AND (? IS NULL OR p.parentId=? OR (p.id=? AND p.parentId IS NULL AND ? IS NULL))
- AND (? IS NULL OR (p.createdAt,p.id)<(SELECT createdAt,id FROM CampusPost WHERE cooperativeId='campus' AND id=?))
- ORDER BY (p.id=?) DESC,p.createdAt DESC,p.id DESC LIMIT 21")
-        .bind(if review { "FLAGGED" } else { "VISIBLE" })
-        .bind(thread)
-        .bind(thread)
-        .bind(thread)
-        .bind(cursor)
-        .bind(cursor)
-        .bind(cursor)
-        .bind(thread)
-        .fetch_all(db)
-        .await?;
-    let mut items = vec![];
-    for row in rows.iter().take(20) {
-        let s = |i: usize| row.get::<String, _>(i);
-        let parent: Option<String> = row.try_get(6)?;
-        items.push(json!({"parentId":parent,"id":s(0),"topic":s(1),"message":s(2),"author":s(3),"mine":s(4)==actor,"createdAt":s(5)}));
+async fn report(db: &mut Db, actor: &str, post: &str, category: &str) -> Result<()> {
+    if q("SELECT 1 FROM CampusReport WHERE postId=? AND reporterId=? AND cooperativeId='campus'")
+        .bind(post)
+        .bind(actor)
+        .fetch_optional(&mut *db)
+        .await?
+        .is_some()
+    {
+        return Err(conflict("ALREADY_REPORTED"));
     }
-    let next = (rows.len() > 20).then(|| &items[19]["id"]);
-    Ok(json!({"items":items,"next":next}))
+    let count: i64 = scalar(
+        "SELECT COUNT(*) FROM CampusReport WHERE reporterId=? AND cooperativeId='campus'
+        AND createdAt>UTC_TIMESTAMP(3)-INTERVAL 10 MINUTE",
+    )
+    .bind(actor)
+    .fetch_one(&mut *db)
+    .await?;
+    if count >= 3 {
+        return Err(err(429, "REPORT_LIMIT"));
+    }
+    q("INSERT INTO CampusReport(postId,reporterId,cooperativeId,category) VALUES (?,?,'campus',?)")
+        .bind(post)
+        .bind(actor)
+        .bind(category)
+        .execute(db)
+        .await?;
+    Ok(())
 }
 
+async fn decide(db: &mut Db, actor: &str, post: &str, action: &str, b: &V) -> Result<()> {
+    let owner = matches!(action, "withdraw" | "appeal");
+    let state: String = scalar(
+        "SELECT state FROM CampusPost WHERE id=? AND cooperativeId='campus'
+        AND (authorId=?)=? FOR UPDATE",
+    )
+    .bind(post)
+    .bind(actor)
+    .bind(owner)
+    .fetch_optional(&mut *db)
+    .await?
+    .ok_or_else(|| err(404, "NOT_FOUND"))?;
+    let reports = q(
+        "SELECT 1 FROM CampusReport WHERE postId=? AND cooperativeId='campus' AND closedAt IS NULL",
+    )
+    .bind(post)
+    .fetch_optional(&mut *db)
+    .await?;
+    let pending = state == "FLAGGED" || reports.is_some();
+    let outcome = crate::moderation::transition(&state, action, pending)
+        .ok_or_else(|| conflict("CASE_CHANGED"))?;
+    if !owner {
+        // A dual-role account cannot adjudicate its own report or removal.
+        if q(
+            "SELECT 1 FROM CampusReport WHERE postId=? AND cooperativeId='campus' AND reporterId=?",
+        )
+        .bind(post)
+        .bind(actor)
+        .fetch_optional(&mut *db)
+        .await?
+        .is_some()
+        {
+            return Err(err(403, "INDEPENDENT_REVIEW_REQUIRED"));
+        }
+        if state == "APPEALED" {
+            let reviewer: String = scalar(
+                "SELECT actorId FROM CampusAction WHERE postId=? AND cooperativeId='campus'
+                AND action='remove' ORDER BY sequence DESC LIMIT 1",
+            )
+            .bind(post)
+            .fetch_one(&mut *db)
+            .await?;
+            if reviewer == actor {
+                return Err(err(403, "INDEPENDENT_REVIEW_REQUIRED"));
+            }
+        }
+    }
+    q("UPDATE CampusPost SET state=?,message=IF(?='REMOVED','',message) WHERE id=? AND cooperativeId='campus'")
+        .bind(outcome).bind(outcome).bind(post).execute(&mut *db).await?;
+    if pending {
+        q("UPDATE CampusReport SET closedAt=UTC_TIMESTAMP(3) WHERE postId=? AND cooperativeId='campus' AND closedAt IS NULL")
+            .bind(post).execute(&mut *db).await?;
+    }
+    let reason = if action == "withdraw" {
+        "Withdrawn by author"
+    } else {
+        text(b, "reason")?
+    };
+    q(
+        "INSERT INTO CampusAction(id,cooperativeId,postId,actorId,action,reason,previous,outcome)
+        VALUES (?,'campus',?,?,?,?,?,?)",
+    )
+    .bind(id())
+    .bind(post)
+    .bind(actor)
+    .bind(action)
+    .bind(reason)
+    .bind(state)
+    .bind(outcome)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+mod views;
+pub(super) use views::list;
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -151,7 +300,7 @@ mod tests {
         assert!(matches!(parse(&b), Ok(("board", "BUYER", _))));
         b["authorId"] = json!("forged");
         assert!(parse(&b).is_err());
-        let restore = json!({"action":"restore","id":id()});
+        let restore = json!({"action":"restore","id":id(),"reason":"No violation"});
         assert!(matches!(parse(&restore), Ok(("board", "STAFF", _))));
     }
 }

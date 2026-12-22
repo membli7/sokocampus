@@ -1,0 +1,297 @@
+import "./environment.js";
+import { database, digest, manage, token } from "@soko/db";
+import request from "supertest";
+import { createApi } from "../support/api.js";
+
+const board = "/api/v1/board";
+const uuid = () => crypto.randomUUID();
+let api;
+beforeAll(async () => {
+  api = await createApi();
+});
+afterAll(async () => {
+  await api.app.close();
+  await database.$disconnect();
+});
+
+// Independent cookie jars and sessions, including parallel sessions of one account.
+async function session(account, server = api) {
+  const raw = token();
+  await database.session.create({
+    data: { accountId: account.id, digest: digest(raw), expiresAt: new Date(Date.now() + 300000) },
+  });
+  const http = request.agent(server.app.getHttpServer());
+  const cookie = "soko=" + raw;
+  const {
+    body: { csrf },
+  } = await http.get("/api/v1/identity").set("Cookie", cookie).expect(200);
+  return {
+    account,
+    get: (query = "") => http.get(board + query).set("Cookie", cookie),
+    send: (body) =>
+      http
+        .post(board)
+        .set("Cookie", cookie)
+        .set("Origin", "http://127.0.0.1:3100")
+        .set("X-CSRF", csrf)
+        .send({ key: uuid(), ...body }),
+  };
+}
+async function actor(roles = ["BUYER"], server = api) {
+  const account = await database.account.create({
+    data: {
+      username: "case-" + token().slice(0, 16),
+      passwordHash: "disabled",
+      memberships: {
+        create: {
+          cooperative: { connectOrCreate: { where: { id: "campus" }, create: { id: "campus" } } },
+          grants: { create: roles.map((role) => ({ role })) },
+        },
+      },
+    },
+  });
+  return session(account, server);
+}
+const publish = (message = "Maths revision") => ({ action: "publish", topic: "Study", message });
+const report = (id) => ({ action: "report", category: "Scam", id });
+const decision = (action, id, reason = "Reviewed the offer") => ({ action, id, reason });
+async function post(user, body = publish()) {
+  return (await user.send(body).expect(200)).body.id;
+}
+async function items(user, query = "") {
+  return (await user.get(query).expect(200).expect("Cache-Control", "no-store")).body.items;
+}
+const thread = (id) => "?thread=" + id;
+const outcomes = async (...requests) => (await Promise.all(requests)).map((r) => r.status).sort();
+
+test("deduplicates and throttles reports across sessions independently of publishing", async () => {
+  const author = await actor(),
+    first = await actor(),
+    second = await session(first.account),
+    peer = await actor(),
+    staff = await actor(["STAFF"]);
+  const ids = [];
+  for (let i = 0; i < 5; i++) ids.push(await post(author));
+  const [id, b, c, d] = ids;
+  await author.send(report(id)).expect(404);
+  await first.send({ ...report(id), reporterId: peer.account.id }).expect(400);
+  await first.send({ ...report(id), category: "" }).expect(400);
+  const command = { ...report(id), key: uuid() };
+  expect(await outcomes(first.send(command), second.send(command))).toEqual([200, 200]);
+  await first.send({ ...command, category: "Safety" }).expect(409);
+  await first.send(report(id)).expect(409);
+  await peer.send(report(id)).expect(200);
+  expect(await items(staff, "?review=1")).toContainEqual(
+    expect.objectContaining({ id, reportCount: 2, categories: "Scam" }),
+  );
+  const [ordinary] = await items(peer, thread(id));
+  expect(ordinary.id).toBe(id);
+  for (const key of ["reportCount", "categories", "reason", "reporterId", "state"])
+    expect(ordinary).not.toHaveProperty(key);
+  await staff.send(decision("restore", id)).expect(200);
+  await first.send(report(id)).expect(409);
+  expect(await database.campusReport.count({ where: { postId: id, closedAt: null } })).toBe(0);
+  await first.send(report(b)).expect(200);
+  expect(await outcomes(first.send(report(c)), second.send(report(d)))).toEqual([200, 429]);
+  await first.send(command).expect(200);
+  expect(await database.campusReport.count({ where: { reporterId: first.account.id } })).toBe(3);
+  await first.send(publish()).expect(200);
+  await database.campusReport.updateMany({
+    where: { reporterId: first.account.id },
+    data: { createdAt: new Date(Date.now() - 601000) },
+  });
+  await first.send(report(ids[4])).expect(200);
+  await author.send(publish()).expect(429);
+});
+
+test("block prevents feed, thread, report and reply access both ways, including indirect replies", async () => {
+  const owner = await actor(),
+    peer = await actor(),
+    other = await actor();
+  const root = await post(owner),
+    theirs = await post(peer);
+  const child = await post(other, { action: "reply", parentId: root, message: "Meet at noon" });
+  const reply = await post(owner, { action: "reply", parentId: theirs, message: "At the library" });
+  await owner.send({ action: "block", id: root }).expect(404);
+  const block = await post(peer, { action: "block", id: root });
+  expect(await items(peer, thread(root))).toEqual([]);
+  expect((await items(peer)).some((p) => [child, root, reply].includes(p.id))).toBe(false);
+  expect(await items(owner, thread(theirs))).toEqual([]);
+  expect((await items(other, thread(root))).map((p) => p.id)).toEqual([root, child]);
+  for (const [user, id] of [
+    [peer, root],
+    [owner, theirs],
+    [peer, child],
+    [peer, reply],
+  ]) {
+    await user.send(report(id)).expect(404);
+    await user.send({ action: "reply", parentId: id, message: "hidden" }).expect(404);
+  }
+  expect(await items(peer, "?view=blocked")).toEqual([
+    { id: block, author: owner.account.username },
+  ]);
+  expect(await items(owner, "?view=blocked")).toEqual([]);
+  await owner.send({ action: "unblock", id: block }).expect(404);
+  await peer.send({ action: "unblock", id: block }).expect(200);
+  expect(await items(peer, thread(root))).toHaveLength(2);
+});
+
+test("only independent staff decide reports and appeals, with private ordered audit and one final outcome", async () => {
+  const author = await actor(["BUYER", "STAFF"]),
+    peer = await actor(["BUYER", "STAFF"]),
+    outsider = await actor(),
+    mod = await actor(["STAFF"]),
+    reviewer = await actor(["STAFF"]);
+  const id = await post(author);
+  await outsider.get("?view=audit").expect(403);
+  await outsider.get("?review=1").expect(403);
+  await mod.get("?view=blocked").expect(403);
+  await mod.get("?review=1&view=audit").expect(400);
+  await mod.send(decision("remove", id)).expect(409);
+  await peer.send(report(id)).expect(200);
+  await author.send(decision("remove", id)).expect(404);
+  await peer.send(decision("restore", id)).expect(403);
+  await mod.send(decision("remove", id, "   ")).expect(400);
+  const remove = { ...decision("remove", id, "False offer"), key: uuid() };
+  await mod.send(remove).expect(200);
+  await mod.send(remove).expect(200);
+  await reviewer.send(decision("restore", id)).expect(409);
+  expect(await items(outsider, thread(id))).toEqual([]);
+  expect(await items(outsider, "?view=decisions")).toEqual([]);
+  expect(await items(author, "?view=decisions")).toContainEqual(
+    expect.objectContaining({ id, state: "HIDDEN", reason: "False offer" }),
+  );
+  const appeal = decision("appeal", id, "No payment involved");
+  await outsider.send(appeal).expect(404);
+  await author.send(appeal).expect(200);
+  await author.send(appeal).expect(409);
+  await mod.send(decision("reinstate", id)).expect(403);
+  expect(await items(reviewer, "?review=1")).toContainEqual(
+    expect.objectContaining({ id, appeal: appeal.reason }),
+  );
+  const another = await actor(["STAFF"]);
+  expect(
+    await outcomes(reviewer.send(decision("uphold", id)), another.send(decision("uphold", id))),
+  ).toEqual([200, 409]);
+  await author.send(appeal).expect(409);
+  const audit = (await items(mod, "?view=audit")).filter((e) => e.postId === id);
+  expect(audit.map((e) => [e.action, e.previous, e.outcome])).toEqual([
+    ["uphold", "APPEALED", "UPHELD"],
+    ["appeal", "HIDDEN", "APPEALED"],
+    ["remove", "VISIBLE", "HIDDEN"],
+  ]);
+  expect(audit[2]).toMatchObject({ actor: mod.account.username, reason: remove.reason });
+  await author.send({ action: "withdraw", id }).expect(200);
+  expect(await database.campusPost.findUnique({ where: { id } })).toMatchObject({
+    state: "REMOVED",
+    message: "",
+  });
+  await reviewer.send(decision("reinstate", id)).expect(409);
+});
+
+test("verified mode requires trusted campus verification, revokes sessions and filters old threads", async () => {
+  const previous = process.env.SOKO_BOARD_ACCESS;
+  process.env.SOKO_BOARD_ACCESS = "verified";
+  const strict = await createApi();
+  if (previous === undefined) delete process.env.SOKO_BOARD_ACCESS;
+  else process.env.SOKO_BOARD_ACCESS = previous;
+  try {
+    const owner = await actor(),
+      unverified = await actor(["BUYER"], strict);
+    const legacy = await post(owner);
+    await unverified.get().expect(403);
+    await unverified.send(publish()).expect(403);
+    await unverified.send({ ...publish(), boardVerified: true }).expect(400);
+    await unverified.send(report(legacy)).expect(403);
+    await manage("registrar", "verify-board", unverified.account.username);
+    await unverified.get().expect(401);
+    const student = await session(unverified.account, strict);
+    expect(await items(student, thread(legacy))).toEqual([]);
+    await student.send(report(legacy)).expect(404);
+    await student.send({ action: "reply", parentId: legacy, message: "Hi" }).expect(404);
+    const id = await post(student);
+    expect(await items(student, thread(id))).toHaveLength(1);
+    await manage("registrar", "unverify-board", student.account.username);
+    await student.get().expect(401);
+    const revoked = await session(student.account, strict);
+    await revoked.get().expect(403);
+    expect(
+      await database.identityAudit.count({ where: { subject: student.account.username } }),
+    ).toBe(2);
+  } finally {
+    await strict.app.close();
+  }
+});
+
+test("legacy flags stay quarantined and a foreign cooperative never enters campus queues", async () => {
+  const staff = await actor(["STAFF"]),
+    writer = await actor(),
+    peer = await actor();
+  const foreign = "other-" + token().slice(0, 10);
+  await database.membership.create({
+    data: {
+      account: { connect: { id: writer.account.id } },
+      cooperative: { create: { id: foreign } },
+      active: true,
+      boardVerified: true,
+    },
+  });
+  const [legacy, away, hidden] = [uuid(), uuid(), uuid()];
+  await database.campusPost.createMany({
+    data: [
+      { id: legacy, cooperativeId: "campus", state: "FLAGGED" },
+      { id: away, cooperativeId: foreign, state: "VISIBLE" },
+      { id: hidden, cooperativeId: foreign, state: "FLAGGED" },
+    ].map((p) => ({ ...p, authorId: writer.account.id, message: "Old workshop", topic: "Study" })),
+  });
+  expect(await items(peer, thread(legacy))).toEqual([]);
+  expect(await items(peer, thread(away))).toEqual([]);
+  await peer.send(report(away)).expect(404);
+  await peer.send({ action: "block", id: away }).expect(404);
+  await staff.send(decision("remove", hidden)).expect(404);
+  const queue = await items(staff, "?review=1");
+  expect(queue.some((p) => p.id === hidden)).toBe(false);
+  expect(queue).toContainEqual(
+    expect.objectContaining({ id: legacy, state: "FLAGGED", reportCount: 0 }),
+  );
+  await staff.send(decision("restore", legacy)).expect(200);
+  expect(await items(peer, thread(legacy))).toHaveLength(1);
+  await manage("registrar", "suspend", writer.account.username);
+  expect(await items(peer, thread(legacy))).toEqual([]);
+  await peer.send(report(legacy)).expect(404);
+});
+
+test("staff can page audit entries with tied timestamps without exposing withdrawn text", async () => {
+  const staff = await actor(["STAFF"]),
+    writer = await actor();
+  const ids = Array.from({ length: 22 }, uuid);
+  await database.campusPost.createMany({
+    data: ids.map((id) => ({
+      id,
+      cooperativeId: "campus",
+      authorId: writer.account.id,
+      topic: "Study",
+      message: "Private draft",
+      state: "REMOVED",
+    })),
+  });
+  await database.campusAction.createMany({
+    data: ids.map((postId) => ({
+      id: uuid(),
+      cooperativeId: "campus",
+      actorId: writer.account.id,
+      postId,
+      action: "withdraw",
+      reason: "Withdrawn by author",
+      previous: "VISIBLE",
+      outcome: "REMOVED",
+      createdAt: new Date("2026-12-20T09:00:00Z"),
+    })),
+  });
+  const first = (await staff.get("?view=audit").expect(200)).body;
+  expect(first.items).toHaveLength(20);
+  const second = await items(staff, "?view=audit&cursor=" + first.next);
+  const rows = [...first.items, ...second].slice(0, 22);
+  expect(new Set(rows.map((e) => e.postId))).toEqual(new Set(ids));
+  expect(JSON.stringify(rows)).not.toContain("Private draft");
+});

@@ -227,21 +227,27 @@ test("campus board scopes posts, retries and moderation to authenticated roles",
       message: reply.message,
     }),
   ]);
-  await write(student, { action: "report", id: child });
-  expect((await read()).map((p) => p.id)).toEqual([id]);
-  await write(moderator, { action: "restore", id: child });
+  await write(student, { action: "report", id: child, category: "Spam" });
+  expect((await read()).map((p) => p.id)).toEqual([id, child]);
+  await write(moderator, { action: "restore", id: child, reason: "Relevant reply" });
   await write(peer, { action: "withdraw", id }, 404);
-  await write(peer, { action: "report", id });
+  await write(peer, { action: "report", id, category: "Scam" });
+  expect((await read()).map((p) => p.id)).toEqual([id, child]);
+  expect((await moderator.http.get(board + "?review=1")).body.items.some((p) => p.id === id)).toBe(
+    true,
+  );
+  await write(moderator, { action: "remove", id, reason: "Suspicious offer" });
   expect(await read()).toEqual([]);
   expect((await peer.http.get(board)).body.items.some((p) => p.id === child)).toBe(false);
   await write(peer, { action: "reply", parentId: id, message: "Hidden" }, 404);
   await peer.http.get(board + "?review=1").expect(403);
-  await write(peer, { action: "restore", id }, 403);
+  await write(peer, { action: "restore", id, reason: "Not staff" }, 403);
   expect((await student.http.get(board)).body.items.some((p) => p.id === id)).toBe(false);
-  expect((await moderator.http.get(board + "?review=1")).body.items.some((p) => p.id === id)).toBe(
-    true,
-  );
-  await write(moderator, { action: "restore", id });
+  await write(student, { action: "appeal", id, reason: "Study group, no fee" });
+  const secondModerator = client();
+  await manage("operator", "create", prefix + "appeals", ["STAFF"], password);
+  await secondModerator.login(prefix + "appeals");
+  await write(secondModerator, { action: "reinstate", id, reason: "No fee" });
   expect((await read()).map((p) => p.id)).toEqual([id, child]);
   // Same timestamps exercise the compound key when a thread exceeds a page.
   const author = await database.account.findUniqueOrThrow({

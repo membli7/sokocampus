@@ -5,26 +5,49 @@ Open Student hub from the market menu or visit /campus. Use fictional data. The 
 - My planner supports one-off tasks and up to 16 weekly classes in East Africa Time, completion, deletion and one-hour calendar exports. The timer runs while this page is open.
 - Study room offers flashcard practice and weighted grade targets. Mastered cards are removed.
 - Plans and cards are temporary until the device storage checkbox is enabled. This is browser-wide storage shared across sign-ins. Disable it to erase the saved copy. Do not store sensitive details.
-- Campus board uses the current campus BUYER grant for posting, reporting and withdrawing. Registration does not establish university affiliation. Usernames are displayed. STAFF can read the board and resolve flagged posts. A report immediately hides an item pending review. The board supports manual refresh and local search over loaded results. Public replies prefill an editable mention and link to the original post. Choose View discussion to see the original and its replies. Replying to another reply stays in the same discussion. Mention search covers loaded posts only. No real payments or private messaging.
+- Campus board shows public usernames and supports manual refresh and search over loaded results. Replies prefill an editable mention. View discussion opens the original and its replies. Replying to a reply stays in the same discussion. There is no private messaging.
 
-## Verification and rollback
+## Campus board moderation
 
-Use the existing setup guide. Run pnpm db:test on isolated databases, then pnpm contract:check, pnpm test:unit, pnpm test:integration, pnpm build and pnpm test:e2e. Both the CampusPost and 202612220002_discussions migrations are required before enabling /api/v1/board. Roll back code first and retain the table. Do not run on a live database.
+### Access
 
-Initial cloud checks passed the Next webpack production build, 31 Jest tests, Prisma validation, generated client check and Chromium interaction checks at 360 and 1280 pixels with simulated identity and board responses. The isolated web build used a temporary dependency install. The first GitHub Actions run passed Rust unit and MySQL integration stages. Check the latest run for browser and release status.
+Choose `SOKO_BOARD_ACCESS=open` (demo default) or `SOKO_BOARD_ACCESS=verified` in the local .env and restart the API through `pnpm dev`. Both require a session, current active campus membership and the relevant role. No anonymous board reads. Registration and Google sign-in grant no verification. A misspelled mode stops startup.
+
+In verified mode a BUYER must have an operator-verified campus membership to use the board. Ordinary feeds and threads exclude unverified authors and their root discussions. STAFF retain read and review access. A staff member also needs independent BUYER eligibility for student actions. Switching modes preserves existing records.
+
+For the disposable demo, an authorised operator can run `pnpm demo soko_demo verify-board buyer` after checking fictional enrolment. Reverse with `pnpm demo soko_demo unverify-board buyer`. These commands audit the operator and subject in IdentityAudit and revoke existing sessions. Sign in again. No student can set this flag through a request. This is manual verification. A real pilot needs a trusted registrar process and a way to check for duplicate enrolments.
+
+### Report, block and appeal
+
+1. In **Student hub → Campus board**, select **Report** on another person's post or reply. Choose a category and send. One account can report an item once, even after dismissal. Three accepted reports per rolling ten minutes per account across sessions, separate from five posts or replies per minute. There is no automatic removal at any report count. The staff queue groups open reports by post, showing counts and categories without reporter identities.
+2. **Block** hides the two accounts’ posts and replies from each other on subsequent ordinary requests. A hidden root also hides its discussion. The server checks direct thread access, replies, blocks and reports. **Blocked accounts → Unblock** removes only your own block. Staff review remains available. Blocking cannot redact mentions in other people's text or erase previously loaded copies. Refresh to see changes.
+3. In **Review reports**, STAFF can dismiss or remove a reported post with a reason. Previously flagged items stay hidden until reviewed. Removal hides the content and preserves the original for appeal. An author or reporter cannot moderate the item.
+4. The author can open **My decisions** to see the reason and appeal a removal once. A different moderator chooses **Reinstate** or **Uphold removal**, with a reason. Reinstatement preserves the original text and remains subject to root visibility. Provide at least two eligible reviewers. **Withdraw** permanently clears the author's message and ends pending review. Old erased posts cannot be recovered.
+5. **Audit trail** is staff-only. Each moderation decision, appeal and withdrawal appends the actor, post ID, previous and resulting states, UTC timestamp and reason in the same transaction. No API edits or deletes these entries. Never enter private information in reasons. Hidden text, report records and history persist until a retention policy is implemented. Restrict database access and set retention rules before a real pilot.
+
+### API and rollout
+
+`GET /api/v1/board` accepts a UUID cursor and at most one of `thread=ROOT_UUID`, `review=1`, `view=decisions`, `view=blocked` or `view=audit`. Each page returns up to 20 items and a next cursor. The first thread page includes the root once. Scope is enforced before pagination. Staff can review a reported reply even when its root is hidden.
+
+`POST /api/v1/board` requires the existing same-origin session, X-CSRF and UUID retry key. Use the same key and payload for retries. See the [OpenAPI contract](../packages/client/openapi.json) for exact fields.
+
+| Actions | Input and effect |
+| --- | --- |
+| publish, reply | Topic and message, or parentId and message. The server inherits the root topic. |
+| report | Visible post ID and category. A duplicate returns 409. Exceeding the report limit returns 429. |
+| block, unblock | Block by visible post ID. Unblock using the private block ID from the caller's list. |
+| remove, restore | Staff hide a pending item or dismiss reports using the post ID and reason. |
+| appeal, uphold, reinstate | Post ID and reason. Only the owner appeals. Independent staff resolve. |
+| withdraw | The author's own post ID. Irreversible. |
+
+Missing verification or insufficient authority returns 403, inaccessible targets return 404, stale decisions and conflicting retries return 409. The write transaction takes the account lock then the target post lock before recording reports or deciding a case.
+
+Apply migrations through `202612220003_board_moderation` and regenerate Prisma before enabling the new API and UI together. Existing memberships start unverified. Back up before migration. For rollback disable board reads and writes, retain tables and deploy a compatible reader before reopening. Older readers ignore blocks and verification and cannot handle the new states. Never reopen on an older build with populated data.
+
+Run `pnpm db:generate`, `pnpm db:test`, `pnpm contract:check`, `pnpm test:unit`, `pnpm test:integration`, `pnpm build` and `pnpm test:e2e` on isolated databases. The [API regressions](../tests/integration/board.test.js) use fictional accounts, concurrent sessions and both access modes. The [browser journey](../tests/browser/moderation.spec.js) uses four synthetic identities and real API calls at phone and desktop widths.
 
 ## Next release gates
 
-1. Recheck the latest branch run before release. Exercise concurrent replies and moderation on a disposable database.
-2. Add verified campus membership before a public pilot. Review username privacy, staff grants, report-abuse throttling, retention, blocking and appeals.
-3. Add opt-in study circles with explicit access control. Add structured event times and listings, expiry and saved searches.
-4. Verify installation on Android and iOS. Plan private offline storage separately. Never cache session, board or purchase responses in a shared cache.
-5. Complete accessibility, concurrency, dependency, recovery and operational checks before launch.
-
-## Public discussions · 22 December 2026
-
-GET /api/v1/board?thread=ROOT_UUID returns the original once and pages of newest replies. POST /api/v1/board accepts action reply, key, parentId and message. The server locks the original, verifies campus and active author, inherits its topic and applies the posting limit and retry checks. Old mentions remain standalone posts.
-
-Hiding a root hides its discussion from subsequent ordinary reads. Staff can still resolve flagged replies. Withdrawal clears the withdrawn message and leaves other authors' records intact. Review retention policy before a pilot. Clients need to refresh to see moderation changes. Do not roll back to an older reader with populated parentId fields, as it could show replies to hidden roots. Disable the board during rollback until a compatible reader is available.
-
-Local checks passed the Next production build, schema validation, generated client check, 31 Jest tests and six mobile/desktop browser cases with simulated board responses. The identity integration suite exercises root eligibility, topic ownership, idempotency, moderation and tied timestamps across pages. See the branch workflow for MySQL results.
+1. Check the latest branch workflow and rehearse verification, moderation staffing, retention and recovery before launch. Review username privacy and staff grants.
+2. Verify installation on Android and iOS. Plan private offline storage separately. Never cache session, board or purchase responses in a shared cache.
+3. Complete accessibility and operational checks. Consider opt-in study circles, structured event times, listing expiry and saved searches separately.

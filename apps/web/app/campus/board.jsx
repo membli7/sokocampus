@@ -2,13 +2,22 @@
 import { useRef, useState, useEffect } from "react";
 import { api } from "@soko/client";
 import { Button } from "@soko/ui";
+import { SafetyActions, AuditEvent } from "./moderation";
+const titles = {
+  review: "Reports and appeals",
+  audit: "Audit trail",
+  blocked: "Blocked accounts",
+  decisions: "My decisions",
+};
 const topics = ["Study", "Events", "Gigs", "Exchange", "Lost & found"];
 export function Board({ user, onPlan }) {
   const composer = useRef(null);
   const heading = useRef(null);
   const [thread, setThread] = useState(null);
   const [reply, setReply] = useState(null);
-  const [review, setReview] = useState(false),
+  const [restricted, restrict] = useState(false);
+  const [verifiedOnly, setVerifiedOnly] = useState(false);
+  const [view, setView] = useState(""),
     [posts, setPosts] = useState([]),
     [next, setNext] = useState(null),
     [topic, choose] = useState("Study"),
@@ -16,13 +25,13 @@ export function Board({ user, onPlan }) {
     [search, filter] = useState(""),
     [status, note] = useState(""),
     [busy, setBusy] = useState(false),
-    [revision, refresh] = useState(0),
-    [cursor, page] = useState(null),
+    [request, page] = useState({ cursor: null }),
     [key, setKey] = useState(null);
   const buyer = user?.roles?.includes("BUYER"),
     staff = user?.roles?.includes("STAFF");
   useEffect(() => {
     if (!buyer && !staff) return;
+    const { cursor } = request;
     let active = true;
     setBusy(true);
     setNext(null);
@@ -33,14 +42,22 @@ export function Board({ user, onPlan }) {
           query: {
             thread: thread || undefined,
             cursor: cursor || undefined,
-            review: review ? "1" : undefined,
+            review: view === "review" ? "1" : undefined,
+            view: view && view !== "review" ? view : undefined,
           },
         },
         signal: AbortSignal.timeout(10000),
       })
-      .then(({ data }) => {
+      .then(({ data, error }) => {
         if (!active) return;
+        if (error?.code === "BOARD_VERIFICATION_REQUIRED") {
+          restrict(true);
+          setPosts([]);
+          return;
+        }
         if (!data) throw Error();
+        restrict(false);
+        setVerifiedOnly(data.verifiedOnly);
         setPosts((old) => (cursor ? [...old, ...data.items] : data.items));
         setNext(data.next);
       })
@@ -56,33 +73,36 @@ export function Board({ user, onPlan }) {
     return () => {
       active = false;
     };
-  }, [buyer, staff, review, revision, cursor, thread]);
+  }, [buyer, staff, view, request, thread]);
   function reload() {
-    page(null);
-    refresh((x) => x + 1);
+    page({ cursor: null });
   }
   function clearDraft() {
     edit("");
     setReply(null);
     setKey(null);
   }
-  function navigate(root, moderation = false) {
+  function navigate(root, destination = "") {
     if (message.trim() && !confirm("Discard your current draft?")) return;
     clearDraft();
     setThread(root);
-    setReview(moderation);
+    setPosts([]);
+    setView(destination);
     filter("");
     note("");
     reload();
     heading.current?.focus();
   }
-  async function send(action, id) {
+  async function send(action, id, extra = {}) {
     if (busy) return;
     if (
-      ["withdraw", "remove", "report"].includes(action) &&
-      !confirm(
-        action === "report" ? "Hide this post for staff review?" : "Permanently remove this post?",
-      )
+      action === "withdraw" &&
+      !confirm("Permanently clear your post? This also ends any appeal.")
+    )
+      return;
+    if (
+      action === "block" &&
+      !confirm("Block this author? You will no longer see each other’s board posts or discussions.")
     )
       return;
     setBusy(true);
@@ -97,7 +117,7 @@ export function Board({ user, onPlan }) {
           action,
           key: token,
           ...(id
-            ? { id }
+            ? { id, ...extra }
             : action === "reply"
               ? { parentId: reply.root, message: message.trim() }
               : { topic, message: message.trim() }),
@@ -106,11 +126,17 @@ export function Board({ user, onPlan }) {
       });
       if (!data) {
         note(
-          error?.code === "DISCUSSION_UNAVAILABLE"
-            ? "This discussion is unavailable. Cancel the reply or refresh the board."
-            : error?.code === "TRY_LATER"
-              ? "Posting too quickly. Wait a minute."
-              : "Could not save. Check your sign-in and refresh.",
+          {
+            DISCUSSION_UNAVAILABLE:
+              "This discussion is unavailable. Cancel the reply or refresh the board.",
+            TRY_LATER: "Posting too quickly. Wait a minute.",
+            REPORT_LIMIT: "You can report three posts in ten minutes. Please try again later.",
+            ALREADY_REPORTED: "You already reported this post.",
+            INDEPENDENT_REVIEW_REQUIRED: "A different moderator must make this decision.",
+            BOARD_VERIFICATION_REQUIRED: "Ask a campus operator to verify your membership.",
+            CASE_CHANGED: "This case has changed. Refresh to see the latest decision.",
+            NOT_FOUND: "This item is unavailable. Refresh the board.",
+          }[error?.code] || "Could not save. Check your sign-in and refresh.",
         );
         return;
       }
@@ -119,15 +145,20 @@ export function Board({ user, onPlan }) {
         clearDraft();
         filter("");
       }
-      if (id && id === thread) setThread(null);
-      if (id && id === reply?.root) clearDraft();
+      if (action === "block" || (action === "withdraw" && id === thread)) setThread(null);
+      if (action === "block" || (action === "withdraw" && id === reply?.root)) clearDraft();
       note(
         {
           publish: "Published",
           reply: "Reply published",
           withdraw: "Withdrawn",
           report: "Sent for staff review",
-          restore: "Restored",
+          restore: "Report dismissed",
+          block: "Account blocked",
+          unblock: "Account unblocked",
+          appeal: "Appeal submitted",
+          uphold: "Removal upheld",
+          reinstate: "Post reinstated",
           remove: "Removed",
         }[action],
       );
@@ -148,26 +179,54 @@ export function Board({ user, onPlan }) {
       </section>
     );
   const matches = posts.filter((p) =>
-    [p.author, p.topic, p.message].join(" ").toLowerCase().includes(search.trim().toLowerCase()),
+    [p.author, p.topic, p.message, p.actor, p.reason, p.postId, p.action, p.appeal, p.categories]
+      .join(" ")
+      .toLowerCase()
+      .includes(search.trim().toLowerCase()),
   );
   return (
     <section>
       <div className="hubRow">
         <h2 tabIndex={-1} ref={heading}>
-          {review ? "Reported posts" : thread ? "Discussion" : "Campus board"}
+          {titles[view] || (thread ? "Discussion" : "Campus board")}
         </h2>
-        {thread && (
+        {(thread || view) && (
           <button type="button" disabled={busy} onClick={() => navigate(null)}>
             Back to board
           </button>
         )}
-        {staff && !thread && (
-          <button type="button" disabled={busy} onClick={() => navigate(null, !review)}>
-            {review ? "Back to board" : "Review reports"}
-          </button>
+        {!thread && !view && (
+          <>
+            {buyer && !restricted && (
+              <>
+                <button type="button" disabled={busy} onClick={() => navigate(null, "decisions")}>
+                  My decisions
+                </button>
+                <button type="button" disabled={busy} onClick={() => navigate(null, "blocked")}>
+                  Blocked accounts
+                </button>
+              </>
+            )}
+            {staff && (
+              <>
+                <button type="button" disabled={busy} onClick={() => navigate(null, "review")}>
+                  Review reports
+                </button>
+                <button type="button" disabled={busy} onClick={() => navigate(null, "audit")}>
+                  Audit trail
+                </button>
+              </>
+            )}
+          </>
         )}
       </div>
-      {buyer && !review && (!thread || reply) && (
+      {restricted && (
+        <output>
+          This board requires verified campus membership. Ask your campus operator to verify your
+          account, then sign in again.
+        </output>
+      )}
+      {buyer && !view && !restricted && (!thread || reply) && (
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -225,8 +284,10 @@ export function Board({ user, onPlan }) {
             />
           </label>
           <small>
-            Visible to campus buyers and staff. Leave out private details. Verify offers before
-            meeting.
+            {verifiedOnly
+              ? "Visible to verified members and staff."
+              : "Visible to campus buyers and staff."}{" "}
+            Leave out private details. Verify offers before meeting.
           </small>
           <Button
             disabled={busy || !message.trim() || (reply && message.trim() === "@" + reply.author)}
@@ -254,7 +315,7 @@ export function Board({ user, onPlan }) {
           Refresh
         </button>
       </div>
-      {buyer && !review && (
+      {buyer && !view && !restricted && (
         <button
           type="button"
           onClick={() => filter(search === "@" + user.username ? "" : "@" + user.username)}
@@ -263,68 +324,77 @@ export function Board({ user, onPlan }) {
         </button>
       )}
       <output>{busy ? "Updating…" : status}</output>
-      {!busy && !matches.length && !status && (
+      {!busy && !restricted && !matches.length && !status && (
         <p>
           {search
             ? "No matching posts."
             : thread
               ? "This discussion is no longer available."
-              : "No posts here yet."}
+              : view
+                ? "No entries here yet."
+                : "No posts here yet."}
         </p>
       )}
-      {matches.map((p) => (
-        <article key={p.id}>
-          <small>
-            {p.parentId ? "Reply · " : thread ? "Original post · " : ""}
-            {p.topic} · @{p.author} ·{" "}
-            {new Date(p.createdAt).toLocaleString("en-KE", { timeZone: "Africa/Nairobi" })} EAT
-          </small>
-          <p>{p.message}</p>
-          <div className="hubRow">
-            {!review && !thread && (
-              <button type="button" disabled={busy} onClick={() => navigate(p.parentId || p.id)}>
-                View discussion
+      {matches.map((p) =>
+        view === "audit" ? (
+          <AuditEvent event={p} key={p.id} />
+        ) : view === "blocked" ? (
+          <article key={p.id}>
+            <div className="hubRow">
+              <strong>@{p.author}</strong>
+              <button type="button" disabled={busy} onClick={() => send("unblock", p.id)}>
+                Unblock
               </button>
-            )}
-            {buyer && !review && (
-              <button
-                disabled={busy}
-                type="button"
-                onClick={() => {
-                  if (message.trim() && !confirm("Replace your current draft with a public reply?"))
-                    return;
-                  setReply({ root: p.parentId || p.id, author: p.author, topic: p.topic });
-                  setKey(null);
-                  edit("@" + p.author + " ");
-                  note("Public reply. Everyone on the board can read this.");
-                  requestAnimationFrame(() => composer.current?.focus());
-                }}
-              >
-                Reply publicly
-              </button>
-            )}
-            {!review && (
-              <button type="button" onClick={() => onPlan(p.message.slice(0, 100))}>
-                Add to planner
-              </button>
-            )}
-            {(review ? ["restore", "remove"] : buyer ? [p.mine ? "withdraw" : "report"] : []).map(
-              (action) => (
-                <button
-                  type="button"
-                  key={action}
-                  disabled={busy}
-                  onClick={() => send(action, p.id)}
-                >
-                  {action[0].toUpperCase() + action.slice(1)}
+            </div>
+          </article>
+        ) : (
+          <article key={p.id}>
+            <small>
+              {p.parentId ? "Reply · " : thread ? "Original post · " : ""}
+              {p.topic} · @{p.author} ·{" "}
+              {new Date(p.createdAt).toLocaleString("en-KE", { timeZone: "Africa/Nairobi" })} EAT
+            </small>
+            <p>{p.message}</p>
+            <div className="hubRow">
+              {!view && !thread && (
+                <button type="button" disabled={busy} onClick={() => navigate(p.parentId || p.id)}>
+                  View discussion
                 </button>
-              ),
+              )}
+              {buyer && !view && !restricted && (
+                <button
+                  disabled={busy}
+                  type="button"
+                  onClick={() => {
+                    if (
+                      message.trim() &&
+                      !confirm("Replace your current draft with a public reply?")
+                    )
+                      return;
+                    setReply({ root: p.parentId || p.id, author: p.author, topic: p.topic });
+                    setKey(null);
+                    edit("@" + p.author + " ");
+                    note("Public reply. Everyone on the board can read this.");
+                    requestAnimationFrame(() => composer.current?.focus());
+                  }}
+                >
+                  Reply publicly
+                </button>
+              )}
+              {!view && (
+                <button type="button" onClick={() => onPlan(p.message.slice(0, 100))}>
+                  Add to planner
+                </button>
+              )}
+            </div>
+            {(view === "review" || buyer) && (
+              <SafetyActions post={p} view={view} busy={busy} send={send} />
             )}
-          </div>
-        </article>
-      ))}
+          </article>
+        ),
+      )}
       {next && (
-        <Button disabled={busy} onClick={() => page(next)}>
+        <Button disabled={busy} onClick={() => page({ cursor: next })}>
           Load more
         </Button>
       )}

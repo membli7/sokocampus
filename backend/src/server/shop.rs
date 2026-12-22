@@ -51,6 +51,9 @@ pub(super) async fn write(app: &App, browser: &Browser, path: &str, b: &V) -> Re
     if !actor.has(role) {
         return Err(err(403, "DENIED"));
     }
+    if path == "board" && role == "BUYER" && app.verified_board {
+        board::require_verified(&mut tx, &actor.id).await?;
+    }
     let key = digest(uuid(b, "key")?);
     let goods = path == "shop/receiving";
     let preview = goods && b.get("confirmation").is_none();
@@ -95,7 +98,7 @@ pub(super) async fn write(app: &App, browser: &Browser, path: &str, b: &V) -> Re
     let outcome = match path {
         "shop/queue" => queue::save(&mut tx, &cmd, &payload, app).await?,
         "orders" => orders::save(&mut tx, &cmd, &payload, &app.receipt_key).await?,
-        "board" => board::save(&mut tx, &cmd, &payload).await?,
+        "board" => board::save(&mut tx, &cmd, &payload, app.verified_board).await?,
         "basket" => basket::save(&mut tx, &cmd, &payload).await?,
         "shop/products" => catalogue::save(&mut tx, &cmd, &payload).await?,
         "shop/slots" => slots::save(&mut tx, &cmd, &payload).await?,

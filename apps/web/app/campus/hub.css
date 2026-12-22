@@ -149,6 +149,7 @@
   outline-offset: 2px;
 }
 .hub article {
+  overflow-wrap: anywhere;
   border-top: 1px solid var(--line);
   padding-top: 14px;
 }
@@ -222,4 +223,16 @@
   .hub .hero {
     background-size: 158px auto;
   }
+}
+.hub article small {
+  background: transparent;
+}
+.hub article > .hubRow + .hubRow,
+.hub .boardCase {
+  margin-top: 10px;
+}
+.hub .boardCase {
+  padding: 14px;
+  background: var(--sage);
+  border-radius: 10px;
 }

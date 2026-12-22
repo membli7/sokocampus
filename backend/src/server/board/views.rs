@@ -1,0 +1,158 @@
+use super::*;
+
+pub(in crate::server) async fn list(
+    db: &mut Db,
+    actor: &identity::Actor,
+    cursor: Option<&str>,
+    params: &[(String, String)],
+    verified: bool,
+) -> Result<V> {
+    let mut view = None;
+    let mut thread = None;
+    for (k, v) in params {
+        match (k.as_str(), v.as_str()) {
+            ("cursor", _) => (),
+            ("review", "1") if view.is_none() => view = Some("review"),
+            ("view", name @ ("audit" | "blocked" | "decisions")) if view.is_none() => {
+                view = Some(name)
+            }
+            ("thread", s) if thread.is_none() && s.len() == 36 && Uuid::parse_str(s).is_ok() => {
+                thread = Some(s)
+            }
+            _ => return Err(invalid()),
+        }
+    }
+    if view.is_some() && thread.is_some() {
+        return Err(invalid());
+    }
+    let staff = actor.has("STAFF");
+    match view {
+        Some("review" | "audit") if !staff => return Err(err(403, "DENIED")),
+        Some("decisions" | "blocked") if !actor.has("BUYER") => return Err(err(403, "DENIED")),
+        _ => (),
+    }
+    if verified && (!staff || matches!(view, Some("decisions" | "blocked"))) {
+        require_verified(db, &actor.id).await?;
+    }
+    let mut items = match view {
+        Some("audit") => audit(db, cursor).await?,
+        Some("blocked") => blocked(db, &actor.id, cursor).await?,
+        _ => posts(db, &actor.id, verified, view, thread, cursor).await?,
+    };
+    let next = if items.len() > 20 {
+        items.truncate(20);
+        items[19]["id"].clone()
+    } else {
+        V::Null
+    };
+    Ok(json!({"items":items,"next":next,"verifiedOnly":verified}))
+}
+
+async fn blocked(db: &mut Db, actor: &str, cursor: Option<&str>) -> Result<Vec<V>> {
+    let rows=q("SELECT b.id,a.username FROM CampusBlock b JOIN Account a ON a.id=b.blockedId
+        WHERE b.cooperativeId='campus' AND b.blockerId=? AND (? IS NULL OR b.id>?) ORDER BY b.id LIMIT 21")
+        .bind(actor).bind(cursor).bind(cursor).fetch_all(db).await?;
+    Ok(rows
+        .into_iter()
+        .map(|row| json!({"id":row.get::<String,_>(0),"author":row.get::<String,_>(1)}))
+        .collect())
+}
+
+async fn audit(db: &mut Db, cursor: Option<&str>) -> Result<Vec<V>> {
+    let rows = q(
+        "SELECT e.id,e.postId,a.username,e.action,e.previous,e.outcome,e.reason,
+        DATE_FORMAT(e.createdAt,'%Y-%m-%dT%H:%i:%s.%fZ')
+        FROM CampusAction e JOIN Account a ON a.id=e.actorId
+        WHERE e.cooperativeId='campus' AND (? IS NULL OR e.sequence <
+        (SELECT sequence FROM CampusAction WHERE cooperativeId='campus' AND id=?))
+        ORDER BY e.sequence DESC LIMIT 21",
+    )
+    .bind(cursor)
+    .bind(cursor)
+    .fetch_all(db)
+    .await?;
+    Ok(rows.into_iter().map(|row|{
+        let s=|i:usize|row.get::<String,_>(i);
+        json!({"id":s(0),"postId":s(1),"actor":s(2),"action":s(3),"previous":s(4),"outcome":s(5),"reason":s(6),"createdAt":s(7)})
+    }).collect())
+}
+
+async fn posts(
+    db: &mut Db,
+    actor: &str,
+    verified: bool,
+    view: Option<&str>,
+    thread: Option<&str>,
+    cursor: Option<&str>,
+) -> Result<Vec<V>> {
+    let review = view == Some("review");
+    // Only the author and staff can see the reason. Never include a reporter's identity.
+    let scope = match view {
+        Some("review") => {
+            " FROM CampusPost p WHERE p.cooperativeId='campus' AND
+            (p.state IN ('FLAGGED','APPEALED') OR (p.state='VISIBLE' AND EXISTS
+            (SELECT 1 FROM CampusReport r WHERE r.postId=p.id AND r.closedAt IS NULL)))"
+        }
+        Some("decisions") => {
+            " FROM CampusPost p WHERE p.cooperativeId='campus' AND p.authorId=?
+            AND (p.state IN ('HIDDEN','APPEALED','UPHELD') OR (p.state='VISIBLE' AND EXISTS
+            (SELECT 1 FROM CampusAction e WHERE e.postId=p.id AND e.action='reinstate')))"
+        }
+        _ => AUDIENCE,
+    };
+    let detail = if view.is_some() {
+        ",
+        (SELECT e.reason FROM CampusAction e WHERE e.postId=p.id AND e.cooperativeId=p.cooperativeId
+         AND e.action IN ('remove','reinstate','uphold') ORDER BY e.sequence DESC LIMIT 1)"
+    } else {
+        ""
+    };
+    let evidence = if review {
+        ",
+        (SELECT GROUP_CONCAT(DISTINCT r.category ORDER BY r.category SEPARATOR ', ') FROM CampusReport r
+         WHERE r.postId=p.id AND r.closedAt IS NULL),
+        (SELECT COUNT(*) FROM CampusReport r WHERE r.postId=p.id AND r.closedAt IS NULL),
+        (SELECT e.reason FROM CampusAction e WHERE e.postId=p.id AND e.action='appeal'
+         AND p.state='APPEALED' ORDER BY e.sequence DESC LIMIT 1)"
+    } else {
+        ""
+    };
+    let mut sql=sqlx::QueryBuilder::new("SELECT p.id,p.topic,p.message,(SELECT username FROM Account WHERE id=p.authorId),p.authorId,
+        DATE_FORMAT(p.createdAt,'%Y-%m-%dT%H:%i:%sZ'),p.parentId,p.state ");
+    sql.push(detail).push(evidence).push(scope).push("
+        AND (? IS NULL OR p.parentId=? OR (p.id=? AND p.parentId IS NULL AND ? IS NULL))
+        AND (? IS NULL OR (p.createdAt,p.id)<(SELECT createdAt,id FROM CampusPost WHERE cooperativeId='campus' AND id=?))
+        ORDER BY (p.id=?) DESC,p.createdAt DESC,p.id DESC LIMIT 21");
+    let query = match view {
+        Some("review") => sql.build(),
+        Some("decisions") => sql.build().bind(actor),
+        _ => sql.build().bind(verified).bind(actor).bind(actor),
+    };
+    let rows = query
+        .bind(thread)
+        .bind(thread)
+        .bind(thread)
+        .bind(cursor)
+        .bind(cursor)
+        .bind(cursor)
+        .bind(thread)
+        .fetch_all(db)
+        .await?;
+    let mut items = vec![];
+    for row in rows {
+        let s = |i: usize| row.get::<String, _>(i);
+        let parent: Option<String> = row.try_get(6)?;
+        let mut item = json!({"parentId":parent,"id":s(0),"topic":s(1),"message":s(2),"author":s(3),"mine":s(4)==actor,"createdAt":s(5)});
+        if view.is_some() {
+            item["state"] = json!(s(7));
+            item["reason"] = json!(row.try_get::<Option<String>, _>(8)?);
+        }
+        if review {
+            item["categories"] = json!(row.try_get::<Option<String>, _>(9)?);
+            item["reportCount"] = json!(row.try_get::<i64, _>(10)?);
+            item["appeal"] = json!(row.try_get::<Option<String>, _>(11)?);
+        }
+        items.push(item);
+    }
+    Ok(items)
+}
