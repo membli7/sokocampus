@@ -164,3 +164,52 @@ test("credential change is bound to the session owner before the account lookup"
   const result = await database.account.findUniqueOrThrow({ where: { id: target.id } });
   expect(result.passwordHash === target.passwordHash).toBe(true);
 });
+
+test("campus board scopes posts, retries and moderation to authenticated roles", async () => {
+  const board = "/api/v1/board";
+  const student = client(),
+    peer = client(),
+    moderator = client();
+  await student.http.get(board).expect(401);
+  for (const [actor, name, role] of [
+    [student, "first", "BUYER"],
+    [peer, "second", "BUYER"],
+    [moderator, "reviewer", "STAFF"],
+  ]) {
+    await manage("operator", "create", prefix + name, [role], password);
+    await actor.login(prefix + name);
+  }
+  async function write(actor, body, status = 200) {
+    const me = await actor.http.get(path).expect(200);
+    return actor.http
+      .post(board)
+      .set("Origin", "http://127.0.0.1:3100")
+      .set("X-CSRF", me.body.csrf)
+      .send({ key: crypto.randomUUID(), ...body })
+      .expect(status);
+  }
+  const post = {
+    action: "publish",
+    key: crypto.randomUUID(),
+    topic: "Study",
+    message: "Revision group",
+  };
+  await student.http.post(board).send(post).expect(403);
+  await write(student, { ...post, authorId: "other" }, 400);
+  const { id } = (await write(student, post)).body;
+  expect((await write(student, post)).body.id).toBe(id);
+  await write(student, { ...post, message: "changed" }, 409);
+  expect((await peer.http.get(board).expect(200)).body.items).toContainEqual(
+    expect.objectContaining({ id, mine: false }),
+  );
+  await write(peer, { action: "withdraw", id }, 404);
+  await write(peer, { action: "report", id });
+  await peer.http.get(board + "?review=1").expect(403);
+  await write(peer, { action: "restore", id }, 403);
+  expect((await student.http.get(board)).body.items.some((p) => p.id === id)).toBe(false);
+  expect((await moderator.http.get(board + "?review=1")).body.items.some((p) => p.id === id)).toBe(
+    true,
+  );
+  await write(moderator, { action: "restore", id });
+  await write(student, { action: "withdraw", id });
+});

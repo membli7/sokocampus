@@ -1,0 +1,30 @@
+import { agenda, calendar, dateInKenya, gradeNeeded } from "../../apps/web/app/campus/tools.js";
+test("midnight in Nairobi starts a new academic day", () => {
+  expect(dateInKenya(new Date("2026-12-31T21:00:00Z"))).toBe("2027-01-01");
+});
+test("unfinished work sorts first without mutating saved order", () => {
+  const items = [
+    { done: true, when: "01" },
+    { done: false, when: "03" },
+    { done: false, when: "02" },
+  ];
+  expect(agenda(items)).toEqual([items[2], items[1], items[0]]);
+  expect(items[0].done).toBe(true);
+});
+test("calendar converts EAT, folds UTF-8 and escapes new properties", () => {
+  const ics = calendar({
+    id: "abc",
+    when: "2027-01-04T09:30",
+    title: "Study, Maths;\r\nATTENDEE:test" + "📚".repeat(60),
+  });
+  expect(ics).toContain("DTSTART:20270104T063000Z");
+  expect(ics).toContain("DTEND:20270104T073000Z");
+  expect(ics).toContain("Study\\, Maths\\;\\nATTENDEE");
+  for (const line of ics.split("\r\n")) expect(Buffer.byteLength(line)).toBeLessThanOrEqual(75);
+});
+test("grade targets handle rounding and unreachable goals", () => {
+  expect(gradeNeeded(70, 40, 80)).toBe(86.67);
+  expect(gradeNeeded(100, 80, 60)).toBe(0);
+  expect(gradeNeeded(20, 90, 90)).toBeGreaterThan(100);
+  expect(gradeNeeded(70, 100, 70)).toBeNull();
+});

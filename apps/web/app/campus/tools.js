@@ -1,0 +1,53 @@
+export function dateInKenya(now = new Date()) {
+  return new Intl.DateTimeFormat("sv-SE", { timeZone: "Africa/Nairobi" }).format(now);
+}
+export function agenda(items) {
+  return [...items].sort((a, b) => Number(a.done) - Number(b.done) || a.when.localeCompare(b.when));
+}
+export function calendar(item, now = new Date()) {
+  const stamp = (d) => d.toISOString().replace(/[-:]/g, "").split(".")[0] + "Z";
+  const start = new Date(item.when + ":00+03:00");
+  const escapeText = (s) =>
+    s
+      .replaceAll("\\", "\\\\")
+      .replace(/\r\n?|\n/g, "\\n")
+      .replace(/[,;]/g, "\\$&");
+  const fold = (s) => {
+    let line = "",
+      size = 0;
+    for (const c of s) {
+      const n = new TextEncoder().encode(c).length;
+      if (size + n > 75) {
+        line += "\r\n ";
+        size = 1;
+      }
+      line += c;
+      size += n;
+    }
+    return line;
+  };
+  return [
+    "BEGIN:VCALENDAR",
+    "VERSION:2.0",
+    "PRODID:-//SokoCampus//Planner//EN",
+    "BEGIN:VEVENT",
+    "UID:" + item.id + "@sokocampus",
+    "DTSTAMP:" + stamp(now),
+    "DTSTART:" + stamp(start),
+    "DTEND:" + stamp(new Date(+start + 3600000)),
+    "SUMMARY:" + escapeText(item.title),
+    "END:VEVENT",
+    "END:VCALENDAR",
+    "",
+  ]
+    .map(fold)
+    .join("\r\n");
+}
+export function gradeNeeded(earned, weight, target) {
+  if (
+    ![earned, weight, target].every((n) => Number.isFinite(n) && n >= 0 && n <= 100) ||
+    weight === 100
+  )
+    return null;
+  return Math.max(0, Math.ceil(((target * 100 - earned * weight) * 100) / (100 - weight)) / 100);
+}

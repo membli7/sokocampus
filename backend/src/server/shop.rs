@@ -41,6 +41,7 @@ pub(super) async fn write(app: &App, browser: &Browser, path: &str, b: &V) -> Re
     let (op, role, payload) = match path {
         "shop/queue" => queue::parse(b)?,
         "orders" => orders::parse(b)?,
+        "board" => board::parse(b)?,
         "basket" => basket::parse(b)?,
         "shop/products" => catalogue::parse(b)?,
         "shop/slots" => slots::parse(b)?,
@@ -94,6 +95,7 @@ pub(super) async fn write(app: &App, browser: &Browser, path: &str, b: &V) -> Re
     let outcome = match path {
         "shop/queue" => queue::save(&mut tx, &cmd, &payload, app).await?,
         "orders" => orders::save(&mut tx, &cmd, &payload, &app.receipt_key).await?,
+        "board" => board::save(&mut tx, &cmd, &payload).await?,
         "basket" => basket::save(&mut tx, &cmd, &payload).await?,
         "shop/products" => catalogue::save(&mut tx, &cmd, &payload).await?,
         "shop/slots" => slots::save(&mut tx, &cmd, &payload).await?,

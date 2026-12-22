@@ -23,6 +23,9 @@ export function Header({ links, current, account }) {
       <div className="wrap bar">
         <Wordmark />
         <nav aria-label="Main">
+          <a href="/campus" aria-current={current === "Student hub" ? "page" : undefined}>
+            Student hub
+          </a>
           {links.map((label) => (
             <a
               key={label}
@@ -36,6 +39,9 @@ export function Header({ links, current, account }) {
         <HeaderMenu>
           <summary>Menu</summary>
           <div className="popover">
+            <a href="/campus" aria-current={current === "Student hub" ? "page" : undefined}>
+              Student hub
+            </a>
             {links.map((label) => (
               <a
                 key={label}
