@@ -22,6 +22,15 @@
                 "1"
               ]
             }
+          },
+          {
+            "in": "query",
+            "name": "thread",
+            "description": "Root ID. Returns the original post once and visible replies, newest first. Cannot be combined with review.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
           }
         ],
         "responses": {
@@ -46,7 +55,8 @@
                           "topic",
                           "message",
                           "mine",
-                          "createdAt"
+                          "createdAt",
+                          "parentId"
                         ],
                         "properties": {
                           "id": {
@@ -68,6 +78,11 @@
                           "createdAt": {
                             "type": "string",
                             "format": "date-time"
+                          },
+                          "parentId": {
+                            "type": "string",
+                            "format": "uuid",
+                            "nullable": true
                           }
                         },
                         "additionalProperties": false
@@ -171,6 +186,37 @@
                       }
                     },
                     "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "action",
+                      "key",
+                      "parentId",
+                      "message"
+                    ],
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "reply"
+                        ]
+                      },
+                      "key": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "parentId": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "message": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 600
+                      }
+                    }
                   }
                 ]
               }

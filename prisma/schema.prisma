@@ -712,6 +712,9 @@ model OutboxJob {
 }
 
 model CampusPost {
+  parentId      String?      @db.Char(36)
+  parent        CampusPost?  @relation("Discussion", fields: [parentId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  replies       CampusPost[] @relation("Discussion")
   id            String     @id @db.Char(36)
   cooperativeId String     @db.VarChar(40)
   authorId      String     @db.Char(36)
@@ -723,4 +726,5 @@ model CampusPost {
 
   @@index([cooperativeId, state, createdAt, id])
   @@index([authorId, cooperativeId, createdAt])
+  @@index([parentId, state, createdAt, id])
 }

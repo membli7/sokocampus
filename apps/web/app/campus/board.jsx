@@ -5,6 +5,9 @@ import { Button } from "@soko/ui";
 const topics = ["Study", "Events", "Gigs", "Exchange", "Lost & found"];
 export function Board({ user, onPlan }) {
   const composer = useRef(null);
+  const heading = useRef(null);
+  const [thread, setThread] = useState(null);
+  const [reply, setReply] = useState(null);
   const [review, setReview] = useState(false),
     [posts, setPosts] = useState([]),
     [next, setNext] = useState(null),
@@ -26,7 +29,13 @@ export function Board({ user, onPlan }) {
     if (!cursor) setPosts([]);
     api
       .GET("/api/v1/board", {
-        params: { query: { cursor: cursor || undefined, review: review ? "1" : undefined } },
+        params: {
+          query: {
+            thread: thread || undefined,
+            cursor: cursor || undefined,
+            review: review ? "1" : undefined,
+          },
+        },
         signal: AbortSignal.timeout(10000),
       })
       .then(({ data }) => {
@@ -47,10 +56,25 @@ export function Board({ user, onPlan }) {
     return () => {
       active = false;
     };
-  }, [buyer, staff, review, revision, cursor]);
+  }, [buyer, staff, review, revision, cursor, thread]);
   function reload() {
     page(null);
     refresh((x) => x + 1);
+  }
+  function clearDraft() {
+    edit("");
+    setReply(null);
+    setKey(null);
+  }
+  function navigate(root, moderation = false) {
+    if (message.trim() && !confirm("Discard your current draft?")) return;
+    clearDraft();
+    setThread(root);
+    setReview(moderation);
+    filter("");
+    note("");
+    reload();
+    heading.current?.focus();
   }
   async function send(action, id) {
     if (busy) return;
@@ -64,29 +88,43 @@ export function Board({ user, onPlan }) {
     setBusy(true);
     note("");
     try {
-      const token = action === "publish" ? key || crypto.randomUUID() : crypto.randomUUID();
-      if (action === "publish") setKey(token);
+      const composing = action === "publish" || action === "reply";
+      const token = composing ? key || crypto.randomUUID() : crypto.randomUUID();
+      if (composing) setKey(token);
       const { data, error } = await api.POST("/api/v1/board", {
         params: { header: { "X-CSRF": user.csrf } },
-        body: { action, key: token, ...(id ? { id } : { topic, message: message.trim() }) },
+        body: {
+          action,
+          key: token,
+          ...(id
+            ? { id }
+            : action === "reply"
+              ? { parentId: reply.root, message: message.trim() }
+              : { topic, message: message.trim() }),
+        },
         signal: AbortSignal.timeout(10000),
       });
       if (!data) {
         note(
-          error?.code === "TRY_LATER"
-            ? "Posting too quickly. Wait a minute."
-            : "Could not save. Check your sign-in and refresh.",
+          error?.code === "DISCUSSION_UNAVAILABLE"
+            ? "This discussion is unavailable. Cancel the reply or refresh the board."
+            : error?.code === "TRY_LATER"
+              ? "Posting too quickly. Wait a minute."
+              : "Could not save. Check your sign-in and refresh.",
         );
         return;
       }
-      if (action === "publish") {
-        edit("");
-        setKey(null);
+      if (composing) {
+        if (action === "reply") setThread(reply.root);
+        clearDraft();
         filter("");
       }
+      if (id && id === thread) setThread(null);
+      if (id && id === reply?.root) clearDraft();
       note(
         {
           publish: "Published",
+          reply: "Reply published",
           withdraw: "Withdrawn",
           report: "Sent for staff review",
           restore: "Restored",
@@ -115,44 +153,61 @@ export function Board({ user, onPlan }) {
   return (
     <section>
       <div className="hubRow">
-        <h2>{review ? "Reported posts" : "Campus board"}</h2>
-        {staff && (
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => {
-              setReview(!review);
-              filter("");
-              note("");
-              reload();
-            }}
-          >
+        <h2 tabIndex={-1} ref={heading}>
+          {review ? "Reported posts" : thread ? "Discussion" : "Campus board"}
+        </h2>
+        {thread && (
+          <button type="button" disabled={busy} onClick={() => navigate(null)}>
+            Back to board
+          </button>
+        )}
+        {staff && !thread && (
+          <button type="button" disabled={busy} onClick={() => navigate(null, !review)}>
             {review ? "Back to board" : "Review reports"}
           </button>
         )}
       </div>
-      {buyer && !review && (
+      {buyer && !review && (!thread || reply) && (
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            send("publish");
+            send(reply ? "reply" : "publish");
           }}
         >
-          <label>
-            Topic
-            <select
-              disabled={busy}
-              value={topic}
-              onChange={(e) => {
-                choose(e.target.value);
-                setKey(null);
-              }}
-            >
-              {topics.map((t) => (
-                <option key={t}>{t}</option>
-              ))}
-            </select>
-          </label>
+          {reply ? (
+            <div className="hubRow">
+              <strong>
+                Replying to @{reply.author} · {reply.topic}
+              </strong>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  clearDraft();
+                  note("");
+                  heading.current?.focus();
+                }}
+              >
+                Cancel reply
+              </button>
+            </div>
+          ) : (
+            <label>
+              Topic
+              <select
+                disabled={busy}
+                value={topic}
+                onChange={(e) => {
+                  choose(e.target.value);
+                  setKey(null);
+                }}
+              >
+                {topics.map((t) => (
+                  <option key={t}>{t}</option>
+                ))}
+              </select>
+            </label>
+          )}
           <label>
             Post as @{user.username}
             <textarea
@@ -173,7 +228,11 @@ export function Board({ user, onPlan }) {
             Visible to campus buyers and staff. Leave out private details. Verify offers before
             meeting.
           </small>
-          <Button disabled={busy || !message.trim()}>Publish post</Button>
+          <Button
+            disabled={busy || !message.trim() || (reply && message.trim() === "@" + reply.author)}
+          >
+            {reply ? "Publish reply" : "Publish post"}
+          </Button>
         </form>
       )}
       <div className="hubRow">
@@ -205,28 +264,40 @@ export function Board({ user, onPlan }) {
       )}
       <output>{busy ? "Updating…" : status}</output>
       {!busy && !matches.length && !status && (
-        <p>{search ? "No matching posts." : "No posts here yet."}</p>
+        <p>
+          {search
+            ? "No matching posts."
+            : thread
+              ? "This discussion is no longer available."
+              : "No posts here yet."}
+        </p>
       )}
       {matches.map((p) => (
         <article key={p.id}>
           <small>
+            {p.parentId ? "Reply · " : thread ? "Original post · " : ""}
             {p.topic} · @{p.author} ·{" "}
             {new Date(p.createdAt).toLocaleString("en-KE", { timeZone: "Africa/Nairobi" })} EAT
           </small>
           <p>{p.message}</p>
           <div className="hubRow">
-            {buyer && !review && !p.mine && (
+            {!review && !thread && (
+              <button type="button" disabled={busy} onClick={() => navigate(p.parentId || p.id)}>
+                View discussion
+              </button>
+            )}
+            {buyer && !review && (
               <button
                 disabled={busy}
                 type="button"
                 onClick={() => {
                   if (message.trim() && !confirm("Replace your current draft with a public reply?"))
                     return;
-                  choose(p.topic);
+                  setReply({ root: p.parentId || p.id, author: p.author, topic: p.topic });
                   setKey(null);
                   edit("@" + p.author + " ");
                   note("Public reply. Everyone on the board can read this.");
-                  composer.current?.focus();
+                  requestAnimationFrame(() => composer.current?.focus());
                 }}
               >
                 Reply publicly

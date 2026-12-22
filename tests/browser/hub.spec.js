@@ -45,3 +45,57 @@ test("reply is an editable public draft until the student submits", async ({ pag
   await expect(page.locator("textarea")).toBeFocused();
   await expect(page.getByText(/Everyone on the board/)).toBeVisible();
 });
+
+test("student opens a discussion, replies and returns to the board", async ({ page }) => {
+  const root = {
+    id: "ad17f391-4959-44b6-ab44-4e68c171466b",
+    parentId: null,
+    topic: "Study",
+    author: "peer",
+    message: "Maths group",
+    mine: false,
+    createdAt: "2026-12-22T09:00:00Z",
+  };
+  const items = [root];
+  let payload;
+  await page.route("**/api/v1/identity", (route) =>
+    route.fulfill({ json: { username: "learner", roles: ["BUYER"], csrf: "test" } }),
+  );
+  await page.route("**/api/v1/board*", (route) => {
+    const req = route.request();
+    if (req.method() === "POST") {
+      payload = req.postDataJSON();
+      items.push({
+        ...root,
+        id: payload.key,
+        parentId: payload.parentId,
+        message: payload.message,
+        author: "learner",
+        mine: true,
+      });
+      return route.fulfill({ json: { id: payload.key } });
+    }
+    const thread = new URL(req.url()).searchParams.get("thread");
+    return route.fulfill({ json: { items: thread === root.id ? items : [root], next: null } });
+  });
+  await page.goto("/campus#board");
+  await page.getByRole("button", { name: "View discussion" }).click();
+  await expect(page.getByText(/Original post/)).toBeVisible();
+  await expect(page.locator("textarea")).toHaveCount(0);
+  await page.getByRole("button", { name: "Reply publicly" }).click();
+  await expect(page.locator("textarea")).toBeFocused();
+  await page.locator("textarea").fill("I can help with calculus.");
+  await page.getByRole("button", { name: "Publish reply" }).click();
+  await expect(page.getByText("I can help with calculus.")).toBeVisible();
+  expect(payload).toEqual({
+    action: "reply",
+    parentId: root.id,
+    message: "I can help with calculus.",
+    key: expect.any(String),
+  });
+  await page.getByRole("button", { name: "Reply publicly" }).last().click();
+  await page.getByRole("button", { name: "Cancel reply" }).click();
+  await page.getByRole("button", { name: "Back to board" }).click();
+  await expect(page.getByRole("button", { name: "Publish post" })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});

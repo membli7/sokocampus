@@ -242,7 +242,15 @@ async fn dispatch(
                     if review && !actor.has("STAFF") {
                         return Err(err(403, "DENIED"));
                     }
-                    Ok(Json(board::list(&mut conn, &actor.id, cursor, review).await?).into_response())
+                    let mut threads = params.iter().filter(|(k, _)| k == "thread");
+                    let thread = threads.next().map(|(_, v)| v.as_str());
+                    if threads.next().is_some()
+                        || thread.is_some_and(|v| review || v.len() != 36 || Uuid::parse_str(v).is_err())
+                    {
+                        return Err(invalid());
+                    }
+                    let data = board::list(&mut conn, &actor.id, cursor, review, thread).await?;
+                    Ok(Json(data).into_response())
                 }
                 "orders" => {
                     Ok(Json(orders::list(&mut conn, &actor.id, cursor).await?).into_response())
