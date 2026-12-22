@@ -1,4 +1,10 @@
-import { agenda, calendar, dateInKenya, gradeNeeded } from "../../apps/web/app/campus/tools.js";
+import {
+  classTimes,
+  agenda,
+  calendar,
+  dateInKenya,
+  gradeNeeded,
+} from "../../apps/web/app/campus/tools.js";
 test("midnight in Nairobi starts a new academic day", () => {
   expect(dateInKenya(new Date("2026-12-31T21:00:00Z"))).toBe("2027-01-01");
 });
@@ -27,4 +33,8 @@ test("grade targets handle rounding and unreachable goals", () => {
   expect(gradeNeeded(100, 80, 60)).toBe(0);
   expect(gradeNeeded(20, 90, 90)).toBeGreaterThan(100);
   expect(gradeNeeded(70, 100, 70)).toBeNull();
+});
+test("weekly classes keep their local hour across a new year", () => {
+  expect(classTimes("2026-12-28T08:00", 2)).toEqual(["2026-12-28T08:00", "2027-01-04T08:00"]);
+  expect(() => classTimes("2026-12-28T08:00", 17)).toThrow(RangeError);
 });

@@ -43,6 +43,10 @@ async function run() {
           });
           if (await tx.fund.count()) throw Error("Preserve nonzero balances");
         }
+        const board =
+          await tx.$queryRaw`SELECT TABLE_NAME FROM information_schema.tables WHERE TABLE_SCHEMA = DATABASE() AND LOWER(TABLE_NAME)='campuspost'`;
+        if (board.length && (await tx.campusPost.count()))
+          throw Error("Preserve campus board history. Use a fresh disposable database.");
         await tx.session.deleteMany();
         await tx.roleGrant.deleteMany();
         await tx.membership.deleteMany();

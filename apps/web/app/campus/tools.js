@@ -51,3 +51,11 @@ export function gradeNeeded(earned, weight, target) {
     return null;
   return Math.max(0, Math.ceil(((target * 100 - earned * weight) * 100) / (100 - weight)) / 100);
 }
+export function classTimes(when, weeks) {
+  if (!Number.isInteger(weeks) || weeks < 1 || weeks > 16)
+    throw new RangeError("Choose 1 to 16 weeks");
+  const start = Date.parse(when + ":00Z");
+  return Array.from({ length: weeks }, (_, i) =>
+    new Date(start + i * 604800000).toISOString().slice(0, 16),
+  );
+}

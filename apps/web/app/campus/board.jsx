@@ -1,9 +1,10 @@
 "use client";
-import { useState, useEffect } from "react";
+import { useRef, useState, useEffect } from "react";
 import { api } from "@soko/client";
 import { Button } from "@soko/ui";
 const topics = ["Study", "Events", "Gigs", "Exchange", "Lost & found"];
 export function Board({ user, onPlan }) {
+  const composer = useRef(null);
   const [review, setReview] = useState(false),
     [posts, setPosts] = useState([]),
     [next, setNext] = useState(null),
@@ -140,6 +141,7 @@ export function Board({ user, onPlan }) {
           <label>
             Topic
             <select
+              disabled={busy}
               value={topic}
               onChange={(e) => {
                 choose(e.target.value);
@@ -154,6 +156,8 @@ export function Board({ user, onPlan }) {
           <label>
             Post as @{user.username}
             <textarea
+              ref={composer}
+              disabled={busy}
               rows="3"
               maxLength={600}
               value={message}
@@ -191,6 +195,14 @@ export function Board({ user, onPlan }) {
           Refresh
         </button>
       </div>
+      {buyer && !review && (
+        <button
+          type="button"
+          onClick={() => filter(search === "@" + user.username ? "" : "@" + user.username)}
+        >
+          {search === "@" + user.username ? "Show all loaded posts" : "My mentions in loaded posts"}
+        </button>
+      )}
       <output>{busy ? "Updating…" : status}</output>
       {!busy && !matches.length && !status && (
         <p>{search ? "No matching posts." : "No posts here yet."}</p>
@@ -203,6 +215,23 @@ export function Board({ user, onPlan }) {
           </small>
           <p>{p.message}</p>
           <div className="hubRow">
+            {buyer && !review && !p.mine && (
+              <button
+                disabled={busy}
+                type="button"
+                onClick={() => {
+                  if (message.trim() && !confirm("Replace your current draft with a public reply?"))
+                    return;
+                  choose(p.topic);
+                  setKey(null);
+                  edit("@" + p.author + " ");
+                  note("Public reply. Everyone on the board can read this.");
+                  composer.current?.focus();
+                }}
+              >
+                Reply publicly
+              </button>
+            )}
             {!review && (
               <button type="button" onClick={() => onPlan(p.message.slice(0, 100))}>
                 Add to planner

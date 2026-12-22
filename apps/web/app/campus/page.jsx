@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { api } from "@soko/client";
 import { Header, Button } from "@soko/ui";
-import { agenda, calendar, dateInKenya } from "./tools";
+import { classTimes, agenda, calendar, dateInKenya } from "./tools";
 import { Study } from "./study";
 import { Board } from "./board";
 import "./hub.css";
@@ -173,17 +173,30 @@ export default function Hub() {
                 <form
                   onSubmit={(e) => {
                     e.preventDefault();
-                    const when = e.currentTarget.elements.when.value;
+                    const { when, weeks } = e.currentTarget.elements;
+                    const times = classTimes(when.value, Number(weeks.value));
+                    if (
+                      times.some((time) => tasks.some((t) => !t.done && t.when === time)) &&
+                      !confirm("This overlaps an existing start time. Add anyway?")
+                    )
+                      return;
                     if (
                       title.trim() &&
                       save({
                         tasks: [
                           ...tasks,
-                          { id: crypto.randomUUID(), when, title: title.trim(), done: false },
+                          ...times.map((time) => ({
+                            id: crypto.randomUUID(),
+                            when: time,
+                            title: title.trim(),
+                            done: false,
+                          })),
                         ],
                       })
-                    )
+                    ) {
                       edit("");
+                      weeks.value = "1";
+                    }
                   }}
                 >
                   <label>
@@ -208,6 +221,16 @@ export default function Hub() {
                         defaultValue={date ? date + "T09:00" : ""}
                         key={date}
                       />
+                    </label>
+                    <label>
+                      Repeat
+                      <select name="weeks">
+                        {Array.from({ length: 16 }, (_, i) => (
+                          <option key={String(i + 1)} value={i + 1}>
+                            {i === 0 ? "Once" : i + 1 + " weeks"}
+                          </option>
+                        ))}
+                      </select>
                     </label>
                     <Button disabled={!title.trim()}>Add to planner</Button>
                   </div>
