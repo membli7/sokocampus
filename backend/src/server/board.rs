@@ -1,5 +1,12 @@
 use super::*;
 
+fn valid_topic(topic: &str) -> bool {
+    matches!(
+        topic,
+        "Study" | "Events" | "Gigs" | "Exchange" | "Lost & found"
+    )
+}
+
 fn event_time(b: &V) -> Result<&str> {
     let start = text(b, "eventAt")?;
     if !crate::pickup::minute(start) || start >= "2100-12-31T21:00:00Z" {
@@ -28,10 +35,7 @@ pub(super) fn parse(b: &V) -> Result<shop::Parsed> {
         }
         fields(b, &["action", "key", "topic", "message", "eventAt"])?;
         let topic = text(b, "topic")?;
-        if !matches!(
-            topic,
-            "Study" | "Events" | "Gigs" | "Exchange" | "Lost & found"
-        ) {
+        if !valid_topic(topic) {
             return Err(invalid());
         }
         let mut payload = json!({"action":action,"topic":topic,"message":message});
@@ -66,7 +70,7 @@ pub(super) fn parse(b: &V) -> Result<shop::Parsed> {
             payload["eventRevision"] = json!(num(b, "eventRevision").map_err(|_| invalid())?);
             "BUYER"
         }
-        "withdraw" | "block" | "unblock" | "save" | "unsave" => {
+        "withdraw" | "block" | "unblock" | "save" | "unsave" | "closeListing" => {
             fields(b, &["action", "key", "id"])?;
             "BUYER"
         }
@@ -128,7 +132,7 @@ async fn visible(
 ) -> Result<(String, String, i32)> {
     let mut sql = sqlx::QueryBuilder::new("SELECT p.authorId,p.topic,p.eventRevision ");
     sql.push(AUDIENCE)
-        .push(" AND p.id=? AND (?=0 OR p.parentId IS NULL) FOR UPDATE OF p");
+        .push(" AND p.id=? AND (?=0 OR (p.parentId IS NULL AND p.listingClosedAt IS NULL)) FOR UPDATE OF p");
     sql.build_query_as()
         .bind(verified)
         .bind(actor)
@@ -196,6 +200,20 @@ pub(super) async fn save(db: &mut Db, cmd: &shop::Command<'_>, b: &V, verified: 
     }
     let post = uuid(b, "id")?;
     match action {
+        "closeListing" => {
+            // Lock the same root as a new reply. A close never erases discussion history.
+            let result = q("UPDATE CampusPost SET listingClosedAt=UTC_TIMESTAMP(3)
+                WHERE cooperativeId='campus' AND authorId=? AND id=? AND state='VISIBLE'
+                AND parentId IS NULL AND listingClosedAt IS NULL
+                AND topic IN ('Gigs','Exchange','Lost & found')")
+                .bind(actor)
+                .bind(post)
+                .execute(db)
+                .await?;
+            if result.rows_affected() != 1 {
+                return Err(err(404, "NOT_FOUND"));
+            }
+        }
         "cancelEvent" | "reschedule" => {
             // Only the current organiser can change a visible, future root.
             // Compare the revision under lock, including after a move back to the original time.

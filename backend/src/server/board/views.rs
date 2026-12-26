@@ -9,9 +9,11 @@ pub(in crate::server) async fn list(
 ) -> Result<V> {
     let mut view = None;
     let mut thread = None;
+    let mut topic = None;
     for (k, v) in params {
         match (k.as_str(), v.as_str()) {
             ("cursor", _) => (),
+            ("topic", s) if topic.is_none() && valid_topic(s) => topic = Some(s),
             ("review", "1") if view.is_none() => view = Some("review"),
             ("view", name @ ("audit" | "blocked" | "decisions" | "saved" | "upcoming" | "eventUpdates")) if view.is_none() => {
                 view = Some(name)
@@ -22,7 +24,7 @@ pub(in crate::server) async fn list(
             _ => return Err(invalid()),
         }
     }
-    if view.is_some() && thread.is_some() {
+    if (view.is_some() && thread.is_some()) || (topic.is_some() && (thread.is_some() || view.is_some())) {
         return Err(invalid());
     }
     let staff = actor.has("STAFF");
@@ -37,7 +39,7 @@ pub(in crate::server) async fn list(
     let mut items = match view {
         Some("audit") => audit(db, cursor).await?,
         Some("blocked") => blocked(db, &actor.id, cursor).await?,
-        _ => posts(db, &actor.id, verified, view, thread, cursor).await?,
+        _ => posts(db, &actor.id, verified, view, thread, cursor, topic).await?,
     };
     let next = if items.len() > 20 {
         items.truncate(20);
@@ -84,6 +86,7 @@ async fn posts(
     view: Option<&str>,
     thread: Option<&str>,
     cursor: Option<&str>,
+    topic: Option<&str>,
 ) -> Result<Vec<V>> {
     let review = view == Some("review");
     // Only the author and staff can see the reason. Never include a reporter's identity.
@@ -106,7 +109,8 @@ async fn posts(
     let ordinary = view.is_none() || saved || upcoming;
     let detail = if ordinary {
         ", (SELECT bm.postId FROM CampusBookmark bm
-           WHERE bm.accountId=? AND bm.cooperativeId=p.cooperativeId AND bm.postId=p.id)"
+           WHERE bm.accountId=? AND bm.cooperativeId=p.cooperativeId AND bm.postId=p.id),
+           DATE_FORMAT(COALESCE(p.listingClosedAt,root.listingClosedAt),'%Y-%m-%dT%H:%i:%sZ') AS listing_closed"
     } else {
         ",
         (SELECT e.reason FROM CampusAction e WHERE e.postId=p.id AND e.cooperativeId=p.cooperativeId
@@ -138,7 +142,13 @@ async fn posts(
         }
         sql.push(")");
     }
-    if upcoming {
+    if topic.is_some() {
+        sql.push(" AND p.topic=? AND p.parentId IS NULL AND p.listingClosedAt IS NULL
+            AND p.cancelledAt IS NULL AND (p.eventAt IS NULL OR p.eventAt>UTC_TIMESTAMP(3))
+            AND (? IS NULL OR (p.createdAt,p.id)<(SELECT createdAt,id FROM CampusPost
+              WHERE cooperativeId='campus' AND id=?))
+            ORDER BY p.createdAt DESC,p.id DESC LIMIT 21");
+    } else if upcoming {
         sql.push(" AND p.parentId IS NULL AND p.cancelledAt IS NULL AND p.eventAt>UTC_TIMESTAMP(3)
             AND (? IS NULL OR (p.eventAt,p.id)>(SELECT eventAt,id FROM CampusPost
               WHERE cooperativeId='campus' AND id=?))
@@ -157,7 +167,9 @@ async fn posts(
             if saved { feed.bind(actor) } else { feed }
         }
     };
-    let query = if upcoming {
+    let query = if let Some(name) = topic {
+        query.bind(name).bind(cursor).bind(cursor)
+    } else if upcoming {
         query.bind(cursor).bind(cursor)
     } else {
         query
@@ -183,6 +195,9 @@ async fn posts(
             }
         }
         if ordinary {
+            if let Some(at) = row.try_get::<Option<String>, _>("listing_closed")? {
+                item["listingClosedAt"] = json!(at);
+            }
             item["saved"] = json!(row.try_get::<Option<String>, _>(8)?.is_some());
         } else {
             item["state"] = json!(s(7));

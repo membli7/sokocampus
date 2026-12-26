@@ -380,3 +380,80 @@ test("saved event updates require explicit acknowledgement of the latest revisio
   await button("Saved posts").click();
   await expect(button("Remove from saved")).toBeVisible();
 });
+
+test("topic browsing keeps pagination and drafts separate and closes a listing after confirmation", async ({
+  page,
+}) => {
+  const item = {
+    id: "7c815176-9d64-44cc-9f85-784d25a28365",
+    message: "Library assistant",
+    topic: "Gigs",
+    mine: true,
+    author: "organiser",
+    createdAt: "2026-12-26T09:00:00Z",
+    parentId: null,
+  };
+  const peer = {
+    ...item,
+    id: "8d840236-16a7-403b-af2c-c1516a4ac7b4",
+    message: "Peer tutor",
+    author: "peer",
+    mine: false,
+  };
+  const writes = [];
+  await page.route("**/api/v1/identity", (route) =>
+    route.fulfill({ json: { username: "organiser", roles: ["BUYER"], csrf: "test" } }),
+  );
+  await page.route("**/api/v1/board*", (route) => {
+    const req = route.request();
+    if (req.method() === "POST") {
+      writes.push(req.postDataJSON());
+      item.listingClosedAt = "2026-12-26T14:00:00Z";
+      return route.fulfill({ json: { id: item.id } });
+    }
+    const q = new URL(req.url()).searchParams;
+    if (q.get("topic") === "Gigs") {
+      if (q.get("cursor") === item.id || item.listingClosedAt)
+        return route.fulfill({ json: { items: [peer], next: null } });
+      return route.fulfill({ json: { items: [item], next: item.id } });
+    }
+    return route.fulfill({
+      json: { items: q.get("view") === "saved" ? [{ ...item, saved: true }] : [], next: null },
+    });
+  });
+  const button = (name) => page.getByRole("button", { name, exact: true });
+  const browse = page.getByLabel("Browse board");
+  await page.goto("/campus#board");
+  await page.locator("textarea").fill("Revision group");
+  await browse.selectOption("Gigs");
+  await expect(page.getByText(item.message)).toBeVisible();
+  await button("Resume draft").press("Enter");
+  await expect(page.locator("textarea")).toHaveValue("Revision group");
+  await page.locator("textarea").fill("");
+  await browse.selectOption("Gigs");
+  await button("Load more").click();
+  await expect(page.getByText(peer.message)).toBeVisible();
+  await expect(button("Close listing")).toHaveCount(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  page.once("dialog", (d) => d.dismiss());
+  await button("Close listing").click();
+  expect(writes).toHaveLength(0);
+  page.once("dialog", (d) => d.accept());
+  await button("Close listing").press("Enter");
+  await expect(page.getByText(/Listing closed\. The discussion/)).toBeVisible();
+  await expect(page.getByText(item.message)).toHaveCount(0);
+  expect(writes[0]).toMatchObject({ action: "closeListing", id: item.id });
+  await button("Saved posts").click();
+  await expect(page.getByText(/Listing closed · Read-only/)).toBeVisible();
+  await expect(button("Close listing")).toHaveCount(0);
+  await expect(button("Add to planner")).toHaveCount(0);
+  await button("Back to board").click();
+  await expect(browse).toHaveValue("Gigs");
+  await browse.selectOption("Lost & found");
+  await expect(page.getByText("No active posts in Lost & found.")).toBeVisible();
+  await button("Start a post").click();
+  await expect(page.getByRole("combobox", { name: "Topic", exact: true })).toHaveValue(
+    "Lost & found",
+  );
+  await expect(page.locator("textarea")).toBeFocused();
+});

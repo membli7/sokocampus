@@ -17,7 +17,9 @@ const titles = {
 const topics = ["Study", "Events", "Gigs", "Exchange", "Lost & found"];
 export function Board({ user, onPlan }) {
   const composer = useRef(null);
+  const focusDraft = useRef(false);
   const heading = useRef(null);
+  const [browse, setBrowse] = useState("");
   const [thread, setThread] = useState(null);
   const [reply, setReply] = useState(null);
   const [restricted, restrict] = useState(false);
@@ -35,6 +37,7 @@ export function Board({ user, onPlan }) {
     [key, setKey] = useState(null);
   const buyer = user?.roles?.includes("BUYER"),
     staff = user?.roles?.includes("STAFF");
+  const category = thread || view ? "" : browse;
   const updates = view === "eventUpdates";
   const publicPosts = !view || view === "saved" || view === "upcoming" || updates;
   useEffect(() => {
@@ -48,6 +51,7 @@ export function Board({ user, onPlan }) {
       .GET("/api/v1/board", {
         params: {
           query: {
+            topic: category || undefined,
             thread: thread || undefined,
             cursor: cursor || undefined,
             review: view === "review" ? "1" : undefined,
@@ -81,7 +85,13 @@ export function Board({ user, onPlan }) {
     return () => {
       active = false;
     };
-  }, [buyer, staff, view, request, thread]);
+  }, [buyer, staff, view, request, thread, category]);
+  useEffect(() => {
+    if (!busy && focusDraft.current) {
+      focusDraft.current = false;
+      composer.current?.focus();
+    }
+  }, [busy]);
   function reload() {
     page({ cursor: null });
   }
@@ -104,6 +114,13 @@ export function Board({ user, onPlan }) {
   }
   async function send(action, id, extra = {}) {
     if (busy) return;
+    if (
+      action === "closeListing" &&
+      !confirm(
+        "Close this listing permanently? It will leave topic browsing. Existing posts stay visible and no new replies can be added.",
+      )
+    )
+      return;
     if (
       action === "clearSaved" &&
       !confirm(
@@ -190,7 +207,11 @@ export function Board({ user, onPlan }) {
         );
         return;
       }
+      if (action === "closeListing") {
+        heading.current?.focus();
+      }
       if (composing) {
+        if (action === "publish") setBrowse("");
         if (action === "reply") setThread(reply.root);
         clearDraft();
         filter("");
@@ -199,6 +220,7 @@ export function Board({ user, onPlan }) {
       if (action === "block" || (action === "withdraw" && id === reply?.root)) clearDraft();
       note(
         {
+          closeListing: "Listing closed. The discussion is now read-only.",
           clearSaved: "Saved posts cleared.",
           reschedule: "Event time updated.",
           cancelEvent: "Event cancelled.",
@@ -239,7 +261,7 @@ export function Board({ user, onPlan }) {
   );
   return (
     <section>
-      <div className="hubRow">
+      <div className={view || thread ? "hubRow" : "boardMenu"}>
         <h2 tabIndex={-1} ref={heading}>
           {titles[view] || (thread ? "Discussion" : "Campus board")}
         </h2>
@@ -292,7 +314,55 @@ export function Board({ user, onPlan }) {
           account, then sign in again.
         </output>
       )}
-      {buyer && !view && !restricted && (!thread || reply) && (
+      {!thread && !view && !restricted && (
+        <div className="hubRow topicBar">
+          <label>
+            Browse board
+            <select
+              value={browse}
+              disabled={busy || Boolean(reply)}
+              onChange={(e) => {
+                setBrowse(e.target.value);
+                setPosts([]);
+                setNext(null);
+                filter("");
+                note("");
+                reload();
+              }}
+            >
+              <option value="">All posts and replies</option>
+              {topics.map((name) => (
+                <option key={name}>{name}</option>
+              ))}
+            </select>
+          </label>
+          {category && buyer && !reply && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                if (!message.trim() && !start) choose(category);
+                setBrowse("");
+                setPosts([]);
+                filter("");
+                note("");
+                reload();
+                focusDraft.current = true;
+              }}
+            >
+              {start || message.trim() ? "Resume draft" : "Start a post"}
+            </button>
+          )}
+        </div>
+      )}
+      {category && !restricted && (
+        <small className="topicHint">
+          {["Study", "Events"].includes(category)
+            ? "Original posts and upcoming sessions. Open a discussion to see replies."
+            : "Open listings only. Verify offers before sharing details or meeting."}
+        </small>
+      )}
+      {buyer && !view && !restricted && ((!thread && !category) || reply) && (
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -417,7 +487,7 @@ export function Board({ user, onPlan }) {
           Refresh
         </button>
       </div>
-      {buyer && !view && !restricted && (
+      {buyer && !view && !category && !restricted && (
         <button
           type="button"
           onClick={() => filter(search === "@" + user.username ? "" : "@" + user.username)}
@@ -425,20 +495,27 @@ export function Board({ user, onPlan }) {
           {search === "@" + user.username ? "Show all loaded posts" : "My mentions in loaded posts"}
         </button>
       )}
-      <output>{busy ? "Updating…" : status}</output>
+      <output>
+        {busy
+          ? "Updating…"
+          : status ||
+            (category && matches.length ? category + " · " + matches.length + " loaded" : "")}
+      </output>
       {!busy && !restricted && !matches.length && !status && (
         <p>
           {search
             ? "No matching posts."
-            : thread
-              ? "This discussion is no longer available."
-              : updates
-                ? "No unread changes. Save a scheduled post to follow it here."
-                : view === "upcoming"
-                  ? "No upcoming activities. Choose Events on the board to organise one."
-                  : view
-                    ? "No entries here yet."
-                    : "No posts here yet."}
+            : category
+              ? "No active posts in " + category + "."
+              : thread
+                ? "This discussion is no longer available."
+                : updates
+                  ? "No unread changes. Save a scheduled post to follow it here."
+                  : view === "upcoming"
+                    ? "No upcoming activities. Choose Events on the board to organise one."
+                    : view
+                      ? "No entries here yet."
+                      : "No posts here yet."}
         </p>
       )}
       {matches.map((p) =>
@@ -473,11 +550,23 @@ export function Board({ user, onPlan }) {
                 </time>
               </h3>
             )}
+            {p.listingClosedAt && <h3>Listing closed · Read-only discussion</h3>}
             <p>{p.message}</p>
             {buyer && p.mine && p.eventAt && publicPosts && (
               <EventControls key={p.eventRevision} post={p} busy={busy} send={send} />
             )}
             <div className="hubRow">
+              {buyer &&
+                p.mine &&
+                publicPosts &&
+                !p.parentId &&
+                !p.listingClosedAt &&
+                reply?.root !== p.id &&
+                ["Gigs", "Exchange", "Lost & found"].includes(p.topic) && (
+                  <button type="button" disabled={busy} onClick={() => send("closeListing", p.id)}>
+                    Close listing
+                  </button>
+                )}
               {buyer && updates && (
                 <Button
                   type="button"
@@ -507,7 +596,7 @@ export function Board({ user, onPlan }) {
                   View discussion
                 </button>
               )}
-              {buyer && !view && !restricted && (
+              {buyer && !view && !restricted && !p.listingClosedAt && (
                 <button
                   disabled={busy}
                   type="button"
@@ -528,7 +617,7 @@ export function Board({ user, onPlan }) {
                   Reply publicly
                 </button>
               )}
-              {!p.cancelledAt && publicPosts && (
+              {!p.listingClosedAt && !p.cancelledAt && publicPosts && (
                 <button
                   type="button"
                   onClick={() =>

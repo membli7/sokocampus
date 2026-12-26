@@ -250,3 +250,25 @@
   display: block;
   margin-top: 10px;
 }
+.hub .boardMenu {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 132px), 1fr));
+  gap: 8px;
+}
+.hub .boardMenu h2 {
+  grid-column: 1 / -1;
+}
+.hub .boardMenu button {
+  padding: 8px 6px;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.hub .topicBar {
+  align-items: end;
+}
+.hub .topicHint {
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: var(--sage);
+  color: var(--forest);
+}

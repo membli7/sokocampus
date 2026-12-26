@@ -718,6 +718,7 @@ model OutboxJob {
 }
 
 model CampusPost {
+  listingClosedAt DateTime? @db.DateTime(3)
   eventRevision Int          @default(0)
   cancelledAt   DateTime?    @db.DateTime(3)
   eventAt       DateTime?  @db.DateTime(3)
@@ -739,6 +740,7 @@ model CampusPost {
   @@index([cooperativeId, state, createdAt, id])
   @@index([authorId, cooperativeId, createdAt])
   @@index([cooperativeId, state, eventAt, id])
+  @@index([cooperativeId, state, topic, parentId, listingClosedAt, createdAt, id], map: "CampusPost_topic_feed_idx")
   @@index([parentId, state, createdAt, id])
   @@unique([id, cooperativeId])
 }

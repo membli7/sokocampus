@@ -48,6 +48,21 @@
                 "eventUpdates"
               ]
             }
+          },
+          {
+            "name": "topic",
+            "in": "query",
+            "description": "Visible original posts in this topic, newest first. Excludes closed listings and cancelled or started activities. Only compatible with cursor.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "Study",
+                "Events",
+                "Gigs",
+                "Exchange",
+                "Lost & found"
+              ]
+            }
           }
         ],
         "responses": {
@@ -147,6 +162,11 @@
                                 "type": "string",
                                 "format": "date-time",
                                 "description": "Present when the organiser cancelled the activity."
+                              },
+                              "listingClosedAt": {
+                                "type": "string",
+                                "format": "date-time",
+                                "description": "Closure time on a listing and its replies in ordinary board reads. Closed discussions are read-only."
                               }
                             },
                             "additionalProperties": false
@@ -307,7 +327,8 @@
                           "withdraw",
                           "block",
                           "unblock",
-                          "unsave"
+                          "unsave",
+                          "closeListing"
                         ]
                       },
                       "key": {
@@ -320,7 +341,7 @@
                       }
                     },
                     "additionalProperties": false,
-                    "description": "Block by visible post ID. Unblock by the ID from the caller’s blocked list. Unsave a post by ID for the current user."
+                    "description": "Block by visible post ID. Unblock by the ID from the caller’s blocked list. Unsave a post by ID for the current user. Authors can permanently close a visible Gigs, Exchange or Lost & found original post."
                   },
                   {
                     "type": "object",

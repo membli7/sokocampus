@@ -202,6 +202,8 @@ test("verified mode requires trusted campus verification, revokes sessions and f
     await unverified.get().expect(403);
     await unverified.get("?view=saved").expect(403);
     await unverified.get("?view=eventUpdates").expect(403);
+    await unverified.get("?topic=Study").expect(403);
+    await unverified.send({ action: "closeListing", id: legacy }).expect(403);
     await unverified.send({ action: "readEvent", id: legacy, eventRevision: 1 }).expect(403);
     await unverified.send({ action: "save", id: legacy }).expect(403);
     await unverified.send(publish()).expect(403);
@@ -613,4 +615,115 @@ test("unread updates filter before paging and are removed with bookmarks", async
   expect(await items(reader, q + "&cursor=" + first.next)).toHaveLength(1);
   await reader.send({ action: "clearSaved" }).expect(200);
   expect(await items(reader, q)).toEqual([]);
+});
+
+test("topic discovery filters before paging and respects audience, blocks and moderation", async () => {
+  const author = await actor(),
+    reader = await actor(),
+    staff = await actor(["STAFF"]);
+  const ids = Array.from({ length: 23 }, uuid).sort().reverse();
+  const query = "?topic=Exchange";
+  for (const invalid of [
+    "?topic=Other",
+    "?topic=",
+    "?topic=Study&topic=Events",
+    query + "&view=saved",
+    query + "&review=1",
+    query + "&thread=" + ids[0],
+  ])
+    await reader.get(invalid).expect(400);
+  // Newer unrelated posts and a same-topic reply must not consume the first page.
+  const fixture = {
+    authorId: author.account.id,
+    cooperativeId: "campus",
+    message: "Used textbook",
+    topic: "Exchange",
+    createdAt: new Date("2035-01-01T09:00:00Z"),
+  };
+  await database.campusPost.createMany({
+    data: ids.map((id, i) => ({
+      ...fixture,
+      id,
+      ...(i === 0 ? { listingClosedAt: fixture.createdAt } : {}),
+    })),
+  });
+  const newer = { ...fixture, createdAt: new Date("2035-01-02T09:00:00Z") };
+  await database.campusPost.createMany({
+    data: Array.from({ length: 22 }, () => ({ ...newer, id: uuid(), topic: "Study" })),
+  });
+  await database.campusPost.create({ data: { ...newer, id: uuid(), parentId: ids[1] } });
+  const first = (await reader.get(query).expect(200)).body;
+  expect(first.items.map((p) => p.id)).toEqual(ids.slice(1, 21));
+  const next = await items(reader, query + "&cursor=" + first.next);
+  expect(next.slice(0, 2).map((p) => p.id)).toEqual(ids.slice(21));
+  const block = await post(reader, { action: "block", id: ids[1] });
+  expect((await items(reader, query)).some((p) => ids.includes(p.id))).toBe(false);
+  await reader.send({ action: "unblock", id: block }).expect(200);
+  await reader.send(report(ids[1])).expect(200);
+  await staff.send(decision("remove", ids[1])).expect(200);
+  expect((await items(reader, query))[0].id).toBe(ids[2]);
+  await author.send({ action: "closeListing", id: ids[1] }).expect(404);
+});
+
+test("only the listing author can close a visible root and replies remain readable but locked", async () => {
+  const owner = await actor(),
+    other = await session(owner.account),
+    peer = await actor(),
+    staff = await actor(["STAFF"]);
+  const id = await post(owner, { ...publish("Tutor needed"), topic: "Gigs" });
+  const reply = { action: "reply", parentId: id, message: "Is this available?" };
+  const child = await post(peer, reply);
+  const close = { action: "closeListing", id, key: uuid() };
+  await peer.send({ action: "save", id }).expect(200);
+  await peer.send({ action: "save", id: child }).expect(200);
+  await peer.send({ ...close, id: child }).expect(404);
+  await peer.send(close).expect(404);
+  await staff.send(close).expect(403);
+  await peer.send({ ...close, authorId: owner.account.id }).expect(400);
+  await owner.send({ ...close, listingClosedAt: new Date().toISOString() }).expect(400);
+  expect((await items(peer, "?topic=Gigs")).map((p) => p.id)).toContain(id);
+  expect(await outcomes(owner.send(close), other.send(close))).toEqual([200, 200]);
+  await owner.send({ ...close, key: uuid() }).expect(404);
+  await peer.send(reply).expect(404);
+  expect((await items(peer, "?topic=Gigs")).map((p) => p.id)).not.toContain(id);
+  for (const q of [thread(id), "?view=saved"]) {
+    const rows = await items(peer, q);
+    expect(rows).toHaveLength(2);
+    expect(rows[0].listingClosedAt).toEqual(expect.any(String));
+    expect(rows[1].listingClosedAt).toBe(rows[0].listingClosedAt);
+  }
+  await peer.send(report(id)).expect(200);
+  const study = await post(owner);
+  await owner.send({ action: "closeListing", id: study }).expect(404);
+  for (const topic of ["Exchange", "Lost & found"]) {
+    const listing = await post(owner, { ...publish(), topic });
+    expect(
+      await outcomes(
+        owner.send({ action: "closeListing", id: listing }),
+        other.send({ action: "closeListing", id: listing }),
+      ),
+    ).toEqual([200, 404]);
+  }
+});
+
+test("scheduled topic results omit cancelled and started events but keep announcements", async () => {
+  const author = await actor(),
+    reader = await actor();
+  const eventAt = new Date((Math.floor(Date.now() / 60000) + 60) * 60000)
+    .toISOString()
+    .replace(".000Z", "Z");
+  const announcement = await post(author, { ...publish(), topic: "Events" });
+  const scheduled = await post(author, { ...publish(), topic: "Events", eventAt });
+  const started = await post(author, { ...publish(), topic: "Events", eventAt });
+  await database.campusPost.update({
+    where: { id: started },
+    data: { eventAt: new Date("2020-01-01T10:00:00Z") },
+  });
+  const list = async () =>
+    (await items(reader, "?topic=Events"))
+      .map((p) => p.id)
+      .filter((id) => [started, scheduled, announcement].includes(id));
+  expect((await list()).sort()).toEqual([announcement, scheduled].sort());
+  await author.send({ action: "cancelEvent", id: scheduled, eventRevision: 0 }).expect(200);
+  expect(await list()).toEqual([announcement]);
 });
