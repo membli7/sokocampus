@@ -1,5 +1,13 @@
 use super::*;
 
+fn event_time(b: &V) -> Result<&str> {
+    let start = text(b, "eventAt")?;
+    if !crate::pickup::minute(start) || start >= "2100-12-31T21:00:00Z" {
+        return Err(err(400, "INVALID_EVENT_TIME"));
+    }
+    Ok(start)
+}
+
 pub(super) fn parse(b: &V) -> Result<shop::Parsed> {
     let action = text(b, "action")?;
     if matches!(action, "publish" | "reply") {
@@ -28,11 +36,8 @@ pub(super) fn parse(b: &V) -> Result<shop::Parsed> {
         }
         let mut payload = json!({"action":action,"topic":topic,"message":message});
         if b.get("eventAt").is_some() {
-            let start = text(b, "eventAt")?;
-            if !matches!(topic, "Events" | "Study")
-                || !crate::pickup::minute(start)
-                || start >= "2100-12-31T21:00:00Z"
-            {
+            let start = event_time(b)?;
+            if !matches!(topic, "Events" | "Study") {
                 return Err(err(400, "INVALID_EVENT_TIME"));
             }
             payload["eventAt"] = json!(start);
@@ -46,6 +51,16 @@ pub(super) fn parse(b: &V) -> Result<shop::Parsed> {
     let post = uuid(b, "id")?;
     let mut payload = json!({"action":action,"id":post});
     let role = match action {
+        "reschedule" | "cancelEvent" => {
+            if action == "reschedule" {
+                fields(b, &["action", "key", "id", "eventRevision", "eventAt"])?;
+                payload["eventAt"] = json!(event_time(b)?);
+            } else {
+                fields(b, &["action", "key", "id", "eventRevision"])?;
+            }
+            payload["eventRevision"] = json!(num(b, "eventRevision").map_err(|_| invalid())?);
+            "BUYER"
+        }
         "withdraw" | "block" | "unblock" | "save" | "unsave" => {
             fields(b, &["action", "key", "id"])?;
             "BUYER"
@@ -176,6 +191,46 @@ pub(super) async fn save(db: &mut Db, cmd: &shop::Command<'_>, b: &V, verified: 
     }
     let post = uuid(b, "id")?;
     match action {
+        "cancelEvent" | "reschedule" => {
+            // Only the current organiser can change a visible, future root.
+            // Compare the revision under lock, including after a move back to the original time.
+            let revision: i32 = scalar("SELECT eventRevision FROM CampusPost
+                WHERE cooperativeId='campus' AND authorId=? AND id=? AND state='VISIBLE'
+                AND parentId IS NULL AND eventAt IS NOT NULL FOR UPDATE")
+                .bind(actor)
+                .bind(post)
+                .fetch_optional(&mut *db)
+                .await?
+                .ok_or_else(|| err(404, "NOT_FOUND"))?;
+            if i64::from(revision) != num(b, "eventRevision")? {
+                return Err(conflict("EVENT_CHANGED"));
+            }
+            let result = if action == "cancelEvent" {
+                q("UPDATE CampusPost SET cancelledAt=UTC_TIMESTAMP(3),eventRevision=eventRevision+1
+                   WHERE id=? AND authorId=? AND cooperativeId='campus'
+                   AND cancelledAt IS NULL AND eventAt>UTC_TIMESTAMP(3)")
+                    .bind(post)
+                    .bind(actor)
+                    .execute(db)
+                    .await?
+            } else {
+                let start = event_time(b)?[..19].replace('T', " ");
+                q("UPDATE CampusPost SET eventAt=?,eventRevision=eventRevision+1
+                   WHERE id=? AND authorId=? AND cooperativeId='campus'
+                   AND cancelledAt IS NULL AND eventAt>UTC_TIMESTAMP(3)
+                   AND eventAt<>CAST(? AS DATETIME) AND CAST(? AS DATETIME)>UTC_TIMESTAMP(3)")
+                    .bind(&start)
+                    .bind(post)
+                    .bind(actor)
+                    .bind(&start)
+                    .bind(&start)
+                    .execute(db)
+                    .await?
+            };
+            if result.rows_affected() != 1 {
+                return Err(conflict("EVENT_NOT_EDITABLE"));
+            }
+        }
         "save" => {
             visible(db, actor, post, verified, false).await?;
             q("INSERT INTO CampusBookmark(accountId,cooperativeId,postId) VALUES (?,'campus',?)

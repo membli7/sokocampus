@@ -4,6 +4,7 @@ import { api } from "@soko/client";
 import { Button } from "@soko/ui";
 import { SafetyActions, AuditEvent } from "./moderation";
 import { eventUTC, eventEAT } from "./tools";
+import { EventControls } from "./event-controls";
 const titles = {
   upcoming: "Upcoming events",
   saved: "Saved posts",
@@ -147,6 +148,9 @@ export function Board({ user, onPlan }) {
           {
             DISCUSSION_UNAVAILABLE:
               "This discussion is unavailable. Cancel the reply or refresh the board.",
+            EVENT_CHANGED: "The event was changed in another session. Refresh before editing.",
+            EVENT_NOT_EDITABLE:
+              "Choose a different future time. Started or cancelled events cannot be changed.",
             INVALID_EVENT_TIME: "Choose a future start time in East Africa Time.",
             TRY_LATER: "Posting too quickly. Wait a minute.",
             REPORT_LIMIT: "You can report three posts in ten minutes. Please try again later.",
@@ -180,6 +184,8 @@ export function Board({ user, onPlan }) {
       note(
         {
           clearSaved: "Saved posts cleared.",
+          reschedule: "Event time updated.",
+          cancelEvent: "Event cancelled.",
           publish: "Published",
           reply: "Reply published",
           withdraw: "Withdrawn",
@@ -427,6 +433,7 @@ export function Board({ user, onPlan }) {
             </small>
             {p.eventAt && (
               <h3>
+                {p.cancelledAt ? "Cancelled · " : p.eventRevision > 0 ? "Rescheduled · " : ""}
                 <time dateTime={p.eventAt}>
                   {new Date(p.eventAt).toLocaleString("en-KE", {
                     timeZone: "Africa/Nairobi",
@@ -438,6 +445,9 @@ export function Board({ user, onPlan }) {
               </h3>
             )}
             <p>{p.message}</p>
+            {buyer && p.mine && p.eventAt && (!view || view === "saved" || view === "upcoming") && (
+              <EventControls key={p.eventRevision} post={p} busy={busy} send={send} />
+            )}
             <div className="hubRow">
               {buyer && !restricted && (!view || view === "saved" || view === "upcoming") && (
                 <button
@@ -474,11 +484,15 @@ export function Board({ user, onPlan }) {
                   Reply publicly
                 </button>
               )}
-              {(!view || view === "saved" || view === "upcoming") && (
+              {!p.cancelledAt && (!view || view === "saved" || view === "upcoming") && (
                 <button
                   type="button"
                   onClick={() =>
-                    onPlan(p.message.slice(0, 100), p.eventAt ? eventEAT(p.eventAt) : "")
+                    onPlan(
+                      p.message.slice(0, 100),
+                      p.eventAt ? eventEAT(p.eventAt) : "",
+                      p.eventAt ? p.id : null,
+                    )
                   }
                 >
                   Add to planner

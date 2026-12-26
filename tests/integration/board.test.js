@@ -447,3 +447,80 @@ test("activities with equal start times paginate exactly once in stable order", 
     });
   }
 });
+
+test("organiser edits are revision guarded, replayable and visible to readers who saved the event", async () => {
+  const organiser = await actor(),
+    other = await session(organiser.account),
+    reader = await actor();
+  const start = (minutes) =>
+    new Date((Math.floor(Date.now() / 60000) + minutes) * 60000)
+      .toISOString()
+      .replace(".000Z", "Z");
+  const original = start(60);
+  const id = await post(organiser, { ...publish(), eventAt: original });
+  await reader.send({ action: "save", id }).expect(200);
+  const cancel = { action: "cancelEvent", id, eventRevision: 0 };
+  const move = { ...cancel, action: "reschedule", eventAt: start(90) };
+  await reader.send(move).expect(404);
+  await reader.send(cancel).expect(404);
+  await organiser.send({ ...cancel, authorId: reader.account.id }).expect(400);
+  await organiser.send({ ...cancel, eventAt: start(100) }).expect(400);
+  for (const eventRevision of [-1, 0.5, "0", undefined]) {
+    await organiser.send({ ...move, eventRevision }).expect(400);
+  }
+  await organiser.send({ ...move, eventAt: "2030-02-31T12:00:00Z" }).expect(400);
+  await organiser.send({ ...move, eventAt: start(-10) }).expect(409);
+  await organiser.send({ ...move, eventAt: original }).expect(409);
+  const a = { ...move, key: uuid() },
+    b = { ...move, key: uuid(), eventAt: start(120) };
+  expect(await outcomes(organiser.send(a), other.send(b))).toEqual([200, 409]);
+  const [changed] = await items(reader, "?view=saved");
+  expect(changed).toMatchObject({ id, eventRevision: 1 });
+  expect([a.eventAt, b.eventAt]).toContain(changed.eventAt);
+  const winner = changed.eventAt === a.eventAt ? a : b;
+  await organiser.send(winner).expect(200);
+  await organiser.send(cancel).expect(409);
+  const stop = { ...cancel, key: uuid(), eventRevision: 1 };
+  await other.send(stop).expect(200);
+  await organiser.send(stop).expect(200);
+  await organiser.send(winner).expect(200);
+  await other.send({ ...move, eventRevision: 2, eventAt: start(200) }).expect(409);
+  await organiser.send({ ...cancel, eventRevision: 2 }).expect(409);
+  for (const query of [thread(id), "?view=saved"]) {
+    expect((await items(reader, query))[0]).toMatchObject({
+      id,
+      eventRevision: 2,
+      eventAt: winner.eventAt,
+      cancelledAt: expect.any(String),
+    });
+  }
+  expect((await items(reader, "?view=upcoming")).map((p) => p.id)).not.toContain(id);
+});
+
+test("event controls reject unscheduled posts, replies, started and moderated events", async () => {
+  const author = await actor(),
+    reader = await actor(),
+    moderator = await actor(["STAFF"]);
+  const cancel = (id) => author.send({ action: "cancelEvent", id, eventRevision: 0 });
+  const normal = await post(author);
+  const reply = await post(author, {
+    action: "reply",
+    parentId: normal,
+    message: "Meet at the library",
+  });
+  await cancel(normal).expect(404);
+  await cancel(reply).expect(404);
+  const eventAt = new Date((Math.floor(Date.now() / 60000) + 60) * 60000)
+    .toISOString()
+    .replace(".000Z", "Z");
+  const started = await post(author, { ...publish(), eventAt });
+  await database.campusPost.update({
+    where: { id: started },
+    data: { eventAt: new Date("2020-01-01T12:00:00Z") },
+  });
+  await cancel(started).expect(409);
+  const hidden = await post(author, { ...publish(), eventAt });
+  await reader.send(report(hidden)).expect(200);
+  await moderator.send(decision("remove", hidden)).expect(200);
+  await cancel(hidden).expect(404);
+});

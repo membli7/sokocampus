@@ -718,6 +718,8 @@ model OutboxJob {
 }
 
 model CampusPost {
+  eventRevision Int          @default(0)
+  cancelledAt   DateTime?    @db.DateTime(3)
   eventAt       DateTime?  @db.DateTime(3)
   bookmarks     CampusBookmark[]
   reports       CampusReport[]

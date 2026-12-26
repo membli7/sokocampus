@@ -210,3 +210,105 @@ test("an event published in EAT carries its time into the planner on a device ab
     await context.close();
   }
 });
+
+async function scheduledPost(page, mine) {
+  const root = {
+    id: "ad17f391-4959-44b6-ab44-4e68c171466b",
+    author: "organiser",
+    mine,
+    topic: "Events",
+    message: "Film screening",
+    eventRevision: 0,
+    eventAt: "2030-01-04T09:00:00Z",
+    createdAt: "2026-12-22T09:00:00Z",
+    parentId: null,
+  };
+  const writes = [],
+    checks = [];
+  await page.route("**/api/v1/identity", (route) =>
+    route.fulfill({
+      json: { username: mine ? "organiser" : "learner", roles: ["BUYER"], csrf: "test" },
+    }),
+  );
+  await page.route("**/api/v1/board*", (route) => {
+    const req = route.request();
+    if (req.method() === "POST") {
+      const data = req.postDataJSON();
+      writes.push(data);
+      if (data.action === "reschedule") root.eventAt = data.eventAt;
+      if (data.action === "cancelEvent") root.cancelledAt = "2026-12-26T10:00:00Z";
+      root.eventRevision++;
+      return route.fulfill({ json: { id: root.id } });
+    }
+    const thread = new URL(req.url()).searchParams.get("thread");
+    if (thread) checks.push(thread);
+    return route.fulfill({ json: { items: root.hidden ? [] : [root], next: null } });
+  });
+  await page.goto("/campus#board");
+  await expect(page.getByText(root.message, { exact: true })).toBeVisible();
+  return {
+    root,
+    writes,
+    checks,
+    button: (name) => page.getByRole("button", { name, exact: true }),
+  };
+}
+
+test("organiser can change a start in EAT and confirm permanent cancellation", async ({ page }) => {
+  const { root, writes, button } = await scheduledPost(page, true);
+  const manage = page.getByText("Manage event", { exact: true });
+  await manage.press("Enter");
+  await expect(button("Update time")).toBeDisabled();
+  await page.getByLabel("New start time (EAT)").fill("2030-01-05T00:30");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await button("Update time").click();
+  await expect(page.locator("article h3")).toContainText("Rescheduled");
+  expect(writes[0]).toMatchObject({
+    action: "reschedule",
+    id: root.id,
+    eventRevision: 0,
+    eventAt: "2030-01-04T21:30:00Z",
+  });
+  await manage.click();
+  page.once("dialog", (dialog) => dialog.dismiss());
+  await button("Cancel event").click();
+  expect(writes).toHaveLength(1);
+  page.once("dialog", (dialog) => dialog.accept());
+  await button("Cancel event").click();
+  await expect(page.locator("article h3")).toContainText("Cancelled");
+  expect(writes[1]).toMatchObject({ action: "cancelEvent", id: root.id, eventRevision: 1 });
+  await expect(manage).toHaveCount(0);
+  await expect(button("Add to planner")).toHaveCount(0);
+});
+
+test("planner checks a linked event on demand and keeps local choices through cancellation or lost access", async ({
+  page,
+}) => {
+  const { root, writes, checks, button } = await scheduledPost(page, false);
+  await expect(page.getByText("Manage event", { exact: true })).toHaveCount(0);
+  await button("Add to planner").click();
+  await expect(page.locator("input[name=when]")).toHaveValue("2030-01-04T12:00");
+  await page.getByPlaceholder("e.g. Submit database assignment").fill("My film club");
+  await button("Add to planner").click();
+  const plan = page.locator("article").filter({ hasText: "My film club" });
+  await expect(plan).toContainText("12:00 EAT");
+  expect(checks).toEqual([]);
+  await button("Check event").click();
+  await expect(plan).toContainText("Your time matches the board");
+  expect(checks).toEqual([root.id]);
+  root.eventAt = "2030-01-04T13:00:00Z";
+  await button("Check event").click();
+  await expect(plan).toContainText("at 16:00 EAT");
+  await expect(plan).toContainText("12:00 EAT");
+  await button("Use board time").click();
+  await expect(plan).toContainText("· 16:00 EAT");
+  root.cancelledAt = "2026-12-26T10:00:00Z";
+  await button("Check event").click();
+  await expect(plan).toContainText("organiser cancelled");
+  root.hidden = true;
+  await button("Check event").click();
+  await expect(plan).toContainText("Event unavailable");
+  await expect(plan).toContainText("· 16:00 EAT");
+  await expect(button("Use board time")).toHaveCount(0);
+  expect(writes).toEqual([]);
+});

@@ -236,3 +236,17 @@
   background: var(--sage);
   border-radius: 10px;
 }
+.hub .eventControls[open] {
+  padding: 10px;
+  margin-block: 10px 16px;
+  background: var(--sage);
+  border-radius: 12px;
+}
+.hub .eventControls form,
+.hub .eventCheck {
+  margin-top: 10px;
+}
+.hub .eventCheck output:not(:empty) {
+  display: block;
+  margin-top: 10px;
+}

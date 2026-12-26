@@ -136,6 +136,16 @@
                                 "type": "string",
                                 "format": "date-time",
                                 "description": "Scheduled start in UTC, omitted for unscheduled posts."
+                              },
+                              "eventRevision": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 2147483647
+                              },
+                              "cancelledAt": {
+                                "type": "string",
+                                "format": "date-time",
+                                "description": "Present when the organiser cancelled the activity."
                               }
                             },
                             "additionalProperties": false
@@ -433,6 +443,74 @@
                       }
                     },
                     "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "action",
+                      "key",
+                      "id",
+                      "eventRevision"
+                    ],
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "cancelEvent"
+                        ]
+                      },
+                      "key": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "id": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "eventRevision": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 2147483647
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "action",
+                      "key",
+                      "id",
+                      "eventRevision",
+                      "eventAt"
+                    ],
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "reschedule"
+                        ]
+                      },
+                      "key": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "id": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "eventRevision": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 2147483647
+                      },
+                      "eventAt": {
+                        "type": "string",
+                        "format": "date-time",
+                        "description": "Different future UTC minute ending in :00Z"
+                      }
+                    },
+                    "additionalProperties": false
                   }
                 ]
               }
@@ -480,7 +558,7 @@
             "description": "Role, membership, CSRF or independent review required"
           },
           "409": {
-            "description": "Already reported, changed case or conflicting retry"
+            "description": "Already reported, changed case or conflicting retry or stale, cancelled, started or unchanged event"
           },
           "429": {
             "description": "REPORT_LIMIT or TRY_LATER"

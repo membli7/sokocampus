@@ -5,6 +5,7 @@ import { Header, Button } from "@soko/ui";
 import { classTimes, agenda, calendar, dateInKenya } from "./tools";
 import { Study } from "./study";
 import { Board } from "./board";
+import { EventCheck } from "./event-controls";
 import "./hub.css";
 const sections = { planner: "My planner", board: "Campus board", study: "Study room" };
 const storage = "soko.personal.v1";
@@ -57,6 +58,7 @@ export default function Hub() {
   const [user, setUser] = useState(null),
     [tab, open] = useState("planner"),
     [data, set] = useState(blank),
+    [source, setSource] = useState(null),
     [plannedTime, setPlannedTime] = useState(""),
     [title, edit] = useState(""),
     [date, today] = useState(""),
@@ -158,7 +160,8 @@ export default function Hub() {
               <Board
                 key={user?.username}
                 user={user}
-                onPlan={(v, time) => {
+                onPlan={(v, time, id) => {
+                  setSource(id ? { id, time } : null);
                   setPlannedTime(time || dateInKenya() + "T09:00");
                   edit(v);
                   location.hash = "planner";
@@ -191,6 +194,9 @@ export default function Hub() {
                           ...tasks,
                           ...times.map((time) => ({
                             id: crypto.randomUUID(),
+                            ...(source && times.length === 1 && time === source.time
+                              ? { eventId: source.id }
+                              : {}),
                             when: time,
                             title: title.trim(),
                             done: false,
@@ -199,6 +205,7 @@ export default function Hub() {
                       })
                     ) {
                       edit("");
+                      setSource(null);
                       setPlannedTime(dateInKenya() + "T09:00");
                       weeks.value = "1";
                     }
@@ -239,6 +246,12 @@ export default function Hub() {
                     </label>
                     <Button disabled={!title.trim()}>Add to planner</Button>
                   </div>
+                  {source && (
+                    <small>
+                      Keep the original time and choose Once to check this event later. Other
+                      entries stay independent.
+                    </small>
+                  )}
                 </form>
                 {!tasks.length && (
                   <p>
@@ -276,6 +289,19 @@ export default function Hub() {
                         Delete
                       </button>
                     </div>
+                    {t.eventId && (
+                      <EventCheck
+                        task={t}
+                        apply={(when) => {
+                          if (
+                            tasks.some((x) => x !== t && !x.done && x.when === when) &&
+                            !confirm("This overlaps another start time. Update anyway?")
+                          )
+                            return false;
+                          return save({ tasks: tasks.map((x) => (x === t ? { ...x, when } : x)) });
+                        }}
+                      />
+                    )}
                   </article>
                 ))}
               </section>

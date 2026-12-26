@@ -124,14 +124,16 @@ async fn posts(
         DATE_FORMAT(p.createdAt,'%Y-%m-%dT%H:%i:%sZ'),p.parentId,p.state ");
     sql.push(detail)
         .push(evidence)
-        .push(",DATE_FORMAT(p.eventAt,'%Y-%m-%dT%H:%i:%sZ') AS event_start ")
+        .push(",DATE_FORMAT(p.eventAt,'%Y-%m-%dT%H:%i:%sZ') AS event_start,
+               p.eventRevision AS event_revision,
+               DATE_FORMAT(p.cancelledAt,'%Y-%m-%dT%H:%i:%sZ') AS cancelled_at ")
         .push(scope);
     if view == Some("saved") {
         sql.push(" AND EXISTS (SELECT 1 FROM CampusBookmark b WHERE b.accountId=?
                   AND b.cooperativeId=p.cooperativeId AND b.postId=p.id)");
     }
     if upcoming {
-        sql.push(" AND p.parentId IS NULL AND p.eventAt>UTC_TIMESTAMP(3)
+        sql.push(" AND p.parentId IS NULL AND p.cancelledAt IS NULL AND p.eventAt>UTC_TIMESTAMP(3)
             AND (? IS NULL OR (p.eventAt,p.id)>(SELECT eventAt,id FROM CampusPost
               WHERE cooperativeId='campus' AND id=?))
             ORDER BY p.eventAt,p.id LIMIT 21");
@@ -169,6 +171,10 @@ async fn posts(
         let mut item = json!({"parentId":parent,"id":s(0),"topic":s(1),"message":s(2),"author":s(3),"mine":s(4)==actor,"createdAt":s(5)});
         if let Some(start) = row.try_get::<Option<String>, _>("event_start")? {
             item["eventAt"] = json!(start);
+            item["eventRevision"] = json!(row.try_get::<i32, _>("event_revision")?);
+            if let Some(at) = row.try_get::<Option<String>, _>("cancelled_at")? {
+                item["cancelledAt"] = json!(at);
+            }
         }
         if ordinary {
             item["saved"] = json!(row.try_get::<Option<String>, _>(8)?.is_some());
