@@ -3,8 +3,8 @@
 Open Student hub from the market menu or visit /campus. Use fictional data. The app manifest starts here and includes shortcuts to the board, study room and market. Installation on physical devices remains unverified. Loading the app requires connectivity.
 
 - My planner supports one-off tasks and up to 16 weekly classes in East Africa Time, completion, deletion and one-hour calendar exports. The timer runs while this page is open.
-- Study room offers flashcard practice and weighted grade targets. Mastered cards are removed.
-- Plans and cards are temporary until the device storage checkbox is enabled. This is browser-wide storage shared across sign-ins. Disable it to erase the saved copy. Do not store sensitive details.
+- Study room offers personal flashcards, practice with saved campus posts and weighted grade targets. Mastering a personal card removes it from the local queue.
+- Plans and personal cards are temporary until the device storage checkbox is enabled. This is browser-wide storage shared across sign-ins. Disable it to erase the saved copy. Do not store sensitive details.
 - Campus board shows public usernames and supports manual refresh and search over loaded results. Replies prefill an editable mention. View discussion opens the original and its replies. Replying to a reply stays in the same discussion. There is no private messaging.
 
 ## Campus board moderation
@@ -107,3 +107,15 @@ The authenticated GET /api/v1/board accepts a single topic with an optional curs
 Apply 202612260004_board_topics after 202612260003_saved_event_updates and regenerate Prisma before upgrading the API and web client. The migration adds a nullable timestamp and a topic index. Existing listings start open. Keep the column and index during rollback. Older APIs permit replies to closed listings, so suspend board writes until a compatible API is restored.
 
 The local production web build, generated contract check, Prisma validation and generation, 33 JavaScript unit tests and 18 hub browser cases with simulated responses passed. Checked responsive layouts at 360, 720 and 1440 pixels. The JavaScript lockfile audit reported no known advisories across 474 dependencies. The branch workflow runs real MySQL tests for pagination, permissions, concurrent closure and historical replies, plus a two-account browser journey. Review the run for the exact commit. Before a pilot, inspect the query plan on representative campus volumes, verify installed app behaviour on physical devices and decide whether long-running listings need renewal reminders.
+
+## Shared revision cards · 27 December 2026
+
+1. With a fictional student account, open **Campus board**, select Study and check **Share a revision card**. Write a question (up to 180 characters) and answer (up to 400). Use **Publish revision card**. Both sides are visible to the board audience. Personal study cards are never imported into the composer.
+2. In another signed-in account, browse Study, select **Save post**, then open **Study room → Practise saved cards**. Try answering before selecting **Show shared answer**. Use **Next card** or **Start over**. Bookmarks follow your account. Practice position is temporary. **End practice** keeps the bookmarks.
+3. Choose **Open discussion** to ask for a correction, report a problem, block the author or remove your bookmark. Peer answers are unverified. Avoid sharing personal details, graded work or restricted course material.
+
+Each card is an unscheduled Study root. The post and answer share the normal publishing limits, retry key, verification rules, report process and appeals. Withdrawal clears both fields. GET /api/v1/board?view=savedCards returns one visible saved question per page, newest publication first. For the answer, send the same view with the question ID as thread and no cursor. The server rechecks the bookmark and current audience on each request. Both sides remain readable in the ordinary board and staff review. Previously displayed content cannot be recalled. Practice does not write shared material into browser storage.
+
+Apply 202612270001_study_cards after 202612260004_board_topics and regenerate Prisma before upgrading the API and web client. Existing posts have a null answer. On rollback retain the column and use a compatible API for moderation and withdrawal. Earlier APIs cannot display or clear answers, so pause board writes and review if compatibility is unavailable.
+
+Local checks passed Prisma validation and generation, the contract check, 33 JavaScript unit tests, the production web build and 22 hub browser cases using simulated responses. Inspected the question, answer and discussion at 360 and 1440 pixels and checked for overflow at 200% CSS zoom on a 720-pixel viewport. The JavaScript lockfile audit found no advisories across 474 dependencies. The branch workflow exercises MySQL moderation, cross-session visibility and two signed-in students on phone and desktop layouts. Check the workflow for the exact commit. Next, test installed apps on physical devices, including a revoked session between question and answer, and evaluate study organisation by course.

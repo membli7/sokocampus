@@ -718,6 +718,7 @@ model OutboxJob {
 }
 
 model CampusPost {
+  cardAnswer String? @db.VarChar(400)
   listingClosedAt DateTime? @db.DateTime(3)
   eventRevision Int          @default(0)
   cancelledAt   DateTime?    @db.DateTime(3)

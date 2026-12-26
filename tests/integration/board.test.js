@@ -201,6 +201,8 @@ test("verified mode requires trusted campus verification, revokes sessions and f
     const legacy = await post(owner);
     await unverified.get().expect(403);
     await unverified.get("?view=saved").expect(403);
+    await unverified.get("?view=savedCards").expect(403);
+    await unverified.send({ ...publish(), cardAnswer: "Example" }).expect(403);
     await unverified.get("?view=eventUpdates").expect(403);
     await unverified.get("?topic=Study").expect(403);
     await unverified.send({ action: "closeListing", id: legacy }).expect(403);
@@ -733,4 +735,83 @@ test("scheduled topic results omit cancelled and started events but keep announc
   expect((await list()).sort()).toEqual([announcement, scheduled].sort());
   await author.send({ action: "cancelEvent", id: scheduled, eventRevision: 0 }).expect(200);
   expect(await list()).toEqual([announcement]);
+});
+
+test("saved revision cards recheck bookmarks, blocks and moderation on reveal", async () => {
+  const author = await actor(),
+    reader = await actor(),
+    device = await session(reader.account),
+    peer = await actor(),
+    staff = await actor(["STAFF"]);
+  const query = "?view=savedCards";
+  const command = {
+    ...publish("How many bits make an octet?"),
+    cardAnswer: " Eight ",
+    key: uuid(),
+  };
+  const id = await post(author, command);
+  expect(await post(author, command)).toBe(id);
+  await author.send({ ...command, cardAnswer: "Seven" }).expect(409);
+  const reveal = query + "&thread=" + id;
+  await staff.get(query).expect(403);
+  await reader.get(reveal + "&cursor=" + id).expect(400);
+  await reader.get(query + "&topic=Study").expect(400);
+  expect((await items(peer, thread(id)))[0].cardAnswer).toBe("Eight");
+  expect(await items(peer, reveal)).toEqual([]);
+  await reader.send({ action: "save", id }).expect(200);
+  expect(await items(peer, query)).toEqual([]);
+  const [question] = await items(device, query);
+  expect(question).toMatchObject({ id, message: command.message, saved: true });
+  expect(question).not.toHaveProperty("cardAnswer");
+  expect((await items(device, reveal))[0].cardAnswer).toBe("Eight");
+  await reader.send({ action: "unsave", id }).expect(200);
+  expect(await items(device, reveal)).toEqual([]);
+  await reader.send({ action: "save", id }).expect(200);
+  const block = await post(reader, { action: "block", id });
+  expect(await items(device, reveal)).toEqual([]);
+  await reader.send({ action: "unblock", id: block }).expect(200);
+  expect(await items(device, query)).toHaveLength(1);
+  await peer.send(report(id)).expect(200);
+  expect(await items(staff, "?review=1")).toContainEqual(
+    expect.objectContaining({ id, cardAnswer: "Eight" }),
+  );
+  await staff.send(decision("remove", id)).expect(200);
+  expect(await items(device, reveal)).toEqual([]);
+  expect(await items(reader, query)).toEqual([]);
+  await author.send({ action: "withdraw", id }).expect(200);
+  expect(await database.campusPost.findUniqueOrThrow({ where: { id } })).toMatchObject({
+    message: "",
+    cardAnswer: null,
+    state: "REMOVED",
+  });
+});
+
+test("revision cards are unscheduled Study roots and paginate privately past normal saved posts", async () => {
+  const owner = await actor(),
+    reader = await actor();
+  const card = { ...publish("Queue order?"), cardAnswer: "FIFO" };
+  for (const bad of [
+    { topic: "Exchange" },
+    { message: "x".repeat(181) },
+    { eventAt: "2030-01-04T10:00:00Z" },
+    ...[" ", "a\u0000b", null, 42, "x".repeat(401)].map((cardAnswer) => ({ cardAnswer })),
+  ]) {
+    await owner.send({ ...card, ...bad }).expect(400);
+  }
+  const a = await post(owner, card);
+  await reader
+    .send({ action: "reply", parentId: a, message: "Hello", cardAnswer: "Extra" })
+    .expect(400);
+  const b = await post(owner, { ...publish("Stack order?"), cardAnswer: "LIFO" });
+  const plain = await post(owner);
+  for (const id of [plain, b, a]) await reader.send({ action: "save", id }).expect(200);
+  const query = "?view=savedCards";
+  const first = (await reader.get(query).expect(200)).body;
+  expect(first.items).toHaveLength(1);
+  expect(first.next).toBe(first.items[0].id);
+  const last = (await reader.get(query + "&cursor=" + first.next).expect(200)).body;
+  expect(last.next).toBeNull();
+  expect([first.next, ...last.items.map((p) => p.id)].sort()).toEqual([a, b].sort());
+  await reader.send({ action: "clearSaved" }).expect(200);
+  expect(await items(reader, query)).toEqual([]);
 });

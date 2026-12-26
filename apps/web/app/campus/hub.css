@@ -272,3 +272,23 @@
   background: var(--sage);
   color: var(--forest);
 }
+.hub .sharedQuestion {
+  background: var(--sage);
+  border-radius: 12px;
+  padding: 14px;
+  margin-block: 10px;
+  overflow-wrap: anywhere;
+}
+.hub .sharedQuestion h3 {
+  white-space: pre-wrap;
+}
+.hub .sharedQuestion .hubRow {
+  margin-top: 12px;
+}
+.hub .sharedQuestion summary {
+  cursor: pointer;
+  min-height: 44px;
+  padding-block: 10px;
+  font-weight: 600;
+  color: var(--forest);
+}

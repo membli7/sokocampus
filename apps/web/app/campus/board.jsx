@@ -15,12 +15,12 @@ const titles = {
   decisions: "My decisions",
 };
 const topics = ["Study", "Events", "Gigs", "Exchange", "Lost & found"];
-export function Board({ user, onPlan }) {
+export function Board({ user, onPlan, initialThread = null }) {
   const composer = useRef(null);
   const focusDraft = useRef(false);
   const heading = useRef(null);
   const [browse, setBrowse] = useState("");
-  const [thread, setThread] = useState(null);
+  const [thread, setThread] = useState(initialThread);
   const [reply, setReply] = useState(null);
   const [restricted, restrict] = useState(false);
   const [verifiedOnly, setVerifiedOnly] = useState(false);
@@ -29,12 +29,15 @@ export function Board({ user, onPlan }) {
     [next, setNext] = useState(null),
     [start, setStart] = useState(""),
     [topic, choose] = useState("Study"),
+    [answer, setAnswer] = useState(null),
     [message, edit] = useState(""),
     [search, filter] = useState(""),
     [status, note] = useState(""),
     [busy, setBusy] = useState(false),
     [request, page] = useState({ cursor: null }),
     [key, setKey] = useState(null);
+  const sharing = answer !== null;
+  const hasDraft = Boolean(start || message.trim() || sharing);
   const buyer = user?.roles?.includes("BUYER"),
     staff = user?.roles?.includes("STAFF");
   const category = thread || view ? "" : browse;
@@ -96,13 +99,14 @@ export function Board({ user, onPlan }) {
     page({ cursor: null });
   }
   function clearDraft() {
+    setAnswer(null);
     setStart("");
     edit("");
     setReply(null);
     setKey(null);
   }
   function navigate(root, destination = "") {
-    if ((start || message.trim()) && !confirm("Discard your current draft?")) return;
+    if (hasDraft && !confirm("Discard your current draft?")) return;
     clearDraft();
     setThread(root);
     setPosts([]);
@@ -158,6 +162,7 @@ export function Board({ user, onPlan }) {
                 : {
                     topic,
                     message: message.trim(),
+                    ...(sharing ? { cardAnswer: answer.trim() } : {}),
                     ...(start ? { eventAt: eventUTC(start) } : {}),
                   }),
         },
@@ -172,6 +177,7 @@ export function Board({ user, onPlan }) {
             NO_EVENT_UPDATE: "This update is no longer unread. Refresh to check your list.",
             EVENT_NOT_EDITABLE:
               "Choose a different future time. Started or cancelled events cannot be changed.",
+            INVALID_STUDY_CARD: "Use a question up to 180 characters and an answer up to 400.",
             INVALID_EVENT_TIME: "Choose a future start time in East Africa Time.",
             TRY_LATER: "Posting too quickly. Wait a minute.",
             REPORT_LIMIT: "You can report three posts in ten minutes. Please try again later.",
@@ -200,9 +206,11 @@ export function Board({ user, onPlan }) {
         }
         note(
           saving
-            ? extra.eventRevision !== undefined
-              ? "Saved. Check Event updates for changes."
-              : "Saved to your account."
+            ? posts.some((p) => p.id === id && p.cardAnswer)
+              ? "Saved. Practise this card in Study room."
+              : extra.eventRevision !== undefined
+                ? "Saved. Check Event updates for changes."
+                : "Saved to your account."
             : "Removed from saved posts.",
         );
         return;
@@ -341,7 +349,7 @@ export function Board({ user, onPlan }) {
               type="button"
               disabled={busy}
               onClick={() => {
-                if (!message.trim() && !start) choose(category);
+                if (!hasDraft) choose(category);
                 setBrowse("");
                 setPosts([]);
                 filter("");
@@ -350,7 +358,7 @@ export function Board({ user, onPlan }) {
                 focusDraft.current = true;
               }}
             >
-              {start || message.trim() ? "Resume draft" : "Start a post"}
+              {hasDraft ? "Resume draft" : "Start a post"}
             </button>
           )}
         </div>
@@ -390,7 +398,7 @@ export function Board({ user, onPlan }) {
             <label>
               Topic
               <select
-                disabled={busy}
+                disabled={busy || sharing}
                 value={topic}
                 onChange={(e) => {
                   if (!["Study", "Events"].includes(e.target.value)) setStart("");
@@ -404,7 +412,26 @@ export function Board({ user, onPlan }) {
               </select>
             </label>
           )}
-          {!reply && ["Study", "Events"].includes(topic) && (
+          {!reply && topic === "Study" && !start && (
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={sharing}
+                disabled={busy}
+                onChange={(e) => {
+                  if (
+                    answer?.trim() &&
+                    !confirm("Discard the shared answer? Your question will stay in the post.")
+                  )
+                    return;
+                  setAnswer(e.target.checked ? "" : null);
+                  setKey(null);
+                }}
+              />
+              Share a revision card
+            </label>
+          )}
+          {!reply && !sharing && ["Study", "Events"].includes(topic) && (
             <label>
               Start time (EAT){topic === "Study" ? " · optional" : ""}
               <input
@@ -423,21 +450,48 @@ export function Board({ user, onPlan }) {
             </label>
           )}
           <label>
-            Post as @{user.username}
+            {sharing ? "Question" : "Post"} as @{user.username}
             <textarea
               ref={composer}
               disabled={busy}
               rows="3"
-              maxLength={600}
+              maxLength={sharing ? 180 : 600}
               value={message}
               required
-              placeholder="Looking for a study partner for calculus…"
+              placeholder={
+                sharing
+                  ? "What is the derivative of x²?"
+                  : "Looking for a study partner for calculus…"
+              }
               onChange={(e) => {
                 edit(e.target.value);
                 setKey(null);
               }}
             />
           </label>
+          {sharing && (
+            <label>
+              Shared answer
+              <textarea
+                required
+                rows="3"
+                maxLength={400}
+                disabled={busy}
+                value={answer}
+                onChange={(e) => {
+                  setAnswer(e.target.value);
+                  setKey(null);
+                }}
+              />
+              <small>
+                Both sides will be public on the campus board. Share your own work and check your
+                answer before publishing.
+              </small>
+              {message.length > 180 && (
+                <span role="alert">Shorten the question to 180 characters.</span>
+              )}
+            </label>
+          )}
           <small>
             {verifiedOnly
               ? "Visible to verified members and staff."
@@ -445,9 +499,14 @@ export function Board({ user, onPlan }) {
             Leave out private details. Verify offers before meeting.
           </small>
           <Button
-            disabled={busy || !message.trim() || (reply && message.trim() === "@" + reply.author)}
+            disabled={
+              busy ||
+              !message.trim() ||
+              (sharing && (!answer.trim() || message.length > 180)) ||
+              (reply && message.trim() === "@" + reply.author)
+            }
           >
-            {reply ? "Publish reply" : "Publish post"}
+            {reply ? "Publish reply" : sharing ? "Publish revision card" : "Publish post"}
           </Button>
         </form>
       )}
@@ -551,7 +610,25 @@ export function Board({ user, onPlan }) {
               </h3>
             )}
             {p.listingClosedAt && <h3>Listing closed · Read-only discussion</h3>}
-            <p>{p.message}</p>
+            {p.cardAnswer ? (
+              <div className="sharedQuestion">
+                <small>Revision card</small>
+                <h3>{p.message}</h3>
+                <details open={!publicPosts}>
+                  <summary>Shared answer</summary>
+                  <p>{p.cardAnswer}</p>
+                </details>
+                {buyer && publicPosts && (
+                  <small>
+                    {p.saved
+                      ? "Saved for practice in Study room."
+                      : "Save this post to practise in Study room."}
+                  </small>
+                )}
+              </div>
+            ) : (
+              <p>{p.message}</p>
+            )}
             {buyer && p.mine && p.eventAt && publicPosts && (
               <EventControls key={p.eventRevision} post={p} busy={busy} send={send} />
             )}
@@ -601,11 +678,9 @@ export function Board({ user, onPlan }) {
                   disabled={busy}
                   type="button"
                   onClick={() => {
-                    if (
-                      (start || message.trim()) &&
-                      !confirm("Replace your current draft with a public reply?")
-                    )
+                    if (hasDraft && !confirm("Replace your current draft with a public reply?"))
                       return;
+                    setAnswer(null);
                     setStart("");
                     setReply({ root: p.parentId || p.id, author: p.author, topic: p.topic });
                     setKey(null);

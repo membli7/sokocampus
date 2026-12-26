@@ -457,3 +457,103 @@ test("topic browsing keeps pagination and drafts separate and closes a listing a
   );
   await expect(page.locator("textarea")).toBeFocused();
 });
+
+test("study practice rechecks each saved answer, clears lost access and keeps personal cards private", async ({
+  page,
+}) => {
+  const first = {
+    id: "b0dc1143-f1f9-4140-b7ab-85cff715f326",
+    message: "Derivative of x²?",
+    topic: "Study",
+    author: "tutor",
+    saved: true,
+  };
+  const second = {
+    ...first,
+    id: "4c12c88e-bb8f-46b9-8678-650241106686",
+    message: "Derivative of x³?",
+  };
+  const queries = [];
+  await page.route("**/api/v1/identity", (r) =>
+    r.fulfill({ json: { username: "student", roles: ["BUYER"], csrf: "test" } }),
+  );
+  await page.route("**/api/v1/board*", (r) => {
+    const q = Object.fromEntries(new URL(r.request().url()).searchParams);
+    queries.push(q);
+    if (q.thread === second.id) return r.fulfill({ json: { items: [], next: null } });
+    if (q.thread === first.id)
+      return r.fulfill({ json: { items: [{ ...first, cardAnswer: "2x" }], next: null } });
+    if (q.cursor === first.id) return r.fulfill({ json: { items: [second], next: null } });
+    return r.fulfill({ json: { items: [first], next: first.id } });
+  });
+  const button = (name) => page.getByRole("button", { name, exact: true });
+  await page.goto("/campus#study");
+  await page.getByLabel("Question", { exact: true }).fill("Private question");
+  await page.getByLabel("Answer", { exact: true }).fill("Private answer");
+  await button("Add card").click();
+  await page.getByLabel("Save on this device").check();
+  expect(queries).toEqual([]);
+  await button("Practise saved cards").press("Enter");
+  await expect(page.getByText(first.message)).toBeVisible();
+  await expect(page.getByText("2x", { exact: true })).toHaveCount(0);
+  await button("Show shared answer").press("Enter");
+  await expect(page.getByText("2x", { exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Saved revision cards" })).toBeFocused();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await button("Next card").click();
+  await expect(page.getByText(second.message)).toBeVisible();
+  await expect(page.getByText("2x", { exact: true })).toHaveCount(0);
+  await button("Show shared answer").click();
+  await expect(page.getByText(/Card unavailable/)).toBeVisible();
+  await expect(page.getByText(second.message)).toHaveCount(0);
+  expect(queries).toEqual([
+    { view: "savedCards" },
+    { view: "savedCards", thread: first.id },
+    { view: "savedCards", cursor: first.id },
+    { view: "savedCards", thread: second.id },
+  ]);
+  expect(
+    await page.evaluate(() => JSON.parse(localStorage.getItem("soko.personal.v1")).cards),
+  ).toEqual([{ question: "Private question", answer: "Private answer" }]);
+});
+
+test("public revision cards require a deliberate choice and never leak into replies", async ({
+  page,
+}) => {
+  const writes = [];
+  const post = {
+    id: "f799cad3-4911-4a5c-aa74-080eafe7df05",
+    message: "Tutorial?",
+    author: "peer",
+    topic: "Study",
+    createdAt: "2026-12-20T08:00:00Z",
+    parentId: null,
+  };
+  await page.route("**/api/v1/identity", (r) =>
+    r.fulfill({ json: { username: "learner", roles: ["BUYER"], csrf: "test" } }),
+  );
+  await page.route("**/api/v1/board*", (r) => {
+    if (r.request().method() === "POST") {
+      writes.push(r.request().postDataJSON());
+      return r.fulfill({ json: { id: post.id } });
+    }
+    return r.fulfill({ json: { items: [post], next: null } });
+  });
+  const button = (name) => page.getByRole("button", { name, exact: true });
+  await page.goto("/campus#board");
+  await page.getByLabel("Share a revision card").check();
+  await page.getByLabel(/Question as/).fill("What is a queue?");
+  await expect(button("Publish revision card")).toBeDisabled();
+  await page.getByLabel(/Shared answer/).fill("First in, first out");
+  await expect(page.getByLabel(/Start time/)).toHaveCount(0);
+  page.once("dialog", (d) => d.dismiss());
+  await button("Reply publicly").click();
+  await expect(page.getByLabel(/Shared answer/)).toHaveValue("First in, first out");
+  page.once("dialog", (d) => d.accept());
+  await button("Reply publicly").click();
+  await page.locator("textarea").fill("Tomorrow");
+  await button("Publish reply").click();
+  await expect(page.getByText("Reply published", { exact: true })).toBeVisible();
+  expect(writes).toHaveLength(1);
+  expect(writes[0]).not.toHaveProperty("cardAnswer");
+});

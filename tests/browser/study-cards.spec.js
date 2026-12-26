@@ -1,0 +1,63 @@
+import { test, expect } from "@playwright/test";
+import { config } from "../../scripts/config.js";
+
+test("two students publish, save and practise a moderated revision card", async ({
+  page,
+  baseURL,
+}, info) => {
+  process.env.DATABASE_URL = config("e2e").DATABASE_URL;
+  const { database, digest, token } = await import("@soko/db");
+  async function visit() {
+    const raw = token();
+    const username = "card-" + token().slice(0, 12);
+    await database.account.create({
+      data: {
+        username,
+        passwordHash: "disabled",
+        memberships: {
+          create: {
+            cooperative: { connect: { id: "campus" } },
+            grants: { create: { role: "BUYER" } },
+          },
+        },
+        sessions: { create: { digest: digest(raw), expiresAt: new Date(Date.now() + 300000) } },
+      },
+    });
+    await page
+      .context()
+      .addCookies([{ name: "soko", value: raw, url: new URL("/", baseURL).href, httpOnly: true }]);
+    await page.goto("/campus#board");
+    await page.reload();
+    await expect(page.getByLabel("Post as @" + username)).toBeEnabled();
+  }
+  const question = "What is a palindrome? " + token().slice(0, 8);
+  const answer = "A sequence that reads the same forwards and backwards.";
+  const post = page.locator("article").filter({ hasText: question });
+  const button = (name, scope = page) => scope.getByRole("button", { name, exact: true });
+  await visit();
+  await page.getByLabel("Share a revision card").check();
+  await page.getByLabel(/Question as/).fill(question);
+  await page.getByLabel(/Shared answer/).fill(answer);
+  await button("Publish revision card").click();
+  await expect(page.getByText("Published", { exact: true })).toBeVisible();
+  await expect(post).toBeVisible();
+  await visit();
+  await button("Save post", post).click();
+  await expect(button("Remove from saved", post)).toBeVisible();
+  await page.getByRole("link", { name: "Study room", exact: true }).click();
+  await page.reload();
+  await button("Practise saved cards").click();
+  await expect(post).toBeVisible();
+  await expect(page.getByText(answer, { exact: true })).toHaveCount(0);
+  await button("Show shared answer").press("Enter");
+  await expect(post).toContainText(answer);
+  await post.screenshot({ path: info.outputPath("saved-card.png") });
+  await button("Open discussion").click();
+  await expect(page.getByRole("heading", { name: "Discussion", exact: true })).toBeVisible();
+  await expect(button("Report", post)).toBeVisible();
+  await button("Remove from saved", post).click();
+  await expect(button("Save post", post)).toBeVisible();
+  await page.getByRole("link", { name: "Study room", exact: true }).click();
+  await button("Practise saved cards").click();
+  await expect(page.getByText(/No saved cards yet/)).toBeVisible();
+});

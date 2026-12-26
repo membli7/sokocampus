@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { api } from "@soko/client";
 import { Header, Button } from "@soko/ui";
 import { classTimes, agenda, calendar, dateInKenya } from "./tools";
+import { SavedCards } from "./saved-cards";
 import { Study } from "./study";
 import { Board } from "./board";
 import { EventCheck } from "./event-controls";
@@ -56,6 +57,7 @@ function Focus() {
 }
 export default function Hub() {
   const [user, setUser] = useState(null),
+    [discussion, setDiscussion] = useState(null),
     [tab, open] = useState("planner"),
     [data, set] = useState(blank),
     [source, setSource] = useState(null),
@@ -67,6 +69,7 @@ export default function Hub() {
   useEffect(() => {
     const change = () => {
       const key = location.hash.slice(1);
+      if (key !== "board") setDiscussion(null);
       open(Object.hasOwn(sections, key) ? key : "planner");
     };
     change();
@@ -159,6 +162,7 @@ export default function Hub() {
             {tab === "board" ? (
               <Board
                 key={user?.username}
+                initialThread={discussion}
                 user={user}
                 onPlan={(v, time, id) => {
                   setSource(id ? { id, time } : null);
@@ -168,7 +172,18 @@ export default function Hub() {
                 }}
               />
             ) : tab === "study" ? (
-              <Study cards={cards} save={(cards) => save({ cards })} />
+              <>
+                {user?.roles?.includes("BUYER") && (
+                  <SavedCards
+                    key={user.username}
+                    discuss={(id) => {
+                      setDiscussion(id);
+                      location.hash = "board";
+                    }}
+                  />
+                )}
+                <Study cards={cards} save={(cards) => save({ cards })} />
+              </>
             ) : (
               <section>
                 <div className="hubRow">
@@ -312,8 +327,8 @@ export default function Hub() {
             <section>
               <h2>On this device</h2>
               <p>
-                Plans and cards stay in this tab unless you save them. Anyone using this browser
-                profile can read saved items, even after sign-out.
+                Plans and personal cards stay in this tab unless you save them. Anyone using this
+                browser profile can read saved items, even after sign-out.
               </p>
               <label className="check">
                 <input

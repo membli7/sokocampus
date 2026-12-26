@@ -15,7 +15,7 @@ pub(in crate::server) async fn list(
             ("cursor", _) => (),
             ("topic", s) if topic.is_none() && valid_topic(s) => topic = Some(s),
             ("review", "1") if view.is_none() => view = Some("review"),
-            ("view", name @ ("audit" | "blocked" | "decisions" | "saved" | "upcoming" | "eventUpdates")) if view.is_none() => {
+            ("view", name @ ("audit" | "blocked" | "decisions" | "saved" | "upcoming" | "eventUpdates" | "savedCards")) if view.is_none() => {
                 view = Some(name)
             }
             ("thread", s) if thread.is_none() && s.len() == 36 && Uuid::parse_str(s).is_ok() => {
@@ -24,16 +24,19 @@ pub(in crate::server) async fn list(
             _ => return Err(invalid()),
         }
     }
-    if (view.is_some() && thread.is_some()) || (topic.is_some() && (thread.is_some() || view.is_some())) {
+    let cards = view == Some("savedCards");
+    if (view.is_some() && thread.is_some() && (!cards || cursor.is_some()))
+        || (topic.is_some() && (thread.is_some() || view.is_some()))
+    {
         return Err(invalid());
     }
     let staff = actor.has("STAFF");
     match view {
         Some("review" | "audit") if !staff => return Err(err(403, "DENIED")),
-        Some("decisions" | "blocked" | "saved" | "eventUpdates") if !actor.has("BUYER") => return Err(err(403, "DENIED")),
+        Some("decisions" | "blocked" | "saved" | "eventUpdates" | "savedCards") if !actor.has("BUYER") => return Err(err(403, "DENIED")),
         _ => (),
     }
-    if verified && (!staff || matches!(view, Some("decisions" | "blocked" | "saved" | "eventUpdates"))) {
+    if verified && (!staff || matches!(view, Some("decisions" | "blocked" | "saved" | "eventUpdates" | "savedCards"))) {
         require_verified(db, &actor.id).await?;
     }
     let mut items = match view {
@@ -41,9 +44,10 @@ pub(in crate::server) async fn list(
         Some("blocked") => blocked(db, &actor.id, cursor).await?,
         _ => posts(db, &actor.id, verified, view, thread, cursor, topic).await?,
     };
-    let next = if items.len() > 20 {
-        items.truncate(20);
-        items[19]["id"].clone()
+    let size = if cards { 1 } else { 20 };
+    let next = if items.len() > size {
+        items.truncate(size);
+        items[size - 1]["id"].clone()
     } else {
         V::Null
     };
@@ -105,7 +109,8 @@ async fn posts(
     };
     let upcoming = view == Some("upcoming");
     let updates = view == Some("eventUpdates");
-    let saved = view == Some("saved") || updates;
+    let cards = view == Some("savedCards");
+    let saved = view == Some("saved") || updates || cards;
     let ordinary = view.is_none() || saved || upcoming;
     let detail = if ordinary {
         ", (SELECT bm.postId FROM CampusBookmark bm
@@ -130,7 +135,7 @@ async fn posts(
         DATE_FORMAT(p.createdAt,'%Y-%m-%dT%H:%i:%sZ'),p.parentId,p.state ");
     sql.push(detail)
         .push(evidence)
-        .push(",DATE_FORMAT(p.eventAt,'%Y-%m-%dT%H:%i:%sZ') AS event_start,
+        .push(",p.cardAnswer AS card_answer,DATE_FORMAT(p.eventAt,'%Y-%m-%dT%H:%i:%sZ') AS event_start,
                p.eventRevision AS event_revision,
                DATE_FORMAT(p.cancelledAt,'%Y-%m-%dT%H:%i:%sZ') AS cancelled_at ")
         .push(scope);
@@ -142,7 +147,14 @@ async fn posts(
         }
         sql.push(")");
     }
-    if topic.is_some() {
+    if cards {
+        // A reveal rechecks this account's bookmark and current board audience.
+        sql.push(" AND p.parentId IS NULL AND p.topic='Study' AND p.cardAnswer IS NOT NULL
+            AND (? IS NULL OR p.id=?)
+            AND (? IS NULL OR (p.createdAt,p.id)<(SELECT createdAt,id FROM CampusPost
+              WHERE cooperativeId='campus' AND id=?))
+            ORDER BY p.createdAt DESC,p.id DESC LIMIT 2");
+    } else if topic.is_some() {
         sql.push(" AND p.topic=? AND p.parentId IS NULL AND p.listingClosedAt IS NULL
             AND p.cancelledAt IS NULL AND (p.eventAt IS NULL OR p.eventAt>UTC_TIMESTAMP(3))
             AND (? IS NULL OR (p.createdAt,p.id)<(SELECT createdAt,id FROM CampusPost
@@ -167,7 +179,9 @@ async fn posts(
             if saved { feed.bind(actor) } else { feed }
         }
     };
-    let query = if let Some(name) = topic {
+    let query = if cards {
+        query.bind(thread).bind(thread).bind(cursor).bind(cursor)
+    } else if let Some(name) = topic {
         query.bind(name).bind(cursor).bind(cursor)
     } else if upcoming {
         query.bind(cursor).bind(cursor)
@@ -187,6 +201,11 @@ async fn posts(
         let s = |i: usize| row.get::<String, _>(i);
         let parent: Option<String> = row.try_get(6)?;
         let mut item = json!({"parentId":parent,"id":s(0),"topic":s(1),"message":s(2),"author":s(3),"mine":s(4)==actor,"createdAt":s(5)});
+        if (!cards || thread.is_some())
+            && let Some(answer) = row.try_get::<Option<String>, _>("card_answer")?
+        {
+            item["cardAnswer"] = json!(answer);
+        }
         if let Some(start) = row.try_get::<Option<String>, _>("event_start")? {
             item["eventAt"] = json!(start);
             item["eventRevision"] = json!(row.try_get::<i32, _>("event_revision")?);

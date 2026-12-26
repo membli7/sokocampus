@@ -27,7 +27,7 @@
           {
             "in": "query",
             "name": "thread",
-            "description": "Root ID. Returns the original post once and visible replies, newest first. Cannot be combined with review.",
+            "description": "Root ID. Returns the original post once and visible replies, newest first. Cannot be combined with review. In savedCards, selects one saved card by ID without replies. Omit cursor for this lookup.",
             "schema": {
               "type": "string",
               "format": "uuid"
@@ -36,7 +36,7 @@
           {
             "in": "query",
             "name": "view",
-            "description": "Mutually exclusive with thread and review. Audit is staff-only. Blocked accounts and decisions belong to the current buyer. Saved posts are private to the current buyer and recheck visibility. Upcoming lists visible future activities in start order. eventUpdates lists the latest unread schedule change or cancellation per visible saved post for this buyer, newest post first.",
+            "description": "Incompatible with review. Only savedCards supports thread. Audit is staff-only. Blocked accounts and decisions belong to the current buyer. Saved posts are private to the current buyer and recheck visibility. Upcoming lists visible future activities in start order. eventUpdates lists the latest unread schedule change or cancellation per visible saved post for this buyer, newest post first. savedCards returns one visible bookmarked Study question at a time, newest post first. Supply thread alone with this view to reveal the saved answer after a fresh access check.",
             "schema": {
               "type": "string",
               "enum": [
@@ -45,7 +45,8 @@
                 "audit",
                 "saved",
                 "upcoming",
-                "eventUpdates"
+                "eventUpdates",
+                "savedCards"
               ]
             }
           },
@@ -167,6 +168,12 @@
                                 "type": "string",
                                 "format": "date-time",
                                 "description": "Closure time on a listing and its replies in ordinary board reads. Closed discussions are read-only."
+                              },
+                              "cardAnswer": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 400,
+                                "description": "Answer to a shared revision question. Omitted from savedCards until explicitly revealed."
                               }
                             },
                             "additionalProperties": false
@@ -309,6 +316,12 @@
                         "type": "string",
                         "format": "date-time",
                         "description": "Optional on Study and Events roots. Future UTC minute ending in :00Z."
+                      },
+                      "cardAnswer": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 400,
+                        "description": "Creates a revision card on an unscheduled Study post only. Use message for the question, at most 180 characters."
                       }
                     },
                     "additionalProperties": false
