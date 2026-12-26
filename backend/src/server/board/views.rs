@@ -13,7 +13,7 @@ pub(in crate::server) async fn list(
         match (k.as_str(), v.as_str()) {
             ("cursor", _) => (),
             ("review", "1") if view.is_none() => view = Some("review"),
-            ("view", name @ ("audit" | "blocked" | "decisions" | "saved" | "upcoming")) if view.is_none() => {
+            ("view", name @ ("audit" | "blocked" | "decisions" | "saved" | "upcoming" | "eventUpdates")) if view.is_none() => {
                 view = Some(name)
             }
             ("thread", s) if thread.is_none() && s.len() == 36 && Uuid::parse_str(s).is_ok() => {
@@ -28,10 +28,10 @@ pub(in crate::server) async fn list(
     let staff = actor.has("STAFF");
     match view {
         Some("review" | "audit") if !staff => return Err(err(403, "DENIED")),
-        Some("decisions" | "blocked" | "saved") if !actor.has("BUYER") => return Err(err(403, "DENIED")),
+        Some("decisions" | "blocked" | "saved" | "eventUpdates") if !actor.has("BUYER") => return Err(err(403, "DENIED")),
         _ => (),
     }
-    if verified && (!staff || matches!(view, Some("decisions" | "blocked" | "saved"))) {
+    if verified && (!staff || matches!(view, Some("decisions" | "blocked" | "saved" | "eventUpdates"))) {
         require_verified(db, &actor.id).await?;
     }
     let mut items = match view {
@@ -101,7 +101,9 @@ async fn posts(
         _ => AUDIENCE,
     };
     let upcoming = view == Some("upcoming");
-    let ordinary = view.is_none() || view == Some("saved") || upcoming;
+    let updates = view == Some("eventUpdates");
+    let saved = view == Some("saved") || updates;
+    let ordinary = view.is_none() || saved || upcoming;
     let detail = if ordinary {
         ", (SELECT bm.postId FROM CampusBookmark bm
            WHERE bm.accountId=? AND bm.cooperativeId=p.cooperativeId AND bm.postId=p.id)"
@@ -128,9 +130,13 @@ async fn posts(
                p.eventRevision AS event_revision,
                DATE_FORMAT(p.cancelledAt,'%Y-%m-%dT%H:%i:%sZ') AS cancelled_at ")
         .push(scope);
-    if view == Some("saved") {
+    if saved {
         sql.push(" AND EXISTS (SELECT 1 FROM CampusBookmark b WHERE b.accountId=?
-                  AND b.cooperativeId=p.cooperativeId AND b.postId=p.id)");
+                  AND b.cooperativeId=p.cooperativeId AND b.postId=p.id");
+        if updates {
+            sql.push(" AND p.eventAt IS NOT NULL AND b.seenEventRevision<p.eventRevision");
+        }
+        sql.push(")");
     }
     if upcoming {
         sql.push(" AND p.parentId IS NULL AND p.cancelledAt IS NULL AND p.eventAt>UTC_TIMESTAMP(3)
@@ -148,7 +154,7 @@ async fn posts(
         Some("decisions") => sql.build().bind(actor),
         _ => {
             let feed = sql.build().bind(actor).bind(verified).bind(actor).bind(actor);
-            if view == Some("saved") { feed.bind(actor) } else { feed }
+            if saved { feed.bind(actor) } else { feed }
         }
     };
     let query = if upcoming {

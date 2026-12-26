@@ -201,6 +201,8 @@ test("verified mode requires trusted campus verification, revokes sessions and f
     const legacy = await post(owner);
     await unverified.get().expect(403);
     await unverified.get("?view=saved").expect(403);
+    await unverified.get("?view=eventUpdates").expect(403);
+    await unverified.send({ action: "readEvent", id: legacy, eventRevision: 1 }).expect(403);
     await unverified.send({ action: "save", id: legacy }).expect(403);
     await unverified.send(publish()).expect(403);
     await unverified.send({ ...publish(), boardVerified: true }).expect(400);
@@ -523,4 +525,92 @@ test("event controls reject unscheduled posts, replies, started and moderated ev
   await reader.send(report(hidden)).expect(200);
   await moderator.send(decision("remove", hidden)).expect(200);
   await cancel(hidden).expect(404);
+});
+
+test("saved changes are private across accounts and stale acknowledgements cannot hide a cancellation", async () => {
+  const host = await actor(),
+    reader = await actor(),
+    device = await session(reader.account),
+    peer = await actor(),
+    staff = await actor(["STAFF"]);
+  const start = (m) =>
+    new Date((Math.floor(Date.now() / 60000) + m) * 60000).toISOString().replace(".000Z", "Z");
+  const id = await post(host, { ...publish(), eventAt: start(60) });
+  const query = "?view=eventUpdates",
+    save = { action: "save", id, eventRevision: 0 };
+  const read = { action: "readEvent", id, eventRevision: 1, key: uuid() };
+  await staff.get(query).expect(403);
+  await staff.send(read).expect(403);
+  await reader.get(query + "&thread=" + id).expect(400);
+  await reader.send(save).expect(200);
+  expect(await items(device, query)).toEqual([]);
+  await host.send({ action: "reschedule", id, eventRevision: 0, eventAt: start(120) }).expect(200);
+  await peer.send(save).expect(409);
+  await peer.send(read).expect(409);
+  await peer.send({ ...save, eventRevision: 1 }).expect(200);
+  expect(await items(peer, query)).toEqual([]);
+  await reader.send({ action: "save", id }).expect(200);
+  const [change] = await items(device, query);
+  expect(change).toMatchObject({ id, eventRevision: 1, saved: true });
+  for (const k of ["seenEventRevision", "accountId", "reason", "state"])
+    expect(change).not.toHaveProperty(k);
+  await device.send({ ...read, accountId: peer.account.id }).expect(400);
+  await reader.send({ action: "readEvent", id }).expect(400);
+  expect(await outcomes(reader.send(read), device.send(read))).toEqual([200, 200]);
+  expect(await items(device, query)).toEqual([]);
+  expect((await items(device, "?view=saved"))[0].id).toBe(id);
+  await host.send({ action: "cancelEvent", id, eventRevision: 1 }).expect(200);
+  await reader.send(read).expect(200);
+  await device.send({ ...read, key: uuid() }).expect(409);
+  const current = { ...read, key: uuid(), eventRevision: 2 };
+  expect((await items(reader, query))[0]).toMatchObject({
+    id,
+    eventRevision: 2,
+    cancelledAt: expect.any(String),
+  });
+  await device.send(current).expect(200);
+  expect(await items(reader, query)).toEqual([]);
+  expect(await items(host, query)).toEqual([]);
+  expect(await items(peer, query)).toHaveLength(1);
+  const block = await post(peer, { action: "block", id });
+  expect(await items(peer, query)).toEqual([]);
+  await peer.send({ ...current, key: uuid() }).expect(404);
+  await peer.send({ action: "unblock", id: block }).expect(200);
+  expect(await items(peer, query)).toHaveLength(1);
+  await peer.send(report(id)).expect(200);
+  await staff.send(decision("remove", id)).expect(200);
+  expect(await items(peer, query)).toEqual([]);
+  await peer.send({ ...current, key: uuid() }).expect(404);
+});
+
+test("unread updates filter before paging and are removed with bookmarks", async () => {
+  const host = await actor(),
+    reader = await actor(),
+    ids = Array.from({ length: 24 }, uuid);
+  await database.campusPost.createMany({
+    data: ids.map((id, i) => ({
+      id,
+      authorId: host.account.id,
+      cooperativeId: "campus",
+      topic: "Study",
+      message: "Workshop",
+      createdAt: new Date("2026-12-20T09:00:00Z"),
+      eventAt: new Date("2026-12-21T09:00:00Z"),
+      eventRevision: i < 2 ? 0 : 1,
+    })),
+  });
+  await database.campusBookmark.createMany({
+    data: ids.map((postId) => ({ postId, accountId: reader.account.id, cooperativeId: "campus" })),
+  });
+  const q = "?view=eventUpdates";
+  const first = (await reader.get(q).expect(200)).body;
+  expect(first.items).toHaveLength(20);
+  await reader.send({ action: "readEvent", id: first.next, eventRevision: 1 }).expect(200);
+  const last = await items(reader, q + "&cursor=" + first.next);
+  expect(last).toHaveLength(2);
+  expect(new Set([...first.items, ...last].map((p) => p.id))).toEqual(new Set(ids.slice(2)));
+  await reader.send({ action: "unsave", id: last[0].id }).expect(200);
+  expect(await items(reader, q + "&cursor=" + first.next)).toHaveLength(1);
+  await reader.send({ action: "clearSaved" }).expect(200);
+  expect(await items(reader, q)).toEqual([]);
 });

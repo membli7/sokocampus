@@ -8,6 +8,7 @@ import { EventControls } from "./event-controls";
 const titles = {
   upcoming: "Upcoming events",
   saved: "Saved posts",
+  eventUpdates: "Event updates",
   review: "Reports and appeals",
   audit: "Audit trail",
   blocked: "Blocked accounts",
@@ -34,6 +35,8 @@ export function Board({ user, onPlan }) {
     [key, setKey] = useState(null);
   const buyer = user?.roles?.includes("BUYER"),
     staff = user?.roles?.includes("STAFF");
+  const updates = view === "eventUpdates";
+  const publicPosts = !view || view === "saved" || view === "upcoming" || updates;
   useEffect(() => {
     if (!buyer && !staff) return;
     const { cursor } = request;
@@ -148,7 +151,8 @@ export function Board({ user, onPlan }) {
           {
             DISCUSSION_UNAVAILABLE:
               "This discussion is unavailable. Cancel the reply or refresh the board.",
-            EVENT_CHANGED: "The event was changed in another session. Refresh before editing.",
+            EVENT_CHANGED: "The event has changed. Refresh to review the latest update.",
+            NO_EVENT_UPDATE: "This update is no longer unread. Refresh to check your list.",
             EVENT_NOT_EDITABLE:
               "Choose a different future time. Started or cancelled events cannot be changed.",
             INVALID_EVENT_TIME: "Choose a future start time in East Africa Time.",
@@ -163,6 +167,12 @@ export function Board({ user, onPlan }) {
         );
         return;
       }
+      if (action === "readEvent") {
+        note("Marked as read. The post is still saved.");
+        heading.current?.focus();
+        reload();
+        return;
+      }
       if (action === "save" || action === "unsave") {
         const saving = action === "save";
         if (view === "saved") {
@@ -171,7 +181,13 @@ export function Board({ user, onPlan }) {
         } else {
           setPosts((old) => old.map((p) => (p.id === id ? { ...p, saved: saving } : p)));
         }
-        note(saving ? "Saved to your account." : "Removed from saved posts.");
+        note(
+          saving
+            ? extra.eventRevision !== undefined
+              ? "Saved. Check Event updates for changes."
+              : "Saved to your account."
+            : "Removed from saved posts.",
+        );
         return;
       }
       if (composing) {
@@ -235,6 +251,11 @@ export function Board({ user, onPlan }) {
         {!thread && !view && !restricted && (
           <button type="button" disabled={busy} onClick={() => navigate(null, "upcoming")}>
             Upcoming events
+          </button>
+        )}
+        {buyer && !restricted && !thread && (!view || view === "saved") && (
+          <button type="button" disabled={busy} onClick={() => navigate(null, "eventUpdates")}>
+            Event updates
           </button>
         )}
         {!thread && !view && (
@@ -360,6 +381,12 @@ export function Board({ user, onPlan }) {
           </Button>
         </form>
       )}
+      {updates && !restricted && (
+        <p>
+          Latest changes to your saved events and study sessions, in post order. Marking a change as
+          read clears it across your devices. Check your planner separately to update a copy.
+        </p>
+      )}
       {view === "saved" && !restricted && (
         <>
           <p>
@@ -405,11 +432,13 @@ export function Board({ user, onPlan }) {
             ? "No matching posts."
             : thread
               ? "This discussion is no longer available."
-              : view === "upcoming"
-                ? "No upcoming activities. Choose Events on the board to organise one."
-                : view
-                  ? "No entries here yet."
-                  : "No posts here yet."}
+              : updates
+                ? "No unread changes. Save a scheduled post to follow it here."
+                : view === "upcoming"
+                  ? "No upcoming activities. Choose Events on the board to organise one."
+                  : view
+                    ? "No entries here yet."
+                    : "No posts here yet."}
         </p>
       )}
       {matches.map((p) =>
@@ -445,20 +474,35 @@ export function Board({ user, onPlan }) {
               </h3>
             )}
             <p>{p.message}</p>
-            {buyer && p.mine && p.eventAt && (!view || view === "saved" || view === "upcoming") && (
+            {buyer && p.mine && p.eventAt && publicPosts && (
               <EventControls key={p.eventRevision} post={p} busy={busy} send={send} />
             )}
             <div className="hubRow">
-              {buyer && !restricted && (!view || view === "saved" || view === "upcoming") && (
+              {buyer && updates && (
+                <Button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => send("readEvent", p.id, { eventRevision: p.eventRevision })}
+                >
+                  Mark as read
+                </Button>
+              )}
+              {buyer && !restricted && publicPosts && !updates && (
                 <button
                   type="button"
                   disabled={busy}
-                  onClick={() => send(p.saved ? "unsave" : "save", p.id)}
+                  onClick={() =>
+                    send(
+                      p.saved ? "unsave" : "save",
+                      p.id,
+                      !p.saved && p.eventAt ? { eventRevision: p.eventRevision } : {},
+                    )
+                  }
                 >
                   {p.saved ? "Remove from saved" : "Save post"}
                 </button>
               )}
-              {(!view || view === "saved" || view === "upcoming") && !thread && (
+              {publicPosts && !thread && (
                 <button type="button" disabled={busy} onClick={() => navigate(p.parentId || p.id)}>
                   View discussion
                 </button>
@@ -484,7 +528,7 @@ export function Board({ user, onPlan }) {
                   Reply publicly
                 </button>
               )}
-              {!p.cancelledAt && (!view || view === "saved" || view === "upcoming") && (
+              {!p.cancelledAt && publicPosts && (
                 <button
                   type="button"
                   onClick={() =>
@@ -500,12 +544,7 @@ export function Board({ user, onPlan }) {
               )}
             </div>
             {(view === "review" || buyer) && (
-              <SafetyActions
-                post={p}
-                view={view === "saved" || view === "upcoming" ? "" : view}
-                busy={busy}
-                send={send}
-              />
+              <SafetyActions post={p} view={publicPosts ? "" : view} busy={busy} send={send} />
             )}
           </article>
         ),

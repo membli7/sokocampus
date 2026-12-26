@@ -312,3 +312,71 @@ test("planner checks a linked event on demand and keeps local choices through ca
   await expect(button("Use board time")).toHaveCount(0);
   expect(writes).toEqual([]);
 });
+
+test("saved event updates require explicit acknowledgement of the latest revision", async ({
+  page,
+}) => {
+  const root = {
+    id: "ad17f391-4959-44b6-ab44-4e68c171466b",
+    author: "tutor",
+    topic: "Study",
+    message: "Calculus workshop",
+    eventAt: "2030-01-04T09:00:00Z",
+    eventRevision: 0,
+    createdAt: "2026-12-22T09:00:00Z",
+    mine: false,
+    saved: false,
+  };
+  const writes = [];
+  let seen = 0;
+  await page.route("**/api/v1/identity", (route) =>
+    route.fulfill({ json: { username: "student", roles: ["BUYER"], csrf: "test" } }),
+  );
+  await page.route("**/api/v1/board*", (route) => {
+    const req = route.request();
+    if (req.method() === "POST") {
+      const cmd = req.postDataJSON();
+      writes.push(cmd);
+      if (cmd.eventRevision !== root.eventRevision)
+        return route.fulfill({ status: 409, json: { code: "EVENT_CHANGED" } });
+      if (cmd.action === "save") root.saved = true;
+      if (cmd.action === "readEvent") seen = cmd.eventRevision;
+      return route.fulfill({ json: { id: root.id } });
+    }
+    const updates = new URL(req.url()).searchParams.get("view") === "eventUpdates";
+    return route.fulfill({
+      json: { items: updates && seen === root.eventRevision ? [] : [root], next: null },
+    });
+  });
+  const button = (name) => page.getByRole("button", { name, exact: true });
+  await page.goto("/campus#board");
+  await button("Save post").click();
+  await expect(page.getByText("Saved. Check Event updates for changes.")).toBeVisible();
+  expect(writes[0]).toMatchObject({ action: "save", eventRevision: 0, id: root.id });
+  await button("Event updates").press("Enter");
+  await expect(page.getByText(/No unread changes/)).toBeVisible();
+  root.eventAt = "2030-01-05T10:00:00Z";
+  root.eventRevision++;
+  await button("Refresh").click();
+  await expect(page.locator("article h3")).toContainText("Rescheduled");
+  expect(writes).toHaveLength(1);
+  root.cancelledAt = "2026-12-26T13:00:00Z";
+  root.eventRevision++;
+  await button("Mark as read").press("Enter");
+  await expect(page.getByText(/The event has changed/)).toBeVisible();
+  await button("Refresh").click();
+  await expect(page.locator("article h3")).toContainText("Cancelled");
+  await expect(button("Add to planner")).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await button("Mark as read").click();
+  await expect(page.getByText(/Marked as read/)).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Event updates" })).toBeFocused();
+  await expect(page.locator("article")).toHaveCount(0);
+  expect(writes.slice(1).map((c) => [c.action, c.eventRevision])).toEqual([
+    ["readEvent", 1],
+    ["readEvent", 2],
+  ]);
+  await button("Back to board").click();
+  await button("Saved posts").click();
+  await expect(button("Remove from saved")).toBeVisible();
+});

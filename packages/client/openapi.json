@@ -36,7 +36,7 @@
           {
             "in": "query",
             "name": "view",
-            "description": "Mutually exclusive with thread and review. Audit is staff-only. Blocked accounts and decisions belong to the current buyer. Saved posts are private to the current buyer and recheck visibility. Upcoming lists visible future activities in start order.",
+            "description": "Mutually exclusive with thread and review. Audit is staff-only. Blocked accounts and decisions belong to the current buyer. Saved posts are private to the current buyer and recheck visibility. Upcoming lists visible future activities in start order. eventUpdates lists the latest unread schedule change or cancellation per visible saved post for this buyer, newest post first.",
             "schema": {
               "type": "string",
               "enum": [
@@ -44,7 +44,8 @@
                 "decisions",
                 "audit",
                 "saved",
-                "upcoming"
+                "upcoming",
+                "eventUpdates"
               ]
             }
           }
@@ -306,7 +307,6 @@
                           "withdraw",
                           "block",
                           "unblock",
-                          "save",
                           "unsave"
                         ]
                       },
@@ -320,7 +320,7 @@
                       }
                     },
                     "additionalProperties": false,
-                    "description": "Block by visible post ID. Unblock by the ID from the caller’s blocked list. Save or unsave a post by ID for the current user."
+                    "description": "Block by visible post ID. Unblock by the ID from the caller’s blocked list. Unsave a post by ID for the current user."
                   },
                   {
                     "type": "object",
@@ -456,7 +456,8 @@
                       "action": {
                         "type": "string",
                         "enum": [
-                          "cancelEvent"
+                          "cancelEvent",
+                          "readEvent"
                         ]
                       },
                       "key": {
@@ -473,7 +474,8 @@
                         "maximum": 2147483647
                       }
                     },
-                    "additionalProperties": false
+                    "additionalProperties": false,
+                    "description": "Cancel an owned event or acknowledge the exact current revision of a privately saved event."
                   },
                   {
                     "type": "object",
@@ -511,6 +513,37 @@
                       }
                     },
                     "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "action",
+                      "key",
+                      "id"
+                    ],
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "save"
+                        ]
+                      },
+                      "key": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "id": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "eventRevision": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 2147483647
+                      }
+                    },
+                    "additionalProperties": false,
+                    "description": "Privately save a visible post. Include the displayed event revision on scheduled posts to detect stale saves. Repeated saves preserve unread changes."
                   }
                 ]
               }

@@ -51,13 +51,18 @@ pub(super) fn parse(b: &V) -> Result<shop::Parsed> {
     let post = uuid(b, "id")?;
     let mut payload = json!({"action":action,"id":post});
     let role = match action {
-        "reschedule" | "cancelEvent" => {
+        "reschedule" | "cancelEvent" | "readEvent" => {
             if action == "reschedule" {
                 fields(b, &["action", "key", "id", "eventRevision", "eventAt"])?;
                 payload["eventAt"] = json!(event_time(b)?);
             } else {
                 fields(b, &["action", "key", "id", "eventRevision"])?;
             }
+            payload["eventRevision"] = json!(num(b, "eventRevision").map_err(|_| invalid())?);
+            "BUYER"
+        }
+        "save" if b.get("eventRevision").is_some() => {
+            fields(b, &["action", "key", "id", "eventRevision"])?;
             payload["eventRevision"] = json!(num(b, "eventRevision").map_err(|_| invalid())?);
             "BUYER"
         }
@@ -120,8 +125,8 @@ async fn visible(
     post: &str,
     verified: bool,
     root_only: bool,
-) -> Result<(String, String)> {
-    let mut sql = sqlx::QueryBuilder::new("SELECT p.authorId,p.topic ");
+) -> Result<(String, String, i32)> {
+    let mut sql = sqlx::QueryBuilder::new("SELECT p.authorId,p.topic,p.eventRevision ");
     sql.push(AUDIENCE)
         .push(" AND p.id=? AND (?=0 OR p.parentId IS NULL) FOR UPDATE OF p");
     sql.build_query_as()
@@ -156,7 +161,7 @@ pub(super) async fn save(db: &mut Db, cmd: &shop::Command<'_>, b: &V, verified: 
         }
         let (parent, topic) = if action == "reply" {
             let root = uuid(b, "parentId")?;
-            let (_, topic) = visible(db, actor, root, verified, true).await?;
+            let (_, topic, _) = visible(db, actor, root, verified, true).await?;
             (Some(root), topic)
         } else {
             (None, text(b, "topic")?.to_owned())
@@ -231,14 +236,34 @@ pub(super) async fn save(db: &mut Db, cmd: &shop::Command<'_>, b: &V, verified: 
                 return Err(conflict("EVENT_NOT_EDITABLE"));
             }
         }
-        "save" => {
-            visible(db, actor, post, verified, false).await?;
-            q("INSERT INTO CampusBookmark(accountId,cooperativeId,postId) VALUES (?,'campus',?)
-               ON DUPLICATE KEY UPDATE postId=CampusBookmark.postId")
-                .bind(actor)
-                .bind(post)
-                .execute(db)
-                .await?;
+        "save" | "readEvent" => {
+            // The post lock serialises this comparison with moves and cancellations.
+            let (_, _, revision) = visible(db, actor, post, verified, false).await?;
+            if b.get("eventRevision").is_some() && num(b, "eventRevision")? != i64::from(revision) {
+                return Err(conflict("EVENT_CHANGED"));
+            }
+            if action == "save" {
+                // Repeated saves must never acknowledge an unseen change.
+                q("INSERT INTO CampusBookmark(accountId,cooperativeId,postId,seenEventRevision)
+                   VALUES (?,'campus',?,?) ON DUPLICATE KEY UPDATE postId=CampusBookmark.postId")
+                    .bind(actor)
+                    .bind(post)
+                    .bind(revision)
+                    .execute(db)
+                    .await?;
+            } else {
+                let result = q("UPDATE CampusBookmark SET seenEventRevision=?
+                    WHERE accountId=? AND cooperativeId='campus' AND postId=? AND seenEventRevision<?")
+                    .bind(revision)
+                    .bind(actor)
+                    .bind(post)
+                    .bind(revision)
+                    .execute(db)
+                    .await?;
+                if result.rows_affected() != 1 {
+                    return Err(conflict("NO_EVENT_UPDATE"));
+                }
+            }
         }
         "unsave" => {
             // Do not reveal whether a now-inaccessible target still exists.
@@ -261,7 +286,7 @@ pub(super) async fn save(db: &mut Db, cmd: &shop::Command<'_>, b: &V, verified: 
             }
         }
         "block" | "report" => {
-            let (author, _) = visible(db, actor, post, verified, false).await?;
+            let (author, _, _) = visible(db, actor, post, verified, false).await?;
             if author == actor {
                 return Err(err(404, "NOT_FOUND"));
             }
