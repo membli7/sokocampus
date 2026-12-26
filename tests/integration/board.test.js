@@ -638,7 +638,7 @@ test("topic discovery filters before paging and respects audience, blocks and mo
     cooperativeId: "campus",
     message: "Used textbook",
     topic: "Exchange",
-    createdAt: new Date("2035-01-01T09:00:00Z"),
+    createdAt: new Date("2020-01-01T09:00:00Z"),
   };
   await database.campusPost.createMany({
     data: ids.map((id, i) => ({
@@ -647,21 +647,28 @@ test("topic discovery filters before paging and respects audience, blocks and mo
       ...(i === 0 ? { listingClosedAt: fixture.createdAt } : {}),
     })),
   });
-  const newer = { ...fixture, createdAt: new Date("2035-01-02T09:00:00Z") };
+  const newer = { ...fixture, createdAt: new Date("2020-01-02T09:00:00Z") };
   await database.campusPost.createMany({
     data: Array.from({ length: 22 }, () => ({ ...newer, id: uuid(), topic: "Study" })),
   });
   await database.campusPost.create({ data: { ...newer, id: uuid(), parentId: ids[1] } });
-  const first = (await reader.get(query).expect(200)).body;
+  // Bound this page with a historical cursor so the fixtures cannot displace
+  // new posts in other suites sharing the integration database.
+  const anchor = uuid();
+  await database.campusPost.create({
+    data: { ...fixture, id: anchor, createdAt: new Date("2020-01-03T09:00:00Z") },
+  });
+  const historical = query + "&cursor=" + anchor;
+  const first = (await reader.get(historical).expect(200)).body;
   expect(first.items.map((p) => p.id)).toEqual(ids.slice(1, 21));
   const next = await items(reader, query + "&cursor=" + first.next);
   expect(next.slice(0, 2).map((p) => p.id)).toEqual(ids.slice(21));
   const block = await post(reader, { action: "block", id: ids[1] });
-  expect((await items(reader, query)).some((p) => ids.includes(p.id))).toBe(false);
+  expect((await items(reader, historical)).some((p) => ids.includes(p.id))).toBe(false);
   await reader.send({ action: "unblock", id: block }).expect(200);
   await reader.send(report(ids[1])).expect(200);
   await staff.send(decision("remove", ids[1])).expect(200);
-  expect((await items(reader, query))[0].id).toBe(ids[2]);
+  expect((await items(reader, historical))[0].id).toBe(ids[2]);
   await author.send({ action: "closeListing", id: ids[1] }).expect(404);
 });
 
