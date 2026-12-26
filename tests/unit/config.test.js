@@ -20,3 +20,10 @@ test.each([
 ])("rejects invalid settings", (overrides) => {
   expect(() => config("demo", { ...valid, ...overrides })).toThrow();
 });
+test("board access is explicit and rejects misspelled restrictions", () => {
+  expect(config("demo", valid).SOKO_BOARD_ACCESS).toBe("open");
+  expect(config("demo", { ...valid, SOKO_BOARD_ACCESS: "verified" }).SOKO_BOARD_ACCESS).toBe(
+    "verified",
+  );
+  expect(() => config("demo", { ...valid, SOKO_BOARD_ACCESS: "verify" })).toThrow();
+});

@@ -101,6 +101,11 @@ export async function manage(actor, action, username, roles = [], password = "")
           where: { accountId_cooperativeId: ids },
           data: { active: action === "resume" },
         });
+      } else if (action === "verify-board" || action === "unverify-board") {
+        await tx.membership.update({
+          where: { accountId_cooperativeId: ids },
+          data: { boardVerified: action === "verify-board" },
+        });
       } else if (action === "recover") {
         await tx.account.update({ where: { id: accountId }, data: { passwordHash } });
       } else throw Error("Invalid operation");

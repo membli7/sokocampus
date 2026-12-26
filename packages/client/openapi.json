@@ -1,6 +1,629 @@
 {
   "openapi": "3.0.0",
   "paths": {
+    "/api/v1/board": {
+      "get": {
+        "operationId": "listCampusPosts",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "in": "query",
+            "name": "review",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            },
+            "description": "Staff review of pending reports and appeals. Cannot be combined with thread or view."
+          },
+          {
+            "in": "query",
+            "name": "thread",
+            "description": "Root ID. Returns the original post once and visible replies, newest first. Cannot be combined with review.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "in": "query",
+            "name": "view",
+            "description": "Mutually exclusive with thread and review. Audit is staff-only. Blocked accounts and decisions belong to the current buyer. Saved posts are private to the current buyer and recheck visibility. Upcoming lists visible future activities in start order. eventUpdates lists the latest unread schedule change or cancellation per visible saved post for this buyer, newest post first.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "blocked",
+                "decisions",
+                "audit",
+                "saved",
+                "upcoming",
+                "eventUpdates"
+              ]
+            }
+          },
+          {
+            "name": "topic",
+            "in": "query",
+            "description": "Visible original posts in this topic, newest first. Excludes closed listings and cancelled or started activities. Only compatible with cursor.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "Study",
+                "Events",
+                "Gigs",
+                "Exchange",
+                "Lost & found"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "items",
+                    "next",
+                    "verifiedOnly"
+                  ],
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "oneOf": [
+                          {
+                            "type": "object",
+                            "required": [
+                              "id",
+                              "author",
+                              "topic",
+                              "message",
+                              "mine",
+                              "createdAt",
+                              "parentId"
+                            ],
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "author": {
+                                "type": "string"
+                              },
+                              "topic": {
+                                "type": "string"
+                              },
+                              "message": {
+                                "type": "string"
+                              },
+                              "mine": {
+                                "type": "boolean"
+                              },
+                              "createdAt": {
+                                "type": "string",
+                                "format": "date-time"
+                              },
+                              "parentId": {
+                                "type": "string",
+                                "format": "uuid",
+                                "nullable": true
+                              },
+                              "state": {
+                                "type": "string",
+                                "enum": [
+                                  "HIDDEN",
+                                  "APPEALED",
+                                  "UPHELD",
+                                  "VISIBLE",
+                                  "FLAGGED"
+                                ]
+                              },
+                              "reason": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "reportCount": {
+                                "type": "integer"
+                              },
+                              "categories": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "appeal": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "saved": {
+                                "type": "boolean",
+                                "description": "Only the current viewer's bookmark status on ordinary reads."
+                              },
+                              "eventAt": {
+                                "type": "string",
+                                "format": "date-time",
+                                "description": "Scheduled start in UTC, omitted for unscheduled posts."
+                              },
+                              "eventRevision": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 2147483647
+                              },
+                              "cancelledAt": {
+                                "type": "string",
+                                "format": "date-time",
+                                "description": "Present when the organiser cancelled the activity."
+                              },
+                              "listingClosedAt": {
+                                "type": "string",
+                                "format": "date-time",
+                                "description": "Closure time on a listing and its replies in ordinary board reads. Closed discussions are read-only."
+                              }
+                            },
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "required": [
+                              "id",
+                              "author"
+                            ],
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "author": {
+                                "type": "string"
+                              }
+                            },
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "required": [
+                              "id",
+                              "postId",
+                              "actor",
+                              "action",
+                              "previous",
+                              "outcome",
+                              "reason",
+                              "createdAt"
+                            ],
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "postId": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "actor": {
+                                "type": "string"
+                              },
+                              "action": {
+                                "type": "string"
+                              },
+                              "previous": {
+                                "type": "string"
+                              },
+                              "outcome": {
+                                "type": "string"
+                              },
+                              "reason": {
+                                "type": "string"
+                              },
+                              "createdAt": {
+                                "type": "string",
+                                "format": "date-time"
+                              }
+                            },
+                            "additionalProperties": false
+                          }
+                        ]
+                      }
+                    },
+                    "next": {
+                      "type": "string",
+                      "format": "uuid",
+                      "nullable": true
+                    },
+                    "verifiedOnly": {
+                      "type": "boolean"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Denied, invalid, throttled or unavailable"
+          }
+        }
+      },
+      "post": {
+        "operationId": "writeCampusPost",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-CSRF",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "required": [
+                      "action",
+                      "key",
+                      "topic",
+                      "message"
+                    ],
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "publish"
+                        ]
+                      },
+                      "key": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "topic": {
+                        "type": "string",
+                        "enum": [
+                          "Study",
+                          "Events",
+                          "Gigs",
+                          "Exchange",
+                          "Lost & found"
+                        ]
+                      },
+                      "message": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 600
+                      },
+                      "eventAt": {
+                        "type": "string",
+                        "format": "date-time",
+                        "description": "Optional on Study and Events roots. Future UTC minute ending in :00Z."
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "action",
+                      "key",
+                      "id"
+                    ],
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "withdraw",
+                          "block",
+                          "unblock",
+                          "unsave",
+                          "closeListing"
+                        ]
+                      },
+                      "key": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "id": {
+                        "type": "string",
+                        "format": "uuid"
+                      }
+                    },
+                    "additionalProperties": false,
+                    "description": "Block by visible post ID. Unblock by the ID from the caller’s blocked list. Unsave a post by ID for the current user. Authors can permanently close a visible Gigs, Exchange or Lost & found original post."
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "action",
+                      "key",
+                      "parentId",
+                      "message"
+                    ],
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "reply"
+                        ]
+                      },
+                      "key": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "parentId": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "message": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 600
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "action",
+                      "key",
+                      "id",
+                      "category"
+                    ],
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "report"
+                        ]
+                      },
+                      "key": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "id": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "category": {
+                        "type": "string",
+                        "enum": [
+                          "Spam",
+                          "Harassment",
+                          "Scam",
+                          "Safety",
+                          "Other"
+                        ]
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "action",
+                      "key",
+                      "id",
+                      "reason"
+                    ],
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "remove",
+                          "restore",
+                          "appeal",
+                          "reinstate",
+                          "uphold"
+                        ]
+                      },
+                      "key": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "id": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "reason": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 300
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "action",
+                      "key"
+                    ],
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "clearSaved"
+                        ]
+                      },
+                      "key": {
+                        "type": "string",
+                        "format": "uuid"
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "action",
+                      "key",
+                      "id",
+                      "eventRevision"
+                    ],
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "cancelEvent",
+                          "readEvent"
+                        ]
+                      },
+                      "key": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "id": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "eventRevision": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 2147483647
+                      }
+                    },
+                    "additionalProperties": false,
+                    "description": "Cancel an owned event or acknowledge the exact current revision of a privately saved event."
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "action",
+                      "key",
+                      "id",
+                      "eventRevision",
+                      "eventAt"
+                    ],
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "reschedule"
+                        ]
+                      },
+                      "key": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "id": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "eventRevision": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 2147483647
+                      },
+                      "eventAt": {
+                        "type": "string",
+                        "format": "date-time",
+                        "description": "Different future UTC minute ending in :00Z"
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "action",
+                      "key",
+                      "id"
+                    ],
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "save"
+                        ]
+                      },
+                      "key": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "id": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "eventRevision": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 2147483647
+                      }
+                    },
+                    "additionalProperties": false,
+                    "description": "Privately save a visible post. Include the displayed event revision on scheduled posts to detect stale saves. Repeated saves preserve unread changes."
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "required": [
+                        "id"
+                      ],
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid"
+                        }
+                      },
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "required": [
+                        "cleared"
+                      ],
+                      "properties": {
+                        "cleared": {
+                          "type": "boolean"
+                        }
+                      },
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role, membership, CSRF or independent review required"
+          },
+          "409": {
+            "description": "Already reported, changed case or conflicting retry or stale, cancelled, started or unchanged event"
+          },
+          "429": {
+            "description": "REPORT_LIMIT or TRY_LATER"
+          },
+          "default": {
+            "description": "Denied, invalid, throttled or unavailable"
+          }
+        },
+        "description": "Three distinct reports per buyer per rolling ten minutes. Reports leave posts visible. Staff dismiss (restore) or remove. Only the author may appeal a removal. A different staff member can reinstate or uphold."
+      }
+    },
     "/api/v1/shop/products": {
       "get": {
         "operationId": "CatalogueController_products",

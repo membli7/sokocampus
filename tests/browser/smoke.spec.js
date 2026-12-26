@@ -14,6 +14,8 @@ test("retry the same-origin connection check with the keyboard", async ({ page }
   await page.screenshot({ path: info.outputPath("connected.png") });
 });
 test("market comes first and account lookup can recover", async ({ page }, info) => {
+  // Parallel checkout tests publish inventory. Keep the empty-market assertion deterministic.
+  await page.route("**/api/v1/market", (route) => route.fulfill({ json: [] }));
   await page.route("**/api/v1/identity", (route) => route.abort(), { times: 1 });
   await page.goto("/");
   await expect(page.locator("#account").getByRole("alert")).toContainText("Unable to reach");

@@ -164,3 +164,114 @@ test("credential change is bound to the session owner before the account lookup"
   const result = await database.account.findUniqueOrThrow({ where: { id: target.id } });
   expect(result.passwordHash === target.passwordHash).toBe(true);
 });
+
+test("campus board scopes posts, retries and moderation to authenticated roles", async () => {
+  const board = "/api/v1/board";
+  const student = client(),
+    peer = client(),
+    moderator = client();
+  await student.http.get(board).expect(401);
+  for (const [actor, name, role] of [
+    [student, "first", "BUYER"],
+    [peer, "second", "BUYER"],
+    [moderator, "reviewer", "STAFF"],
+  ]) {
+    await manage("operator", "create", prefix + name, [role], password);
+    await actor.login(prefix + name);
+  }
+  async function write(actor, body, status = 200) {
+    const me = await actor.http.get(path).expect(200);
+    return actor.http
+      .post(board)
+      .set("Origin", "http://127.0.0.1:3100")
+      .set("X-CSRF", me.body.csrf)
+      .send({ key: crypto.randomUUID(), ...body })
+      .expect(status);
+  }
+  const post = {
+    action: "publish",
+    key: crypto.randomUUID(),
+    topic: "Study",
+    message: "Revision group",
+  };
+  await student.http.post(board).send(post).expect(403);
+  await write(student, { ...post, authorId: "other" }, 400);
+  const { id } = (await write(student, post)).body;
+  expect((await write(student, post)).body.id).toBe(id);
+  await write(student, { ...post, message: "changed" }, 409);
+  expect((await peer.http.get(board).expect(200)).body.items).toContainEqual(
+    expect.objectContaining({ id, mine: false }),
+  );
+  const discussion = board + "?thread=" + id;
+  await student.http.get(board + "?thread=bad").expect(400);
+  await moderator.http.get(discussion + "&review=1").expect(400);
+  const reply = {
+    action: "reply",
+    parentId: id,
+    key: crypto.randomUUID(),
+    message: "Meet in the library",
+  };
+  await write(peer, { ...reply, topic: "Gigs" }, 400);
+  const child = (await write(peer, reply)).body.id;
+  expect((await write(peer, reply)).body.id).toBe(child);
+  await write(student, { action: "reply", parentId: child, message: "Nested" }, 404);
+  await write(student, { action: "withdraw", id: child }, 404);
+  const read = async () => (await peer.http.get(discussion).expect(200)).body.items;
+  expect(await read()).toEqual([
+    expect.objectContaining({ id, parentId: null }),
+    expect.objectContaining({
+      id: child,
+      parentId: id,
+      mine: true,
+      topic: "Study",
+      message: reply.message,
+    }),
+  ]);
+  await write(student, { action: "report", id: child, category: "Spam" });
+  expect((await read()).map((p) => p.id)).toEqual([id, child]);
+  await write(moderator, { action: "restore", id: child, reason: "Relevant reply" });
+  await write(peer, { action: "withdraw", id }, 404);
+  await write(peer, { action: "report", id, category: "Scam" });
+  expect((await read()).map((p) => p.id)).toEqual([id, child]);
+  expect((await moderator.http.get(board + "?review=1")).body.items.some((p) => p.id === id)).toBe(
+    true,
+  );
+  await write(moderator, { action: "remove", id, reason: "Suspicious offer" });
+  expect(await read()).toEqual([]);
+  expect((await peer.http.get(board)).body.items.some((p) => p.id === child)).toBe(false);
+  await write(peer, { action: "reply", parentId: id, message: "Hidden" }, 404);
+  await peer.http.get(board + "?review=1").expect(403);
+  await write(peer, { action: "restore", id, reason: "Not staff" }, 403);
+  expect((await student.http.get(board)).body.items.some((p) => p.id === id)).toBe(false);
+  await write(student, { action: "appeal", id, reason: "Study group, no fee" });
+  const secondModerator = client();
+  await manage("operator", "create", prefix + "appeals", ["STAFF"], password);
+  await secondModerator.login(prefix + "appeals");
+  await write(secondModerator, { action: "reinstate", id, reason: "No fee" });
+  expect((await read()).map((p) => p.id)).toEqual([id, child]);
+  // Same timestamps exercise the compound key when a thread exceeds a page.
+  const author = await database.account.findUniqueOrThrow({
+    where: { username: prefix + "second" },
+  });
+  await database.campusPost.createMany({
+    data: Array.from({ length: 21 }, (_, i) => ({
+      id: crypto.randomUUID(),
+      cooperativeId: "campus",
+      authorId: author.id,
+      parentId: id,
+      createdAt: new Date("2026-01-01T12:00:00Z"),
+      message: "reply " + i,
+      topic: "Study",
+    })),
+  });
+  const first = (await peer.http.get(discussion).expect(200)).body;
+  expect(first.items[0].id).toBe(id);
+  expect(first.items).toHaveLength(20);
+  const last = (await peer.http.get(discussion + "&cursor=" + first.next).expect(200)).body;
+  expect(last.next).toBeNull();
+  expect(last.items).toHaveLength(3);
+  expect(new Set([...first.items, ...last.items].map((p) => p.id)).size).toBe(23);
+  await write(student, { action: "withdraw", id });
+  expect(await read()).toEqual([]);
+  await write(peer, { action: "reply", parentId: id, message: "Removed" }, 404);
+});

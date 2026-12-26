@@ -40,6 +40,13 @@ model Account {
 }
 
 model Membership {
+  bookmarks                     CampusBookmark[]
+  boardVerified                 Boolean          @default(false)
+  campusReports                 CampusReport[]
+  campusActions                 CampusAction[]
+  blocks                        CampusBlock[]    @relation("Blocker")
+  blockedBy                     CampusBlock[]    @relation("Blocked")
+  campusPosts                   CampusPost[]
   contributionMemberRows        Contribution[]   @relation("ContributionMember")
   contributionRecordedbyRows    Contribution[]   @relation("ContributionRecordedby")
   farmerQuoteFarmerRows         FarmerQuote[]    @relation("FarmerQuoteFarmer")
@@ -708,4 +715,92 @@ model OutboxJob {
   @@unique([cooperativeId, operation, source])
   @@index([cooperativeId, state, dueAt, id])
   @@index([cooperativeId, state, leaseUntil])
+}
+
+model CampusPost {
+  listingClosedAt DateTime? @db.DateTime(3)
+  eventRevision Int          @default(0)
+  cancelledAt   DateTime?    @db.DateTime(3)
+  eventAt       DateTime?  @db.DateTime(3)
+  bookmarks     CampusBookmark[]
+  reports       CampusReport[]
+  actions       CampusAction[]
+  parentId      String?      @db.Char(36)
+  parent        CampusPost?  @relation("Discussion", fields: [parentId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  replies       CampusPost[] @relation("Discussion")
+  id            String     @id @db.Char(36)
+  cooperativeId String     @db.VarChar(40)
+  authorId      String     @db.Char(36)
+  author        Membership @relation(fields: [authorId, cooperativeId], references: [accountId, cooperativeId])
+  topic         String     @db.VarChar(24)
+  message       String     @db.VarChar(600)
+  state         String     @default("VISIBLE") @db.VarChar(12)
+  createdAt     DateTime   @default(now()) @db.DateTime(3)
+
+  @@index([cooperativeId, state, createdAt, id])
+  @@index([authorId, cooperativeId, createdAt])
+  @@index([cooperativeId, state, eventAt, id])
+  @@index([cooperativeId, state, topic, parentId, listingClosedAt, createdAt, id], map: "CampusPost_topic_feed_idx")
+  @@index([parentId, state, createdAt, id])
+  @@unique([id, cooperativeId])
+}
+
+model CampusBookmark {
+  seenEventRevision Int @default(0)
+  accountId     String     @db.Char(36)
+  cooperativeId String     @db.VarChar(40)
+  postId        String     @db.Char(36)
+  owner         Membership @relation(fields: [accountId, cooperativeId], references: [accountId, cooperativeId], onDelete: Cascade, onUpdate: Restrict)
+  post          CampusPost @relation(fields: [postId, cooperativeId], references: [id, cooperativeId], onDelete: Cascade, onUpdate: Restrict)
+
+  @@id([accountId, cooperativeId, postId])
+  @@index([postId, cooperativeId])
+}
+
+model CampusReport {
+  postId        String     @db.Char(36)
+  reporterId    String     @db.Char(36)
+  cooperativeId String     @db.VarChar(40)
+  category      String     @db.VarChar(32)
+  createdAt     DateTime   @default(now()) @db.DateTime(3)
+  closedAt      DateTime?  @db.DateTime(3)
+  post          CampusPost @relation(fields: [postId, cooperativeId], references: [id, cooperativeId], onUpdate: Restrict)
+  reporter      Membership @relation(fields: [reporterId, cooperativeId], references: [accountId, cooperativeId], onUpdate: Restrict)
+
+  @@id([postId, reporterId])
+  @@index([postId, cooperativeId, closedAt])
+  @@index([reporterId, cooperativeId, createdAt])
+  @@index([cooperativeId, closedAt, postId])
+}
+
+model CampusBlock {
+  id            String     @id @db.Char(36)
+  cooperativeId String     @db.VarChar(40)
+  blockerId     String     @db.Char(36)
+  blockedId     String     @db.Char(36)
+  blocker       Membership @relation("Blocker", fields: [blockerId, cooperativeId], references: [accountId, cooperativeId], onUpdate: Restrict)
+  blocked       Membership @relation("Blocked", fields: [blockedId, cooperativeId], references: [accountId, cooperativeId], onUpdate: Restrict)
+
+  @@unique([blockerId, cooperativeId, blockedId])
+  @@index([blockedId, cooperativeId, blockerId])
+  @@index([blockerId, cooperativeId, id])
+}
+
+model CampusAction {
+  sequence      BigInt     @id @default(autoincrement())
+  id            String     @unique @db.Char(36)
+  cooperativeId String     @db.VarChar(40)
+  postId        String     @db.Char(36)
+  actorId       String     @db.Char(36)
+  action        String     @db.VarChar(16)
+  reason        String     @db.VarChar(300)
+  previous      String     @db.VarChar(12)
+  outcome       String     @db.VarChar(12)
+  createdAt     DateTime   @default(now()) @db.DateTime(3)
+  post          CampusPost @relation(fields: [postId, cooperativeId], references: [id, cooperativeId], onUpdate: Restrict)
+  actor         Membership @relation(fields: [actorId, cooperativeId], references: [accountId, cooperativeId], onUpdate: Restrict)
+
+  @@index([postId, cooperativeId, sequence])
+  @@index([actorId, cooperativeId])
+  @@index([cooperativeId, sequence])
 }

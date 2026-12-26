@@ -1,0 +1,729 @@
+import "./environment.js";
+import { database, digest, manage, token } from "@soko/db";
+import request from "supertest";
+import { createApi } from "../support/api.js";
+
+const board = "/api/v1/board";
+const uuid = () => crypto.randomUUID();
+let api;
+beforeAll(async () => {
+  api = await createApi();
+});
+afterAll(async () => {
+  await api.app.close();
+  await database.$disconnect();
+});
+
+// Independent cookie jars and sessions, including parallel sessions of one account.
+async function session(account, server = api) {
+  const raw = token();
+  await database.session.create({
+    data: { accountId: account.id, digest: digest(raw), expiresAt: new Date(Date.now() + 300000) },
+  });
+  const http = request.agent(server.app.getHttpServer());
+  const cookie = "soko=" + raw;
+  const {
+    body: { csrf },
+  } = await http.get("/api/v1/identity").set("Cookie", cookie).expect(200);
+  return {
+    account,
+    get: (query = "") => http.get(board + query).set("Cookie", cookie),
+    send: (body) =>
+      http
+        .post(board)
+        .set("Cookie", cookie)
+        .set("Origin", "http://127.0.0.1:3100")
+        .set("X-CSRF", csrf)
+        .send({ key: uuid(), ...body }),
+  };
+}
+async function actor(roles = ["BUYER"], server = api) {
+  const account = await database.account.create({
+    data: {
+      username: "case-" + token().slice(0, 16),
+      passwordHash: "disabled",
+      memberships: {
+        create: {
+          cooperative: { connectOrCreate: { where: { id: "campus" }, create: { id: "campus" } } },
+          grants: { create: roles.map((role) => ({ role })) },
+        },
+      },
+    },
+  });
+  return session(account, server);
+}
+const publish = (message = "Maths revision") => ({ action: "publish", topic: "Study", message });
+const report = (id) => ({ action: "report", category: "Scam", id });
+const decision = (action, id, reason = "Reviewed the offer") => ({ action, id, reason });
+async function post(user, body = publish()) {
+  return (await user.send(body).expect(200)).body.id;
+}
+async function items(user, query = "") {
+  return (await user.get(query).expect(200).expect("Cache-Control", "no-store")).body.items;
+}
+const thread = (id) => "?thread=" + id;
+const outcomes = async (...requests) => (await Promise.all(requests)).map((r) => r.status).sort();
+
+test("deduplicates and throttles reports across sessions independently of publishing", async () => {
+  const author = await actor(),
+    first = await actor(),
+    second = await session(first.account),
+    peer = await actor(),
+    staff = await actor(["STAFF"]);
+  const ids = [];
+  for (let i = 0; i < 5; i++) ids.push(await post(author));
+  const [id, b, c, d] = ids;
+  await author.send(report(id)).expect(404);
+  await first.send({ ...report(id), reporterId: peer.account.id }).expect(400);
+  await first.send({ ...report(id), category: "" }).expect(400);
+  const command = { ...report(id), key: uuid() };
+  expect(await outcomes(first.send(command), second.send(command))).toEqual([200, 200]);
+  await first.send({ ...command, category: "Safety" }).expect(409);
+  await first.send(report(id)).expect(409);
+  await peer.send(report(id)).expect(200);
+  expect(await items(staff, "?review=1")).toContainEqual(
+    expect.objectContaining({ id, reportCount: 2, categories: "Scam" }),
+  );
+  const [ordinary] = await items(peer, thread(id));
+  expect(ordinary.id).toBe(id);
+  for (const key of ["reportCount", "categories", "reason", "reporterId", "state"])
+    expect(ordinary).not.toHaveProperty(key);
+  await staff.send(decision("restore", id)).expect(200);
+  await first.send(report(id)).expect(409);
+  expect(await database.campusReport.count({ where: { postId: id, closedAt: null } })).toBe(0);
+  await first.send(report(b)).expect(200);
+  expect(await outcomes(first.send(report(c)), second.send(report(d)))).toEqual([200, 429]);
+  await first.send(command).expect(200);
+  expect(await database.campusReport.count({ where: { reporterId: first.account.id } })).toBe(3);
+  await first.send(publish()).expect(200);
+  await database.campusReport.updateMany({
+    where: { reporterId: first.account.id },
+    data: { createdAt: new Date(Date.now() - 601000) },
+  });
+  await first.send(report(ids[4])).expect(200);
+  await author.send(publish()).expect(429);
+});
+
+test("block prevents feed, thread, report and reply access both ways, including indirect replies", async () => {
+  const owner = await actor(),
+    peer = await actor(),
+    other = await actor();
+  const root = await post(owner),
+    theirs = await post(peer);
+  const child = await post(other, { action: "reply", parentId: root, message: "Meet at noon" });
+  const reply = await post(owner, { action: "reply", parentId: theirs, message: "At the library" });
+  await owner.send({ action: "block", id: root }).expect(404);
+  const block = await post(peer, { action: "block", id: root });
+  expect(await items(peer, thread(root))).toEqual([]);
+  expect((await items(peer)).some((p) => [child, root, reply].includes(p.id))).toBe(false);
+  expect(await items(owner, thread(theirs))).toEqual([]);
+  expect((await items(other, thread(root))).map((p) => p.id)).toEqual([root, child]);
+  for (const [user, id] of [
+    [peer, root],
+    [owner, theirs],
+    [peer, child],
+    [peer, reply],
+  ]) {
+    await user.send(report(id)).expect(404);
+    await user.send({ action: "reply", parentId: id, message: "hidden" }).expect(404);
+  }
+  expect(await items(peer, "?view=blocked")).toEqual([
+    { id: block, author: owner.account.username },
+  ]);
+  expect(await items(owner, "?view=blocked")).toEqual([]);
+  await owner.send({ action: "unblock", id: block }).expect(404);
+  await peer.send({ action: "unblock", id: block }).expect(200);
+  expect(await items(peer, thread(root))).toHaveLength(2);
+});
+
+test("only independent staff decide reports and appeals, with private ordered audit and one final outcome", async () => {
+  const author = await actor(["BUYER", "STAFF"]),
+    peer = await actor(["BUYER", "STAFF"]),
+    outsider = await actor(),
+    mod = await actor(["STAFF"]),
+    reviewer = await actor(["STAFF"]);
+  const id = await post(author);
+  await outsider.get("?view=audit").expect(403);
+  await outsider.get("?review=1").expect(403);
+  await mod.get("?view=blocked").expect(403);
+  await mod.get("?review=1&view=audit").expect(400);
+  await mod.send(decision("remove", id)).expect(409);
+  await peer.send(report(id)).expect(200);
+  await author.send(decision("remove", id)).expect(404);
+  await peer.send(decision("restore", id)).expect(403);
+  await mod.send(decision("remove", id, "   ")).expect(400);
+  const remove = { ...decision("remove", id, "False offer"), key: uuid() };
+  await mod.send(remove).expect(200);
+  await mod.send(remove).expect(200);
+  await reviewer.send(decision("restore", id)).expect(409);
+  expect(await items(outsider, thread(id))).toEqual([]);
+  expect(await items(outsider, "?view=decisions")).toEqual([]);
+  expect(await items(author, "?view=decisions")).toContainEqual(
+    expect.objectContaining({ id, state: "HIDDEN", reason: "False offer" }),
+  );
+  const appeal = decision("appeal", id, "No payment involved");
+  await outsider.send(appeal).expect(404);
+  await author.send(appeal).expect(200);
+  await author.send(appeal).expect(409);
+  await mod.send(decision("reinstate", id)).expect(403);
+  expect(await items(reviewer, "?review=1")).toContainEqual(
+    expect.objectContaining({ id, appeal: appeal.reason }),
+  );
+  const another = await actor(["STAFF"]);
+  expect(
+    await outcomes(reviewer.send(decision("uphold", id)), another.send(decision("uphold", id))),
+  ).toEqual([200, 409]);
+  await author.send(appeal).expect(409);
+  const audit = (await items(mod, "?view=audit")).filter((e) => e.postId === id);
+  expect(audit.map((e) => [e.action, e.previous, e.outcome])).toEqual([
+    ["uphold", "APPEALED", "UPHELD"],
+    ["appeal", "HIDDEN", "APPEALED"],
+    ["remove", "VISIBLE", "HIDDEN"],
+  ]);
+  expect(audit[2]).toMatchObject({ actor: mod.account.username, reason: remove.reason });
+  await author.send({ action: "withdraw", id }).expect(200);
+  expect(await database.campusPost.findUnique({ where: { id } })).toMatchObject({
+    state: "REMOVED",
+    message: "",
+  });
+  await reviewer.send(decision("reinstate", id)).expect(409);
+});
+
+test("verified mode requires trusted campus verification, revokes sessions and filters old threads", async () => {
+  const previous = process.env.SOKO_BOARD_ACCESS;
+  process.env.SOKO_BOARD_ACCESS = "verified";
+  const strict = await createApi();
+  if (previous === undefined) delete process.env.SOKO_BOARD_ACCESS;
+  else process.env.SOKO_BOARD_ACCESS = previous;
+  try {
+    const owner = await actor(),
+      unverified = await actor(["BUYER"], strict);
+    const legacy = await post(owner);
+    await unverified.get().expect(403);
+    await unverified.get("?view=saved").expect(403);
+    await unverified.get("?view=eventUpdates").expect(403);
+    await unverified.get("?topic=Study").expect(403);
+    await unverified.send({ action: "closeListing", id: legacy }).expect(403);
+    await unverified.send({ action: "readEvent", id: legacy, eventRevision: 1 }).expect(403);
+    await unverified.send({ action: "save", id: legacy }).expect(403);
+    await unverified.send(publish()).expect(403);
+    await unverified.send({ ...publish(), boardVerified: true }).expect(400);
+    await unverified.send(report(legacy)).expect(403);
+    await manage("registrar", "verify-board", unverified.account.username);
+    await unverified.get().expect(401);
+    const student = await session(unverified.account, strict);
+    expect(await items(student, thread(legacy))).toEqual([]);
+    await student.send(report(legacy)).expect(404);
+    await student.send({ action: "save", id: legacy }).expect(404);
+    await student.send({ action: "reply", parentId: legacy, message: "Hi" }).expect(404);
+    const id = await post(student);
+    expect(await items(student, thread(id))).toHaveLength(1);
+    await manage("registrar", "unverify-board", student.account.username);
+    await student.get().expect(401);
+    const revoked = await session(student.account, strict);
+    await revoked.get().expect(403);
+    expect(
+      await database.identityAudit.count({ where: { subject: student.account.username } }),
+    ).toBe(2);
+  } finally {
+    await strict.app.close();
+  }
+});
+
+test("legacy flags stay quarantined and a foreign cooperative never enters campus queues", async () => {
+  const staff = await actor(["STAFF"]),
+    writer = await actor(),
+    peer = await actor();
+  const foreign = "other-" + token().slice(0, 10);
+  await database.membership.create({
+    data: {
+      account: { connect: { id: writer.account.id } },
+      cooperative: { create: { id: foreign } },
+      active: true,
+      boardVerified: true,
+    },
+  });
+  const [legacy, away, hidden] = [uuid(), uuid(), uuid()];
+  await database.campusPost.createMany({
+    data: [
+      { id: legacy, cooperativeId: "campus", state: "FLAGGED" },
+      { id: away, cooperativeId: foreign, state: "VISIBLE" },
+      { id: hidden, cooperativeId: foreign, state: "FLAGGED" },
+    ].map((p) => ({ ...p, authorId: writer.account.id, message: "Old workshop", topic: "Study" })),
+  });
+  expect(await items(peer, thread(legacy))).toEqual([]);
+  expect(await items(peer, thread(away))).toEqual([]);
+  await peer.send(report(away)).expect(404);
+  await peer.send({ action: "save", id: away }).expect(404);
+  await peer.send({ action: "block", id: away }).expect(404);
+  await staff.send(decision("remove", hidden)).expect(404);
+  const queue = await items(staff, "?review=1");
+  expect(queue.some((p) => p.id === hidden)).toBe(false);
+  expect(queue).toContainEqual(
+    expect.objectContaining({ id: legacy, state: "FLAGGED", reportCount: 0 }),
+  );
+  await staff.send(decision("restore", legacy)).expect(200);
+  expect(await items(peer, thread(legacy))).toHaveLength(1);
+  await manage("registrar", "suspend", writer.account.username);
+  expect(await items(peer, thread(legacy))).toEqual([]);
+  await peer.send(report(legacy)).expect(404);
+});
+
+test("staff can page audit entries with tied timestamps without exposing withdrawn text", async () => {
+  const staff = await actor(["STAFF"]),
+    writer = await actor();
+  const ids = Array.from({ length: 22 }, uuid);
+  await database.campusPost.createMany({
+    data: ids.map((id) => ({
+      id,
+      cooperativeId: "campus",
+      authorId: writer.account.id,
+      topic: "Study",
+      message: "Private draft",
+      state: "REMOVED",
+    })),
+  });
+  await database.campusAction.createMany({
+    data: ids.map((postId) => ({
+      id: uuid(),
+      cooperativeId: "campus",
+      actorId: writer.account.id,
+      postId,
+      action: "withdraw",
+      reason: "Withdrawn by author",
+      previous: "VISIBLE",
+      outcome: "REMOVED",
+      createdAt: new Date("2026-12-20T09:00:00Z"),
+    })),
+  });
+  const first = (await staff.get("?view=audit").expect(200)).body;
+  expect(first.items).toHaveLength(20);
+  const second = await items(staff, "?view=audit&cursor=" + first.next);
+  const rows = [...first.items, ...second].slice(0, 22);
+  expect(new Set(rows.map((e) => e.postId))).toEqual(new Set(ids));
+  expect(JSON.stringify(rows)).not.toContain("Private draft");
+});
+
+test("bookmarks follow the viewer across sessions and never override moderation or a block", async () => {
+  const owner = await actor(),
+    reader = await actor(),
+    second = await session(reader.account),
+    peer = await actor(),
+    staff = await actor(["STAFF"]);
+  const id = await post(owner),
+    child = await post(peer, { action: "reply", parentId: id, message: "See you there" });
+  const save = { action: "save", id },
+    query = "?view=saved";
+  await staff.get(query).expect(403);
+  await staff.send(save).expect(403);
+  await reader.get(query + "&thread=" + id).expect(400);
+  await reader.send({ ...save, accountId: peer.account.id }).expect(400);
+  expect(await outcomes(reader.send(save), second.send(save))).toEqual([200, 200]);
+  const [saved] = await items(second, query);
+  expect(saved).toMatchObject({ id, saved: true });
+  for (const field of ["reason", "state", "reportCount", "accountId"])
+    expect(saved).not.toHaveProperty(field);
+  expect(await items(owner, query)).toEqual([]);
+  expect((await items(owner, thread(id)))[0].saved).toBe(false);
+  await peer.send({ action: "unsave", id }).expect(200);
+  await reader.send({ action: "save", id: child }).expect(200);
+  expect(await items(second, query)).toHaveLength(2);
+  const block = await post(owner, { action: "block", id: await post(reader) });
+  expect(await items(second, query)).toEqual([]);
+  await reader.send({ action: "save", id: child }).expect(404);
+  await owner.send({ action: "unblock", id: block }).expect(200);
+  expect(await items(second, query)).toHaveLength(2);
+  await peer.send(report(id)).expect(200);
+  await staff.send(decision("remove", id)).expect(200);
+  expect(await items(reader, query)).toEqual([]);
+  await reader.send(save).expect(404);
+  await reader.send({ action: "clearSaved", accountId: peer.account.id }).expect(400);
+  await second.send({ action: "clearSaved" }).expect(200);
+  expect(await database.campusBookmark.count({ where: { accountId: reader.account.id } })).toBe(0);
+});
+
+test("saved posts page without duplicates and clearing one account leaves another intact", async () => {
+  const owner = await actor(),
+    reader = await actor(),
+    peer = await actor();
+  const ids = Array.from({ length: 22 }, uuid);
+  await database.campusPost.createMany({
+    data: ids.map((id) => ({
+      id,
+      authorId: owner.account.id,
+      cooperativeId: "campus",
+      topic: "Gigs",
+      message: "Tutoring",
+      createdAt: new Date("2026-12-22T10:00:00Z"),
+    })),
+  });
+  await database.campusBookmark.createMany({
+    data: ids.map((postId) => ({ postId, accountId: reader.account.id, cooperativeId: "campus" })),
+  });
+  await peer.send({ action: "save", id: ids[0] }).expect(200);
+  const query = "?view=saved";
+  const first = (await reader.get(query).expect(200)).body;
+  expect(first.items).toHaveLength(20);
+  const last = await items(reader, query + "&cursor=" + first.next);
+  expect(last).toHaveLength(2);
+  expect(new Set([...first.items, ...last].map((p) => p.id))).toEqual(new Set(ids));
+  await reader.send({ action: "clearSaved" }).expect(200);
+  expect(await items(reader, query)).toEqual([]);
+  expect(await items(peer, query)).toHaveLength(1);
+  await peer.send({ action: "unsave", id: ids[0] }).expect(200);
+  expect(await items(peer, query)).toEqual([]);
+});
+
+test("upcoming activities enforce time, scope, visibility and replay across accounts", async () => {
+  const author = await actor(),
+    reader = await actor(),
+    moderator = await actor(["STAFF"]);
+  const future = (minutes) =>
+    new Date((Math.floor(Date.now() / 60000) + minutes) * 60000)
+      .toISOString()
+      .replace(".000Z", "Z");
+  const query = "?view=upcoming";
+  const sessionPost = { ...publish(), topic: "Events", eventAt: future(90), key: uuid() };
+  for (const eventAt of [future(-10), "2027-02-29T09:00:00Z", "2099-01-01T10:00:31Z", null]) {
+    await author.send({ ...sessionPost, eventAt }).expect(400);
+  }
+  await author.send({ ...sessionPost, topic: "Exchange" }).expect(400);
+  const later = await post(author, sessionPost);
+  expect(await post(author, sessionPost)).toBe(later);
+  await author.send({ ...sessionPost, eventAt: future(120) }).expect(409);
+  const start = future(50);
+  const sooner = await post(author, { ...publish(), eventAt: start });
+  const normal = await post(author);
+  await reader
+    .send({ action: "reply", parentId: later, message: "Hi", eventAt: start })
+    .expect(400);
+  await reader.get(query + "&thread=" + later).expect(400);
+  const ids = async () =>
+    (await items(reader, query))
+      .map((p) => p.id)
+      .filter((id) => [normal, sooner, later].includes(id));
+  expect(await ids()).toEqual([sooner, later]);
+  expect((await items(reader, thread(sooner)))[0].eventAt).toBe(start);
+  const block = await post(reader, { action: "block", id: later });
+  expect(await ids()).toEqual([]);
+  await reader.send({ action: "unblock", id: block }).expect(200);
+  await reader.send(report(later)).expect(200);
+  await moderator.send(decision("remove", later)).expect(200);
+  expect(await ids()).toEqual([sooner]);
+  await database.campusPost.update({
+    where: { id: sooner },
+    data: { eventAt: new Date("2020-01-01T12:00:00Z") },
+  });
+  expect(await ids()).toEqual([]);
+  expect(await items(reader, thread(sooner))).toHaveLength(1);
+  await author.send({ action: "withdraw", id: sooner }).expect(200);
+  expect(
+    (await database.campusPost.findUniqueOrThrow({ where: { id: sooner } })).eventAt,
+  ).toBeNull();
+});
+
+test("activities with equal start times paginate exactly once in stable order", async () => {
+  const author = await actor(),
+    reader = await actor(),
+    ids = Array.from({ length: 22 }, uuid).sort();
+  const eventAt = new Date(Date.now() + 86400000);
+  await database.campusPost.createMany({
+    data: ids.map((id) => ({
+      id,
+      authorId: author.account.id,
+      cooperativeId: "campus",
+      topic: "Study",
+      message: "Workshop",
+      eventAt,
+    })),
+  });
+  try {
+    const query = "?view=upcoming";
+    const first = (await reader.get(query).expect(200)).body;
+    expect(first.items).toHaveLength(20);
+    const second = await items(reader, query + "&cursor=" + first.next);
+    expect([...first.items, ...second].map((p) => p.id).filter((id) => ids.includes(id))).toEqual(
+      ids,
+    );
+  } finally {
+    await database.campusPost.deleteMany({
+      where: { id: { in: ids }, authorId: author.account.id },
+    });
+  }
+});
+
+test("organiser edits are revision guarded, replayable and visible to readers who saved the event", async () => {
+  const organiser = await actor(),
+    other = await session(organiser.account),
+    reader = await actor();
+  const start = (minutes) =>
+    new Date((Math.floor(Date.now() / 60000) + minutes) * 60000)
+      .toISOString()
+      .replace(".000Z", "Z");
+  const original = start(60);
+  const id = await post(organiser, { ...publish(), eventAt: original });
+  await reader.send({ action: "save", id }).expect(200);
+  const cancel = { action: "cancelEvent", id, eventRevision: 0 };
+  const move = { ...cancel, action: "reschedule", eventAt: start(90) };
+  await reader.send(move).expect(404);
+  await reader.send(cancel).expect(404);
+  await organiser.send({ ...cancel, authorId: reader.account.id }).expect(400);
+  await organiser.send({ ...cancel, eventAt: start(100) }).expect(400);
+  for (const eventRevision of [-1, 0.5, "0", undefined]) {
+    await organiser.send({ ...move, eventRevision }).expect(400);
+  }
+  await organiser.send({ ...move, eventAt: "2030-02-31T12:00:00Z" }).expect(400);
+  await organiser.send({ ...move, eventAt: start(-10) }).expect(409);
+  await organiser.send({ ...move, eventAt: original }).expect(409);
+  const a = { ...move, key: uuid() },
+    b = { ...move, key: uuid(), eventAt: start(120) };
+  expect(await outcomes(organiser.send(a), other.send(b))).toEqual([200, 409]);
+  const [changed] = await items(reader, "?view=saved");
+  expect(changed).toMatchObject({ id, eventRevision: 1 });
+  expect([a.eventAt, b.eventAt]).toContain(changed.eventAt);
+  const winner = changed.eventAt === a.eventAt ? a : b;
+  await organiser.send(winner).expect(200);
+  await organiser.send(cancel).expect(409);
+  const stop = { ...cancel, key: uuid(), eventRevision: 1 };
+  await other.send(stop).expect(200);
+  await organiser.send(stop).expect(200);
+  await organiser.send(winner).expect(200);
+  await other.send({ ...move, eventRevision: 2, eventAt: start(200) }).expect(409);
+  await organiser.send({ ...cancel, eventRevision: 2 }).expect(409);
+  for (const query of [thread(id), "?view=saved"]) {
+    expect((await items(reader, query))[0]).toMatchObject({
+      id,
+      eventRevision: 2,
+      eventAt: winner.eventAt,
+      cancelledAt: expect.any(String),
+    });
+  }
+  expect((await items(reader, "?view=upcoming")).map((p) => p.id)).not.toContain(id);
+});
+
+test("event controls reject unscheduled posts, replies, started and moderated events", async () => {
+  const author = await actor(),
+    reader = await actor(),
+    moderator = await actor(["STAFF"]);
+  const cancel = (id) => author.send({ action: "cancelEvent", id, eventRevision: 0 });
+  const normal = await post(author);
+  const reply = await post(author, {
+    action: "reply",
+    parentId: normal,
+    message: "Meet at the library",
+  });
+  await cancel(normal).expect(404);
+  await cancel(reply).expect(404);
+  const eventAt = new Date((Math.floor(Date.now() / 60000) + 60) * 60000)
+    .toISOString()
+    .replace(".000Z", "Z");
+  const started = await post(author, { ...publish(), eventAt });
+  await database.campusPost.update({
+    where: { id: started },
+    data: { eventAt: new Date("2020-01-01T12:00:00Z") },
+  });
+  await cancel(started).expect(409);
+  const hidden = await post(author, { ...publish(), eventAt });
+  await reader.send(report(hidden)).expect(200);
+  await moderator.send(decision("remove", hidden)).expect(200);
+  await cancel(hidden).expect(404);
+});
+
+test("saved changes are private across accounts and stale acknowledgements cannot hide a cancellation", async () => {
+  const host = await actor(),
+    reader = await actor(),
+    device = await session(reader.account),
+    peer = await actor(),
+    staff = await actor(["STAFF"]);
+  const start = (m) =>
+    new Date((Math.floor(Date.now() / 60000) + m) * 60000).toISOString().replace(".000Z", "Z");
+  const id = await post(host, { ...publish(), eventAt: start(60) });
+  const query = "?view=eventUpdates",
+    save = { action: "save", id, eventRevision: 0 };
+  const read = { action: "readEvent", id, eventRevision: 1, key: uuid() };
+  await staff.get(query).expect(403);
+  await staff.send(read).expect(403);
+  await reader.get(query + "&thread=" + id).expect(400);
+  await reader.send(save).expect(200);
+  expect(await items(device, query)).toEqual([]);
+  await host.send({ action: "reschedule", id, eventRevision: 0, eventAt: start(120) }).expect(200);
+  await peer.send(save).expect(409);
+  await peer.send(read).expect(409);
+  await peer.send({ ...save, eventRevision: 1 }).expect(200);
+  expect(await items(peer, query)).toEqual([]);
+  await reader.send({ action: "save", id }).expect(200);
+  const [change] = await items(device, query);
+  expect(change).toMatchObject({ id, eventRevision: 1, saved: true });
+  for (const k of ["seenEventRevision", "accountId", "reason", "state"])
+    expect(change).not.toHaveProperty(k);
+  await device.send({ ...read, accountId: peer.account.id }).expect(400);
+  await reader.send({ action: "readEvent", id }).expect(400);
+  expect(await outcomes(reader.send(read), device.send(read))).toEqual([200, 200]);
+  expect(await items(device, query)).toEqual([]);
+  expect((await items(device, "?view=saved"))[0].id).toBe(id);
+  await host.send({ action: "cancelEvent", id, eventRevision: 1 }).expect(200);
+  await reader.send(read).expect(200);
+  await device.send({ ...read, key: uuid() }).expect(409);
+  const current = { ...read, key: uuid(), eventRevision: 2 };
+  expect((await items(reader, query))[0]).toMatchObject({
+    id,
+    eventRevision: 2,
+    cancelledAt: expect.any(String),
+  });
+  await device.send(current).expect(200);
+  expect(await items(reader, query)).toEqual([]);
+  expect(await items(host, query)).toEqual([]);
+  expect(await items(peer, query)).toHaveLength(1);
+  const block = await post(peer, { action: "block", id });
+  expect(await items(peer, query)).toEqual([]);
+  await peer.send({ ...current, key: uuid() }).expect(404);
+  await peer.send({ action: "unblock", id: block }).expect(200);
+  expect(await items(peer, query)).toHaveLength(1);
+  await peer.send(report(id)).expect(200);
+  await staff.send(decision("remove", id)).expect(200);
+  expect(await items(peer, query)).toEqual([]);
+  await peer.send({ ...current, key: uuid() }).expect(404);
+});
+
+test("unread updates filter before paging and are removed with bookmarks", async () => {
+  const host = await actor(),
+    reader = await actor(),
+    ids = Array.from({ length: 24 }, uuid);
+  await database.campusPost.createMany({
+    data: ids.map((id, i) => ({
+      id,
+      authorId: host.account.id,
+      cooperativeId: "campus",
+      topic: "Study",
+      message: "Workshop",
+      createdAt: new Date("2026-12-20T09:00:00Z"),
+      eventAt: new Date("2026-12-21T09:00:00Z"),
+      eventRevision: i < 2 ? 0 : 1,
+    })),
+  });
+  await database.campusBookmark.createMany({
+    data: ids.map((postId) => ({ postId, accountId: reader.account.id, cooperativeId: "campus" })),
+  });
+  const q = "?view=eventUpdates";
+  const first = (await reader.get(q).expect(200)).body;
+  expect(first.items).toHaveLength(20);
+  await reader.send({ action: "readEvent", id: first.next, eventRevision: 1 }).expect(200);
+  const last = await items(reader, q + "&cursor=" + first.next);
+  expect(last).toHaveLength(2);
+  expect(new Set([...first.items, ...last].map((p) => p.id))).toEqual(new Set(ids.slice(2)));
+  await reader.send({ action: "unsave", id: last[0].id }).expect(200);
+  expect(await items(reader, q + "&cursor=" + first.next)).toHaveLength(1);
+  await reader.send({ action: "clearSaved" }).expect(200);
+  expect(await items(reader, q)).toEqual([]);
+});
+
+test("topic discovery filters before paging and respects audience, blocks and moderation", async () => {
+  const author = await actor(),
+    reader = await actor(),
+    staff = await actor(["STAFF"]);
+  const ids = Array.from({ length: 23 }, uuid).sort().reverse();
+  const query = "?topic=Exchange";
+  for (const invalid of [
+    "?topic=Other",
+    "?topic=",
+    "?topic=Study&topic=Events",
+    query + "&view=saved",
+    query + "&review=1",
+    query + "&thread=" + ids[0],
+  ])
+    await reader.get(invalid).expect(400);
+  // Newer unrelated posts and a same-topic reply must not consume the first page.
+  const fixture = {
+    authorId: author.account.id,
+    cooperativeId: "campus",
+    message: "Used textbook",
+    topic: "Exchange",
+    createdAt: new Date("2035-01-01T09:00:00Z"),
+  };
+  await database.campusPost.createMany({
+    data: ids.map((id, i) => ({
+      ...fixture,
+      id,
+      ...(i === 0 ? { listingClosedAt: fixture.createdAt } : {}),
+    })),
+  });
+  const newer = { ...fixture, createdAt: new Date("2035-01-02T09:00:00Z") };
+  await database.campusPost.createMany({
+    data: Array.from({ length: 22 }, () => ({ ...newer, id: uuid(), topic: "Study" })),
+  });
+  await database.campusPost.create({ data: { ...newer, id: uuid(), parentId: ids[1] } });
+  const first = (await reader.get(query).expect(200)).body;
+  expect(first.items.map((p) => p.id)).toEqual(ids.slice(1, 21));
+  const next = await items(reader, query + "&cursor=" + first.next);
+  expect(next.slice(0, 2).map((p) => p.id)).toEqual(ids.slice(21));
+  const block = await post(reader, { action: "block", id: ids[1] });
+  expect((await items(reader, query)).some((p) => ids.includes(p.id))).toBe(false);
+  await reader.send({ action: "unblock", id: block }).expect(200);
+  await reader.send(report(ids[1])).expect(200);
+  await staff.send(decision("remove", ids[1])).expect(200);
+  expect((await items(reader, query))[0].id).toBe(ids[2]);
+  await author.send({ action: "closeListing", id: ids[1] }).expect(404);
+});
+
+test("only the listing author can close a visible root and replies remain readable but locked", async () => {
+  const owner = await actor(),
+    other = await session(owner.account),
+    peer = await actor(),
+    staff = await actor(["STAFF"]);
+  const id = await post(owner, { ...publish("Tutor needed"), topic: "Gigs" });
+  const reply = { action: "reply", parentId: id, message: "Is this available?" };
+  const child = await post(peer, reply);
+  const close = { action: "closeListing", id, key: uuid() };
+  await peer.send({ action: "save", id }).expect(200);
+  await peer.send({ action: "save", id: child }).expect(200);
+  await peer.send({ ...close, id: child }).expect(404);
+  await peer.send(close).expect(404);
+  await staff.send(close).expect(403);
+  await peer.send({ ...close, authorId: owner.account.id }).expect(400);
+  await owner.send({ ...close, listingClosedAt: new Date().toISOString() }).expect(400);
+  expect((await items(peer, "?topic=Gigs")).map((p) => p.id)).toContain(id);
+  expect(await outcomes(owner.send(close), other.send(close))).toEqual([200, 200]);
+  await owner.send({ ...close, key: uuid() }).expect(404);
+  await peer.send(reply).expect(404);
+  expect((await items(peer, "?topic=Gigs")).map((p) => p.id)).not.toContain(id);
+  for (const q of [thread(id), "?view=saved"]) {
+    const rows = await items(peer, q);
+    expect(rows).toHaveLength(2);
+    expect(rows[0].listingClosedAt).toEqual(expect.any(String));
+    expect(rows[1].listingClosedAt).toBe(rows[0].listingClosedAt);
+  }
+  await peer.send(report(id)).expect(200);
+  const study = await post(owner);
+  await owner.send({ action: "closeListing", id: study }).expect(404);
+  for (const topic of ["Exchange", "Lost & found"]) {
+    const listing = await post(owner, { ...publish(), topic });
+    expect(
+      await outcomes(
+        owner.send({ action: "closeListing", id: listing }),
+        other.send({ action: "closeListing", id: listing }),
+      ),
+    ).toEqual([200, 404]);
+  }
+});
+
+test("scheduled topic results omit cancelled and started events but keep announcements", async () => {
+  const author = await actor(),
+    reader = await actor();
+  const eventAt = new Date((Math.floor(Date.now() / 60000) + 60) * 60000)
+    .toISOString()
+    .replace(".000Z", "Z");
+  const announcement = await post(author, { ...publish(), topic: "Events" });
+  const scheduled = await post(author, { ...publish(), topic: "Events", eventAt });
+  const started = await post(author, { ...publish(), topic: "Events", eventAt });
+  await database.campusPost.update({
+    where: { id: started },
+    data: { eventAt: new Date("2020-01-01T10:00:00Z") },
+  });
+  const list = async () =>
+    (await items(reader, "?topic=Events"))
+      .map((p) => p.id)
+      .filter((id) => [started, scheduled, announcement].includes(id));
+  expect((await list()).sort()).toEqual([announcement, scheduled].sort());
+  await author.send({ action: "cancelEvent", id: scheduled, eventRevision: 0 }).expect(200);
+  expect(await list()).toEqual([announcement]);
+});
