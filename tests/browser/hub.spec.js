@@ -153,3 +153,60 @@ test("private saves support keyboard access, planning and clearing with confirma
   await expect(page.getByText("Saved posts cleared.")).toBeVisible();
   expect(actions).toEqual(["save", "unsave", "save", "clearSaved"]);
 });
+
+test("an event published in EAT carries its time into the planner on a device abroad", async ({
+  browser,
+}, info) => {
+  const context = await browser.newContext({
+    timezoneId: "America/New_York",
+    viewport: info.project.use.viewport,
+    baseURL: info.project.use.baseURL,
+  });
+  try {
+    const page = await context.newPage();
+    const events = [];
+    await page.route("**/api/v1/identity", (route) =>
+      route.fulfill({ json: { username: "organiser", roles: ["BUYER"], csrf: "test" } }),
+    );
+    await page.route("**/api/v1/board*", (route) => {
+      const req = route.request();
+      if (req.method() === "POST") {
+        const data = req.postDataJSON();
+        events.push({
+          ...data,
+          id: data.key,
+          author: "organiser",
+          mine: true,
+          createdAt: "2026-12-23T09:00:00Z",
+        });
+        return route.fulfill({ json: { id: data.key } });
+      }
+      return route.fulfill({
+        json: {
+          items: new URL(req.url()).searchParams.get("view") === "upcoming" ? events : [],
+          next: null,
+        },
+      });
+    });
+    await page.goto("/campus#board");
+    await page.getByRole("combobox", { name: "Topic" }).selectOption("Events");
+    await page.getByLabel(/Start time/).fill("2030-01-04T01:30");
+    await page.locator("textarea").fill("Film club screening");
+    await page.getByRole("button", { name: "Publish post" }).click();
+    await expect(page.getByText("Published", { exact: true })).toBeVisible();
+    expect(events[0].eventAt).toBe("2030-01-03T22:30:00Z");
+    await page.getByRole("button", { name: "Upcoming events" }).click();
+    await expect(page.locator("article time")).toHaveAttribute("datetime", events[0].eventAt);
+    await expect(page.locator("article time")).toContainText("EAT");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true,
+    );
+    await page.getByRole("button", { name: "Add to planner" }).click();
+    await expect(page.locator("input[name=when]")).toHaveValue("2030-01-04T01:30");
+    await expect(page.getByPlaceholder("e.g. Submit database assignment")).toHaveValue(
+      "Film club screening",
+    );
+  } finally {
+    await context.close();
+  }
+});

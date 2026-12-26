@@ -59,3 +59,11 @@ export function classTimes(when, weeks) {
     new Date(start + i * 604800000).toISOString().slice(0, 16),
   );
 }
+
+// datetime-local represents the campus wall clock, even on a traveller's device.
+export function eventUTC(local) {
+  return new Date(local + ":00+03:00").toISOString().replace(".000Z", "Z");
+}
+export function eventEAT(utc) {
+  return new Date(Date.parse(utc) + 3 * 3600000).toISOString().slice(0, 16);
+}

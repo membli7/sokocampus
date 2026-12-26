@@ -718,6 +718,7 @@ model OutboxJob {
 }
 
 model CampusPost {
+  eventAt       DateTime?  @db.DateTime(3)
   bookmarks     CampusBookmark[]
   reports       CampusReport[]
   actions       CampusAction[]
@@ -735,6 +736,7 @@ model CampusPost {
 
   @@index([cooperativeId, state, createdAt, id])
   @@index([authorId, cooperativeId, createdAt])
+  @@index([cooperativeId, state, eventAt, id])
   @@index([parentId, state, createdAt, id])
   @@unique([id, cooperativeId])
 }

@@ -57,6 +57,7 @@ export default function Hub() {
   const [user, setUser] = useState(null),
     [tab, open] = useState("planner"),
     [data, set] = useState(blank),
+    [plannedTime, setPlannedTime] = useState(""),
     [title, edit] = useState(""),
     [date, today] = useState(""),
     [error, warn] = useState(""),
@@ -69,6 +70,7 @@ export default function Hub() {
     change();
     window.addEventListener("hashchange", change);
     today(dateInKenya());
+    setPlannedTime(dateInKenya() + "T09:00");
     try {
       const stored = localStorage.getItem(storage);
       if (stored) {
@@ -156,7 +158,8 @@ export default function Hub() {
               <Board
                 key={user?.username}
                 user={user}
-                onPlan={(v) => {
+                onPlan={(v, time) => {
+                  setPlannedTime(time || dateInKenya() + "T09:00");
                   edit(v);
                   location.hash = "planner";
                 }}
@@ -196,6 +199,7 @@ export default function Hub() {
                       })
                     ) {
                       edit("");
+                      setPlannedTime(dateInKenya() + "T09:00");
                       weeks.value = "1";
                     }
                   }}
@@ -219,8 +223,8 @@ export default function Hub() {
                         type="datetime-local"
                         min="2000-01-01T00:00"
                         max="2100-12-31T23:59"
-                        defaultValue={date ? date + "T09:00" : ""}
-                        key={date}
+                        value={plannedTime ?? ""}
+                        onChange={(e) => setPlannedTime(e.target.value)}
                       />
                     </label>
                     <label>

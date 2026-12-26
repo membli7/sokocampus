@@ -61,3 +61,13 @@ The API accepts save and unsave with a post ID and clearSaved without a target. 
 Apply 202612220004_bookmarks after the moderation migration and regenerate Prisma before starting the API. For rollback, revert the client and API together and retain the additive table. No existing posts or saved device data are migrated.
 
 The local production web build, Prisma validation, generated client check, 32 JavaScript tests and eight browser cases passed with simulated board responses. The branch workflow runs real multi-account tests in tests/integration/board.test.js and tests/browser/moderation.spec.js. Check that workflow before release. Next, verify query performance on a large disposable feed, review retry record retention and check device installation.
+
+## Upcoming events · 26 December 2026
+
+Under Campus board choose Events and enter a start time in East Africa Time. Study posts can also have a start time. Choose Upcoming events to see visible scheduled posts in start order. Save a post, open its discussion or use Add to planner to review the prefilled date and title before saving. The planner entry is a personal copy. It does not track changes, cancellations or moderation. Its calendar export uses the existing one-hour duration. Refresh the board for current visibility and times.
+
+The publish command accepts eventAt as a canonical UTC minute on Events and Study roots. The API keeps compatibility with undated announcements. Past times, invalid dates, seconds, replies and other topics cannot schedule an activity. GET /api/v1/board?view=upcoming checks the database clock and the same membership, block, verification and moderation rules as the feed. Started events leave Upcoming but remain in normal board history until withdrawn or hidden.
+
+Apply 202612260001_campus_events after the bookmark migration, then regenerate Prisma. Existing posts remain undated. To roll back, stop scheduled publishing and revert the client and API together, retaining the additive column. Older readers omit start times.
+
+Local verification passed the production web build, Prisma validation, contract check, 33 Jest tests and ten phone and desktop browser cases with simulated responses. The new tests include a UTC date boundary and a browser in a different time zone. The cloud integration suite checks the real database clock, replay, blocked authors, removal and pagination with tied starts. Check the latest branch workflow for the result. Next steps include cancellation notices and event duration before treating planner copies as live schedules.

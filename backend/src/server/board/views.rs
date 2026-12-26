@@ -13,7 +13,7 @@ pub(in crate::server) async fn list(
         match (k.as_str(), v.as_str()) {
             ("cursor", _) => (),
             ("review", "1") if view.is_none() => view = Some("review"),
-            ("view", name @ ("audit" | "blocked" | "decisions" | "saved")) if view.is_none() => {
+            ("view", name @ ("audit" | "blocked" | "decisions" | "saved" | "upcoming")) if view.is_none() => {
                 view = Some(name)
             }
             ("thread", s) if thread.is_none() && s.len() == 36 && Uuid::parse_str(s).is_ok() => {
@@ -100,7 +100,8 @@ async fn posts(
         }
         _ => AUDIENCE,
     };
-    let ordinary = view.is_none() || view == Some("saved");
+    let upcoming = view == Some("upcoming");
+    let ordinary = view.is_none() || view == Some("saved") || upcoming;
     let detail = if ordinary {
         ", (SELECT bm.postId FROM CampusBookmark bm
            WHERE bm.accountId=? AND bm.cooperativeId=p.cooperativeId AND bm.postId=p.id)"
@@ -121,15 +122,25 @@ async fn posts(
     };
     let mut sql=sqlx::QueryBuilder::new("SELECT p.id,p.topic,p.message,(SELECT username FROM Account WHERE id=p.authorId),p.authorId,
         DATE_FORMAT(p.createdAt,'%Y-%m-%dT%H:%i:%sZ'),p.parentId,p.state ");
-    sql.push(detail).push(evidence).push(scope);
+    sql.push(detail)
+        .push(evidence)
+        .push(",DATE_FORMAT(p.eventAt,'%Y-%m-%dT%H:%i:%sZ') AS event_start ")
+        .push(scope);
     if view == Some("saved") {
         sql.push(" AND EXISTS (SELECT 1 FROM CampusBookmark b WHERE b.accountId=?
                   AND b.cooperativeId=p.cooperativeId AND b.postId=p.id)");
     }
-    sql.push("
+    if upcoming {
+        sql.push(" AND p.parentId IS NULL AND p.eventAt>UTC_TIMESTAMP(3)
+            AND (? IS NULL OR (p.eventAt,p.id)>(SELECT eventAt,id FROM CampusPost
+              WHERE cooperativeId='campus' AND id=?))
+            ORDER BY p.eventAt,p.id LIMIT 21");
+    } else {
+        sql.push("
         AND (? IS NULL OR p.parentId=? OR (p.id=? AND p.parentId IS NULL AND ? IS NULL))
         AND (? IS NULL OR (p.createdAt,p.id)<(SELECT createdAt,id FROM CampusPost WHERE cooperativeId='campus' AND id=?))
         ORDER BY (p.id=?) DESC,p.createdAt DESC,p.id DESC LIMIT 21");
+    }
     let query = match view {
         Some("review") => sql.build(),
         Some("decisions") => sql.build().bind(actor),
@@ -138,21 +149,27 @@ async fn posts(
             if view == Some("saved") { feed.bind(actor) } else { feed }
         }
     };
-    let rows = query
-        .bind(thread)
-        .bind(thread)
-        .bind(thread)
-        .bind(cursor)
-        .bind(cursor)
-        .bind(cursor)
-        .bind(thread)
-        .fetch_all(db)
-        .await?;
+    let query = if upcoming {
+        query.bind(cursor).bind(cursor)
+    } else {
+        query
+            .bind(thread)
+            .bind(thread)
+            .bind(thread)
+            .bind(cursor)
+            .bind(cursor)
+            .bind(cursor)
+            .bind(thread)
+    };
+    let rows = query.fetch_all(db).await?;
     let mut items = vec![];
     for row in rows {
         let s = |i: usize| row.get::<String, _>(i);
         let parent: Option<String> = row.try_get(6)?;
         let mut item = json!({"parentId":parent,"id":s(0),"topic":s(1),"message":s(2),"author":s(3),"mine":s(4)==actor,"createdAt":s(5)});
+        if let Some(start) = row.try_get::<Option<String>, _>("event_start")? {
+            item["eventAt"] = json!(start);
+        }
         if ordinary {
             item["saved"] = json!(row.try_get::<Option<String>, _>(8)?.is_some());
         } else {

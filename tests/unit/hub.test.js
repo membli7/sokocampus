@@ -1,5 +1,7 @@
 import {
   classTimes,
+  eventEAT,
+  eventUTC,
   agenda,
   calendar,
   dateInKenya,
@@ -37,4 +39,12 @@ test("grade targets handle rounding and unreachable goals", () => {
 test("weekly classes keep their local hour across a new year", () => {
   expect(classTimes("2026-12-28T08:00", 2)).toEqual(["2026-12-28T08:00", "2027-01-04T08:00"]);
   expect(() => classTimes("2026-12-28T08:00", 17)).toThrow(RangeError);
+});
+test("a scheduled activity crosses the UTC date boundary without changing its campus date", () => {
+  const local = "2028-03-01T01:30";
+  expect(eventUTC(local)).toBe("2028-02-29T22:30:00Z");
+  expect(eventEAT(eventUTC(local))).toBe(local);
+  expect(calendar({ id: "study", title: "Group", when: eventEAT(eventUTC(local)) })).toContain(
+    "DTSTART:20280229T223000Z",
+  );
 });

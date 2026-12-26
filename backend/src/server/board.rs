@@ -18,7 +18,7 @@ pub(super) fn parse(b: &V) -> Result<shop::Parsed> {
                 json!({"action":action,"parentId":uuid(b,"parentId")?,"message":message}),
             ));
         }
-        fields(b, &["action", "key", "topic", "message"])?;
+        fields(b, &["action", "key", "topic", "message", "eventAt"])?;
         let topic = text(b, "topic")?;
         if !matches!(
             topic,
@@ -26,11 +26,18 @@ pub(super) fn parse(b: &V) -> Result<shop::Parsed> {
         ) {
             return Err(invalid());
         }
-        return Ok((
-            "board",
-            "BUYER",
-            json!({"action":action,"topic":topic,"message":message}),
-        ));
+        let mut payload = json!({"action":action,"topic":topic,"message":message});
+        if b.get("eventAt").is_some() {
+            let start = text(b, "eventAt")?;
+            if !matches!(topic, "Events" | "Study")
+                || !crate::pickup::minute(start)
+                || start >= "2100-12-31T21:00:00Z"
+            {
+                return Err(err(400, "INVALID_EVENT_TIME"));
+            }
+            payload["eventAt"] = json!(start);
+        }
+        return Ok(("board", "BUYER", payload));
     }
     if action == "clearSaved" {
         fields(b, &["action", "key"])?;
@@ -140,9 +147,24 @@ pub(super) async fn save(db: &mut Db, cmd: &shop::Command<'_>, b: &V, verified: 
             (None, text(b, "topic")?.to_owned())
         };
         let post = id();
-        q("INSERT INTO CampusPost(id,cooperativeId,authorId,topic,message,parentId) VALUES (?,'campus',?,?,?,?)")
-            .bind(&post).bind(actor).bind(topic).bind(text(b, "message")?).bind(parent)
-            .execute(db).await?;
+        // Validate against the database clock only on new writes. A replay
+        // after the start still returns the original command result.
+        let start = b["eventAt"].as_str().map(|s| s[..19].replace('T', " "));
+        let inserted = q("INSERT INTO CampusPost(id,cooperativeId,authorId,topic,message,parentId,eventAt)
+            SELECT ?,'campus',?,?,?,?,? WHERE ? IS NULL OR CAST(? AS DATETIME)>UTC_TIMESTAMP(3)")
+            .bind(&post)
+            .bind(actor)
+            .bind(topic)
+            .bind(text(b, "message")?)
+            .bind(parent)
+            .bind(start.as_deref())
+            .bind(start.as_deref())
+            .bind(start.as_deref())
+            .execute(db)
+            .await?;
+        if inserted.rows_affected() != 1 {
+            return Err(err(400, "INVALID_EVENT_TIME"));
+        }
         return Ok(json!({"id":post}));
     }
     if action == "clearSaved" {
@@ -277,8 +299,8 @@ async fn decide(db: &mut Db, actor: &str, post: &str, action: &str, b: &V) -> Re
             }
         }
     }
-    q("UPDATE CampusPost SET state=?,message=IF(?='REMOVED','',message) WHERE id=? AND cooperativeId='campus'")
-        .bind(outcome).bind(outcome).bind(post).execute(&mut *db).await?;
+    q("UPDATE CampusPost SET state=?,message=IF(?='REMOVED','',message),eventAt=IF(?='REMOVED',NULL,eventAt) WHERE id=? AND cooperativeId='campus'")
+        .bind(outcome).bind(outcome).bind(outcome).bind(post).execute(&mut *db).await?;
     if pending {
         q("UPDATE CampusReport SET closedAt=UTC_TIMESTAMP(3) WHERE postId=? AND cooperativeId='campus' AND closedAt IS NULL")
             .bind(post).execute(&mut *db).await?;

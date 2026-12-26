@@ -36,14 +36,15 @@
           {
             "in": "query",
             "name": "view",
-            "description": "Mutually exclusive with thread and review. Audit is staff-only. Blocked accounts and decisions belong to the current buyer. Saved posts are private to the current buyer and recheck visibility.",
+            "description": "Mutually exclusive with thread and review. Audit is staff-only. Blocked accounts and decisions belong to the current buyer. Saved posts are private to the current buyer and recheck visibility. Upcoming lists visible future activities in start order.",
             "schema": {
               "type": "string",
               "enum": [
                 "blocked",
                 "decisions",
                 "audit",
-                "saved"
+                "saved",
+                "upcoming"
               ]
             }
           }
@@ -130,6 +131,11 @@
                               "saved": {
                                 "type": "boolean",
                                 "description": "Only the current viewer's bookmark status on ordinary reads."
+                              },
+                              "eventAt": {
+                                "type": "string",
+                                "format": "date-time",
+                                "description": "Scheduled start in UTC, omitted for unscheduled posts."
                               }
                             },
                             "additionalProperties": false
@@ -267,6 +273,11 @@
                         "type": "string",
                         "minLength": 1,
                         "maxLength": 600
+                      },
+                      "eventAt": {
+                        "type": "string",
+                        "format": "date-time",
+                        "description": "Optional on Study and Events roots. Future UTC minute ending in :00Z."
                       }
                     },
                     "additionalProperties": false

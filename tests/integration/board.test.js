@@ -369,3 +369,81 @@ test("saved posts page without duplicates and clearing one account leaves anothe
   await peer.send({ action: "unsave", id: ids[0] }).expect(200);
   expect(await items(peer, query)).toEqual([]);
 });
+
+test("upcoming activities enforce time, scope, visibility and replay across accounts", async () => {
+  const author = await actor(),
+    reader = await actor(),
+    moderator = await actor(["STAFF"]);
+  const future = (minutes) =>
+    new Date((Math.floor(Date.now() / 60000) + minutes) * 60000)
+      .toISOString()
+      .replace(".000Z", "Z");
+  const query = "?view=upcoming";
+  const sessionPost = { ...publish(), topic: "Events", eventAt: future(90), key: uuid() };
+  for (const eventAt of [future(-10), "2027-02-29T09:00:00Z", "2099-01-01T10:00:31Z", null]) {
+    await author.send({ ...sessionPost, eventAt }).expect(400);
+  }
+  await author.send({ ...sessionPost, topic: "Exchange" }).expect(400);
+  const later = await post(author, sessionPost);
+  expect(await post(author, sessionPost)).toBe(later);
+  await author.send({ ...sessionPost, eventAt: future(120) }).expect(409);
+  const start = future(50);
+  const sooner = await post(author, { ...publish(), eventAt: start });
+  const normal = await post(author);
+  await reader
+    .send({ action: "reply", parentId: later, message: "Hi", eventAt: start })
+    .expect(400);
+  await reader.get(query + "&thread=" + later).expect(400);
+  const ids = async () =>
+    (await items(reader, query))
+      .map((p) => p.id)
+      .filter((id) => [normal, sooner, later].includes(id));
+  expect(await ids()).toEqual([sooner, later]);
+  expect((await items(reader, thread(sooner)))[0].eventAt).toBe(start);
+  const block = await post(reader, { action: "block", id: later });
+  expect(await ids()).toEqual([]);
+  await reader.send({ action: "unblock", id: block }).expect(200);
+  await reader.send(report(later)).expect(200);
+  await moderator.send(decision("remove", later)).expect(200);
+  expect(await ids()).toEqual([sooner]);
+  await database.campusPost.update({
+    where: { id: sooner },
+    data: { eventAt: new Date("2020-01-01T12:00:00Z") },
+  });
+  expect(await ids()).toEqual([]);
+  expect(await items(reader, thread(sooner))).toHaveLength(1);
+  await author.send({ action: "withdraw", id: sooner }).expect(200);
+  expect(
+    (await database.campusPost.findUniqueOrThrow({ where: { id: sooner } })).eventAt,
+  ).toBeNull();
+});
+
+test("activities with equal start times paginate exactly once in stable order", async () => {
+  const author = await actor(),
+    reader = await actor(),
+    ids = Array.from({ length: 22 }, uuid).sort();
+  const eventAt = new Date(Date.now() + 86400000);
+  await database.campusPost.createMany({
+    data: ids.map((id) => ({
+      id,
+      authorId: author.account.id,
+      cooperativeId: "campus",
+      topic: "Study",
+      message: "Workshop",
+      eventAt,
+    })),
+  });
+  try {
+    const query = "?view=upcoming";
+    const first = (await reader.get(query).expect(200)).body;
+    expect(first.items).toHaveLength(20);
+    const second = await items(reader, query + "&cursor=" + first.next);
+    expect([...first.items, ...second].map((p) => p.id).filter((id) => ids.includes(id))).toEqual(
+      ids,
+    );
+  } finally {
+    await database.campusPost.deleteMany({
+      where: { id: { in: ids }, authorId: author.account.id },
+    });
+  }
+});

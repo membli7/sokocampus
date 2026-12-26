@@ -3,7 +3,9 @@ import { useRef, useState, useEffect } from "react";
 import { api } from "@soko/client";
 import { Button } from "@soko/ui";
 import { SafetyActions, AuditEvent } from "./moderation";
+import { eventUTC, eventEAT } from "./tools";
 const titles = {
+  upcoming: "Upcoming events",
   saved: "Saved posts",
   review: "Reports and appeals",
   audit: "Audit trail",
@@ -21,6 +23,7 @@ export function Board({ user, onPlan }) {
   const [view, setView] = useState(""),
     [posts, setPosts] = useState([]),
     [next, setNext] = useState(null),
+    [start, setStart] = useState(""),
     [topic, choose] = useState("Study"),
     [message, edit] = useState(""),
     [search, filter] = useState(""),
@@ -79,12 +82,13 @@ export function Board({ user, onPlan }) {
     page({ cursor: null });
   }
   function clearDraft() {
+    setStart("");
     edit("");
     setReply(null);
     setKey(null);
   }
   function navigate(root, destination = "") {
-    if (message.trim() && !confirm("Discard your current draft?")) return;
+    if ((start || message.trim()) && !confirm("Discard your current draft?")) return;
     clearDraft();
     setThread(root);
     setPosts([]);
@@ -130,7 +134,11 @@ export function Board({ user, onPlan }) {
               ? { id, ...extra }
               : action === "reply"
                 ? { parentId: reply.root, message: message.trim() }
-                : { topic, message: message.trim() }),
+                : {
+                    topic,
+                    message: message.trim(),
+                    ...(start ? { eventAt: eventUTC(start) } : {}),
+                  }),
         },
         signal: AbortSignal.timeout(10000),
       });
@@ -139,6 +147,7 @@ export function Board({ user, onPlan }) {
           {
             DISCUSSION_UNAVAILABLE:
               "This discussion is unavailable. Cancel the reply or refresh the board.",
+            INVALID_EVENT_TIME: "Choose a future start time in East Africa Time.",
             TRY_LATER: "Posting too quickly. Wait a minute.",
             REPORT_LIMIT: "You can report three posts in ten minutes. Please try again later.",
             ALREADY_REPORTED: "You already reported this post.",
@@ -217,6 +226,11 @@ export function Board({ user, onPlan }) {
             Back to board
           </button>
         )}
+        {!thread && !view && !restricted && (
+          <button type="button" disabled={busy} onClick={() => navigate(null, "upcoming")}>
+            Upcoming events
+          </button>
+        )}
         {!thread && !view && (
           <>
             {buyer && !restricted && (
@@ -282,6 +296,7 @@ export function Board({ user, onPlan }) {
                 disabled={busy}
                 value={topic}
                 onChange={(e) => {
+                  if (!["Study", "Events"].includes(e.target.value)) setStart("");
                   choose(e.target.value);
                   setKey(null);
                 }}
@@ -290,6 +305,24 @@ export function Board({ user, onPlan }) {
                   <option key={t}>{t}</option>
                 ))}
               </select>
+            </label>
+          )}
+          {!reply && ["Study", "Events"].includes(topic) && (
+            <label>
+              Start time (EAT){topic === "Study" ? " · optional" : ""}
+              <input
+                type="datetime-local"
+                required={topic === "Events"}
+                min="2000-01-01T00:00"
+                max="2100-12-31T23:59"
+                disabled={busy}
+                value={start}
+                onChange={(e) => {
+                  setStart(e.target.value);
+                  setKey(null);
+                }}
+              />
+              <small>Scheduled posts appear in Upcoming events until they start.</small>
             </label>
           )}
           <label>
@@ -366,9 +399,11 @@ export function Board({ user, onPlan }) {
             ? "No matching posts."
             : thread
               ? "This discussion is no longer available."
-              : view
-                ? "No entries here yet."
-                : "No posts here yet."}
+              : view === "upcoming"
+                ? "No upcoming activities. Choose Events on the board to organise one."
+                : view
+                  ? "No entries here yet."
+                  : "No posts here yet."}
         </p>
       )}
       {matches.map((p) =>
@@ -390,9 +425,21 @@ export function Board({ user, onPlan }) {
               {p.topic} · @{p.author} ·{" "}
               {new Date(p.createdAt).toLocaleString("en-KE", { timeZone: "Africa/Nairobi" })} EAT
             </small>
+            {p.eventAt && (
+              <h3>
+                <time dateTime={p.eventAt}>
+                  {new Date(p.eventAt).toLocaleString("en-KE", {
+                    timeZone: "Africa/Nairobi",
+                    dateStyle: "medium",
+                    timeStyle: "short",
+                  })}{" "}
+                  EAT
+                </time>
+              </h3>
+            )}
             <p>{p.message}</p>
             <div className="hubRow">
-              {buyer && !restricted && (!view || view === "saved") && (
+              {buyer && !restricted && (!view || view === "saved" || view === "upcoming") && (
                 <button
                   type="button"
                   disabled={busy}
@@ -401,7 +448,7 @@ export function Board({ user, onPlan }) {
                   {p.saved ? "Remove from saved" : "Save post"}
                 </button>
               )}
-              {(!view || view === "saved") && !thread && (
+              {(!view || view === "saved" || view === "upcoming") && !thread && (
                 <button type="button" disabled={busy} onClick={() => navigate(p.parentId || p.id)}>
                   View discussion
                 </button>
@@ -412,10 +459,11 @@ export function Board({ user, onPlan }) {
                   type="button"
                   onClick={() => {
                     if (
-                      message.trim() &&
+                      (start || message.trim()) &&
                       !confirm("Replace your current draft with a public reply?")
                     )
                       return;
+                    setStart("");
                     setReply({ root: p.parentId || p.id, author: p.author, topic: p.topic });
                     setKey(null);
                     edit("@" + p.author + " ");
@@ -426,14 +474,24 @@ export function Board({ user, onPlan }) {
                   Reply publicly
                 </button>
               )}
-              {(!view || view === "saved") && (
-                <button type="button" onClick={() => onPlan(p.message.slice(0, 100))}>
+              {(!view || view === "saved" || view === "upcoming") && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onPlan(p.message.slice(0, 100), p.eventAt ? eventEAT(p.eventAt) : "")
+                  }
+                >
                   Add to planner
                 </button>
               )}
             </div>
             {(view === "review" || buyer) && (
-              <SafetyActions post={p} view={view === "saved" ? "" : view} busy={busy} send={send} />
+              <SafetyActions
+                post={p}
+                view={view === "saved" || view === "upcoming" ? "" : view}
+                busy={busy}
+                send={send}
+              />
             )}
           </article>
         ),
