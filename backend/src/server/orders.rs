@@ -206,21 +206,29 @@ pub(super) async fn refund(
 }
 
 // Resolve the pause in the same snapshot as the buyer's order. Keep staff evidence private.
-const PAUSED: &str = "CAST(EXISTS(
+macro_rules! with_pickup_pause {
+    ($before:literal, $after:literal) => {
+        concat!(
+            $before,
+            "CAST(EXISTS(
     SELECT 1 FROM OrderLine l
     JOIN Allocation a ON a.cooperativeId=l.cooperativeId AND a.lineId=l.id
     JOIN Batch b ON b.cooperativeId=a.cooperativeId AND b.id=a.batchId
     WHERE l.cooperativeId=o.cooperativeId AND l.orderId=o.id
     AND a.state='RESERVED' AND b.blocked=1
-) AS SIGNED)";
+) AS SIGNED)",
+            $after
+        )
+    };
+}
 
 pub(super) async fn list(db: &mut Db, buyer: &str, cursor: Option<&str>) -> Result<V> {
-    let rows = q(&format!("SELECT o.id,o.state,CAST(o.total AS CHAR),
+    let rows = q(with_pickup_pause!("SELECT o.id,o.state,CAST(o.total AS CHAR),
     DATE_FORMAT(o.createdAt,'%Y-%m-%dT%H:%i:%s.%fZ'),
     DATE_FORMAT(s.startsAt,'%Y-%m-%dT%H:%i:%sZ'),DATE_FORMAT(s.endsAt,'%Y-%m-%dT%H:%i:%sZ'),
     r.id,CAST(f.amount AS CHAR),
     CAST(n.id IS NOT NULL AND o.state IN ('PAID','PACKING','READY')
-         AND UTC_TIMESTAMP(3)>=s.startsAt AND UTC_TIMESTAMP(3)<s.endsAt AS SIGNED),{PAUSED}
+         AND UTC_TIMESTAMP(3)>=s.startsAt AND UTC_TIMESTAMP(3)<s.endsAt AS SIGNED),", "
     FROM CustomerOrder o JOIN PickupSlot s ON s.cooperativeId=o.cooperativeId AND s.id=o.slotId
     LEFT JOIN OutboxJob n ON n.cooperativeId=o.cooperativeId AND n.source=o.id
         AND n.operation='pickup-open' AND n.state='DONE'
@@ -259,11 +267,11 @@ pub(super) async fn receipt(
     show: bool,
     key: &[u8; 32],
 ) -> Result<V> {
-    let r = q(&format!("SELECT o.id,o.state,CAST(o.total AS CHAR),r.id,p.reference,
+    let r = q(with_pickup_pause!("SELECT o.id,o.state,CAST(o.total AS CHAR),r.id,p.reference,
     DATE_FORMAT(r.createdAt,'%Y-%m-%dT%H:%i:%s.%fZ'),
     DATE_FORMAT(s.startsAt,'%Y-%m-%dT%H:%i:%sZ'),DATE_FORMAT(s.endsAt,'%Y-%m-%dT%H:%i:%sZ'),
     IF(?,r.encryptedCode,NULL),
-    CAST(f.amount AS CHAR),f.reference,{PAUSED},
+    CAST(f.amount AS CHAR),f.reference,", ",
     CAST(r.invalidatedAt IS NULL AND o.state IN ('PAID','PACKING','READY')
         AND f.id IS NULL AS SIGNED)
     FROM CustomerOrder o JOIN PickupSlot s ON s.cooperativeId=o.cooperativeId AND s.id=o.slotId
