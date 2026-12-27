@@ -285,6 +285,7 @@
 .hub .sharedQuestion .hubRow {
   margin-top: 12px;
 }
+.hub .planLength summary,
 .hub .sharedQuestion summary {
   cursor: pointer;
   min-height: 44px;

@@ -198,7 +198,7 @@ test("buyer recovers, pays and refunds, then collects a second order", async ({
     const paid = await db.customerOrder.findFirstOrThrow({
       where: { ...scope, slotId: slot.id, state: "PAID" },
     });
-    await db.pickupSlot.update({
+    const activeSlot = await db.pickupSlot.update({
       where: key(slot.id),
       data: { startsAt: new Date(Date.now() - 60000), endsAt: new Date(Date.now() + 3540000) },
     });
@@ -243,7 +243,15 @@ test("buyer recovers, pays and refunds, then collects a second order", async ({
       const ordersPage = page.url();
       await page.goto("/campus#planner");
       const pickups = page.getByRole("region", { name: "Market pickups" });
+      await expect(pickups).toBeVisible();
+      // Plan a class starting 30 minutes before the real buyer's window, in EAT.
+      const classStart = new Date(activeSlot.startsAt.getTime() + (180 - 30) * 60000);
+      await page.getByLabel("Class, event or deadline").fill("Chemistry tutorial");
+      await page.getByLabel("Date and time (EAT)").fill(classStart.toISOString().slice(0, 16));
+      await page.getByLabel("Duration (minutes)").fill("60");
+      await page.getByRole("button", { name: "Add to planner" }).click();
       await pickups.getByText("Check my pickups").click();
+      await expect(pickups.getByText(/Chemistry tutorial/)).toBeVisible();
       await expect(pickups.getByText(/Ready for pickup · Arrival recorded/)).toBeVisible();
       await pickups.screenshot({ path: info.outputPath("planner-ready.png") });
       await page.goto(ordersPage);

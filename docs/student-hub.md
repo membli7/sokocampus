@@ -2,7 +2,7 @@
 
 Open Student hub from the market menu or visit /campus. Use fictional data. The app manifest starts here and includes shortcuts to the board, study room and market. Installation on physical devices remains unverified. Loading the app requires connectivity.
 
-- My planner supports one-off tasks and up to 16 weekly classes in East Africa Time, completion, deletion and one-hour calendar exports. The timer runs while this page is open.
+- My planner supports one-off tasks and up to 16 weekly classes in East Africa Time, optional durations, completion, deletion and calendar exports. The timer runs while this page is open.
 - Study room offers personal flashcards, practice with saved campus posts and weighted grade targets. Mastering a personal card removes it from the local queue.
 - Plans and personal cards are temporary until the device storage checkbox is enabled. This is browser-wide storage shared across sign-ins. Disable it to erase the saved copy. Do not store sensitive details.
 - Campus board shows public usernames and supports manual refresh and search over loaded results. Replies prefill an editable mention. View discussion opens the original and its replies. Replying to a reply stays in the same discussion. There is no private messaging.
@@ -64,7 +64,7 @@ The local production web build, Prisma validation, generated client check, 32 Ja
 
 ## Upcoming events · 26 December 2026
 
-Under Campus board choose Events and enter a start time in East Africa Time. Study posts can also have a start time. Choose Upcoming events to see visible scheduled posts in start order. Save a post, open its discussion or use Add to planner to review the prefilled date and title before saving. The planner entry is a personal copy. New single entries can check for changes on request as described below. Its calendar export uses the existing one-hour duration. Refresh the board for current visibility and times.
+Under Campus board choose Events and enter a start time in East Africa Time. Study posts can also have a start time. Choose Upcoming events to see visible scheduled posts in start order. Save a post, open its discussion or use Add to planner to review the prefilled date and title before saving. The planner entry is a personal copy. New single entries can check for changes on request as described below. Add a duration locally to include an end time in the calendar export. Refresh the board for current visibility and times.
 
 The publish command accepts eventAt as a canonical UTC minute on Events and Study roots. The API keeps compatibility with undated announcements. Past times, invalid dates, seconds, replies and other topics cannot schedule an activity. GET /api/v1/board?view=upcoming checks the database clock and the same membership, block, verification and moderation rules as the feed. Started events leave Upcoming but remain in normal board history until withdrawn or hidden.
 
@@ -76,7 +76,7 @@ Local verification passed the production web build, Prisma validation, contract 
 
 On your own future Study or Events post, open **Manage event**. Choose a different start in East Africa Time or confirm **Cancel event**. Cancellation is permanent. Readers can still see the cancellation and discussion on the board and in saved posts while the post remains visible. Upcoming events omits cancellations. Refresh to see recent edits.
 
-**Add to planner** keeps a link on a new one-off copy if you keep the original time. You can change the title. **Check event** looks up the discussion under your current account and shows a changed time, cancellation or unavailability. **Use board time** changes only the start after you review it, with a warning if another incomplete task starts then. A cancellation never deletes your notes. Recurring copies, entries made with an adjusted time and older copies have no link. There is no background polling or notification. Recheck before travelling and update external calendars separately.
+**Add to planner** keeps a link on a new one-off copy if you keep the original time. You can change the title. **Check event** looks up the discussion under your current account and shows a changed time, cancellation or unavailability. **Use board time** changes only the start after you review it, keeping your duration and warning about overlaps with incomplete plans. A cancellation never deletes your notes. Recurring copies, entries made with an adjusted time and older copies have no link. There is no background polling or notification. Recheck before travelling and update external calendars separately.
 
 The link is a post ID stored with the planner item. The planner is tab-local by default. Anyone sharing the browser profile can read items saved on the device, including titles and links. A check sends the ID, never the private planner title or completion state. The board applies its usual membership, visibility and blocking rules.
 
@@ -135,7 +135,7 @@ Local checks passed Prisma validation and generation, the generated contract che
 ## Check market pickups against classes · 27 December 2026
 
 1. Use a fictional buyer to reserve a pickup and complete a simulated payment. Open **Student hub → My planner**, enter a class starting during the pickup window and choose **Check my pickups**.
-2. The planner shows paid windows that have not ended, with packing, arrival or stock pause information. It flags unfinished entries starting at or after the opening time and before the closing time in Nairobi. Plans have no duration, so an earlier class extending into a window cannot be detected. Completing or deleting a task updates the comparison locally.
+2. The planner shows paid windows that have not ended, with packing, arrival or stock pause information. It flags unfinished classes that overlap a pickup, including those already underway when the window opens. Deadlines count from opening until just before closing in Nairobi. Completing or deleting a task updates the comparison locally.
 3. Select **Refresh pickups** for a new check. **My orders** opens order history, including earlier windows. After staff confirm collection or the buyer cancels, the next check removes the pickup. A window ending does not release the order. Late collection and missed pickup review still follow the [handover rules](handover.md).
 
 GET /api/v1/pickups takes no parameters. The authenticated buyer and cooperative determine the results. It returns up to 20 paid, packing or ready orders in pickup order, with a more flag for additional results. A disputed batch overrides the preparation label. Only times, status and an arrival flag leave the API for each pickup. The client sends no planner entries and never adds this response to device storage or calendar exports. **Hide pickups**, leaving the planner, a tab visibility change or two minutes clear the display. Refresh clears previous results even if access has expired.
@@ -145,3 +145,14 @@ No migration is needed. Upgrade the API before the client. An older API makes th
 ### Board refresh after listing closure · 27 December 2026
 
 [CI run 52148454959](https://github.com/membli7/sokocampus/actions/runs/52148454959) passed the pickup checks but timed out opening a closed listing in Saved posts on desktop. The board now tracks a pending write separately from the read that refreshes the feed. A completed write cannot briefly unlock navigation while a new read is pending. The topic browsing test delays that read, verifies the disabled control and update announcement, then checks the saved discussion is read-only. All 40 local browser cases passed after the change. The delayed case also passed five consecutive runs each at 360 and 1440 pixels. Recheck the full workflow on the latest branch commit.
+
+### Class lengths and timetable clashes · 28 December 2026
+
+1. As a fictional buyer with a simulated paid pickup from 10:00 to 11:00 EAT, go to **Student hub → My planner**. Add a 09:00 studio class on the pickup date, enter 90 minutes and repeat for two weeks. Choose **Check my pickups**. The first class overlaps the pickup by 30 minutes.
+2. Choose **Edit duration** on the first class and save 60 minutes. The warning clears without another request. The second class still ends at 10:30. An entry ending exactly when another starts is allowed.
+3. Try adding a deadline at 10:15 during the second class. The planner names the first conflicting entry. Cancelling keeps the draft and saves none of the proposed weeks. The same check applies when changing a duration, reopening a completed item or accepting a new board start time. Completed entries are excluded.
+4. **Calendar (.ics)** exports each class individually, including its end across midnight. Use 1–1440 whole minutes. Blank or older entries count only at their start and now export without an explicit end. Set 60 minutes to reproduce the old one-hour export. Re-export after changes and check how the target calendar displays deadlines.
+
+Durations are personal estimates. They never change the board post or a reservation. Device saving is still optional and shared by everyone using that browser profile. No API, setup or database changes are required. The existing device record accepts an optional minutes field. Rolling back the web client ignores lengths and restores start-only comparisons.
+
+Local checks passed for the Next.js production build, contract drift, formatting and lint on changed code, 37 JavaScript unit tests and 44 browser cases using local or simulated responses. Inspected 360 and 1440 pixel layouts. All five pickup cases also passed at 200% CSS zoom on a 720-pixel viewport. The JavaScript lockfile audit found no advisories. The branch workflow exercises an earlier class with a real test buyer and a disposable MySQL slot. Before release, verify keyboard and screen reader operation on installed phones and import both a deadline and an overnight class into mobile calendars.

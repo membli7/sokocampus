@@ -1,7 +1,7 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "@soko/client";
-import { startsDuringPickup } from "./tools";
+import { pickupConflicts, plannerTime } from "./tools";
 
 const format = new Intl.DateTimeFormat("en-KE", {
   timeZone: "Africa/Nairobi",
@@ -102,12 +102,12 @@ export function Pickups({ tasks }) {
           {busy ? "Cancel check" : schedule ? "Refresh pickups" : "Check my pickups"}
         </button>
       </div>
-      <small>Check which plans start during pickup. Your plans stay on this device.</small>
+      <small>Check for timetable clashes. Your plans stay on this device.</small>
       <output>{status}</output>
       {schedule && (
         <>
           {schedule.items.map((p, index) => {
-            const matches = startsDuringPickup(tasks, p);
+            const matches = pickupConflicts(tasks, p);
             return (
               <article key={[p.startsAt, p.endsAt, index].join("-")}>
                 <strong>{format.formatRange(new Date(p.startsAt), new Date(p.endsAt))}</strong>
@@ -117,10 +117,10 @@ export function Pickups({ tasks }) {
                 </p>
                 {matches.length > 0 && (
                   <div className="pickupOverlap">
-                    <strong>Starts during pickup</strong>
+                    <strong>Overlaps pickup</strong>
                     {matches.map((t) => (
                       <p key={t.id}>
-                        {t.when.slice(11, 16)} · {t.title}
+                        {plannerTime(t)} · {t.title}
                       </p>
                     ))}
                   </div>

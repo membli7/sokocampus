@@ -1,5 +1,8 @@
 import {
-  startsDuringPickup,
+  pickupConflicts,
+  plannerTime,
+  plannerConflict,
+  pastDue,
   classTimes,
   eventEAT,
   eventUTC,
@@ -23,6 +26,7 @@ test("unfinished work sorts first without mutating saved order", () => {
 test("calendar converts EAT, folds UTF-8 and escapes new properties", () => {
   const ics = calendar({
     id: "abc",
+    minutes: 60,
     when: "2027-01-04T09:30",
     title: "Study, Maths;\r\nATTENDEE:test" + "📚".repeat(60),
   });
@@ -60,6 +64,40 @@ test("pickup checks compare unfinished EAT starts across midnight and exclude th
     { when: "2027-01-01T00:05", done: true },
   ];
   const original = structuredClone(tasks);
-  expect(startsDuringPickup(tasks, pickup)).toEqual([tasks[2], tasks[0]]);
+  expect(pickupConflicts(tasks, pickup)).toEqual([tasks[2], tasks[0]]);
   expect(tasks).toEqual(original);
+});
+
+test("overnight plans use the end date for exports, overdue labels and earlier pickup starts", () => {
+  const night = { id: "lab", title: "Lab", when: "2026-12-31T23:30", minutes: 90 };
+  const pickup = { startsAt: "2026-12-31T21:00:00Z", endsAt: "2026-12-31T21:30:00Z" };
+  expect(plannerTime(night)).toBe("2026-12-31 · 23:30 to 2027-01-01 · 01:00");
+  expect(pastDue(night, "2027-01-01")).toBe(false);
+  expect(pastDue(night, "2027-01-02")).toBe(true);
+  expect(calendar(night)).toContain("DTSTART:20261231T203000Z\r\nDTEND:20261231T220000Z");
+  expect(
+    pickupConflicts([night, { ...night, minutes: 30 }, { ...night, done: true }], pickup),
+  ).toEqual([night]);
+  expect(pickupConflicts([night], { ...pickup, endsAt: pickup.startsAt })).toEqual([]);
+});
+
+test("a weekly series checks every date, ignores itself on edit and allows adjacent classes", () => {
+  const [first, second] = classTimes("2026-12-28T08:00", 2).map((when) => ({ when, minutes: 90 }));
+  const reminder = { when: "2027-01-04T09:29" };
+  expect(plannerConflict([reminder], [first, second])).toBe(reminder);
+  expect(plannerConflict([first, second], [reminder])).toBe(second);
+  expect(plannerConflict([reminder], [{ ...reminder }])).toBe(reminder);
+  expect(plannerConflict([second], [{ ...second, minutes: 120 }], second)).toBeUndefined();
+  expect(plannerConflict([second], [{ when: "2027-01-04T09:30", minutes: 30 }])).toBeUndefined();
+  expect(plannerConflict([{ ...second, done: true }], [reminder])).toBeUndefined();
+  expect(plannerConflict([second], [{ ...reminder, done: true }])).toBeUndefined();
+});
+
+test("old entries and invalid durations do not create an hour-long booking", () => {
+  for (const minutes of [undefined, 0, -2, 1.5, "10", 1441]) {
+    const entry = { id: "task", title: "Essay", when: "2027-01-04T10:00", minutes };
+    expect(calendar(entry)).not.toContain("DTEND:");
+    expect(plannerConflict([entry], [{ when: "2027-01-04T10:01" }])).toBeUndefined();
+  }
+  expect(plannerTime({ when: "2027-01-04T10:00", minutes: 1440 })).toContain("2027-01-05 · 10:00");
 });

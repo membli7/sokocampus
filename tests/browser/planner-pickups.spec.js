@@ -48,7 +48,7 @@ test("a buyer checks pickup overlaps on device and hides the schedule", async ({
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await region.screenshot({ path: info.outputPath("pickups.png") });
   await page.getByRole("checkbox", { name: "Physics lab" }).check();
-  await expect(region.getByText("Starts during pickup")).toHaveCount(0);
+  await expect(region.getByText("Overlaps pickup")).toHaveCount(0);
   expect(calls).toBe(1);
   await region.getByText("Hide pickups").click();
   await expect(check).toBeFocused();
@@ -101,4 +101,79 @@ test("leaving the planner cancels an in-flight schedule read", async ({ page }) 
   await page.getByRole("link", { name: "My planner", exact: true }).click();
   await expect(region.getByText("Check my pickups")).toBeVisible();
   await expect(region.locator("article")).toHaveCount(0);
+});
+
+test("an earlier weekly class overlaps a pickup until that occurrence is shortened", async ({
+  page,
+}, info) => {
+  let calls = 0;
+  const region = await visit(page, (r) => {
+    calls++;
+    return r.fulfill({ json: { items: [pickup], more: false } });
+  });
+  const add = page.getByRole("button", { name: "Add to planner" });
+  const form = page.locator("form").filter({ has: add });
+  const title = form.getByLabel("Class, event or deadline");
+  const minutes = form.getByLabel("Duration (minutes)");
+  await title.fill("Studio");
+  await form.getByLabel("Date and time (EAT)").fill("2029-12-28T09:00");
+  await minutes.fill("90");
+  await form.getByLabel("Repeat").selectOption("2");
+  await add.click();
+  await expect(minutes).toHaveValue("");
+  await expect(page.getByRole("checkbox", { name: "Studio" })).toHaveCount(2);
+  await region.getByText("Check my pickups").click();
+  await expect(region.getByText("2030-01-04 · 09:00–10:30 · Studio")).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem("soko.personal.v1"))).toBeNull();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.screenshot({ fullPage: true, path: info.outputPath("duration.png") });
+  const edit = page.getByLabel(/Edit duration for Studio on 2030/);
+  await edit.press("Enter");
+  const field = page.locator("details[open]").getByLabel("Duration (minutes)");
+  await field.fill("1441");
+  await page.locator("details[open]").getByRole("button", { name: "Save duration" }).click();
+  await expect(field).toBeFocused();
+  await field.fill("60");
+  await field.press("Enter");
+  await expect(edit).toBeFocused();
+  await expect(region.getByText("Overlaps pickup")).toHaveCount(0);
+  await expect(page.getByText("2029-12-28 · 09:00–10:30 EAT")).toBeVisible();
+  expect(calls).toBe(1);
+  await page.getByLabel("Save on this device").check();
+  await page.reload();
+  await expect(page.getByText("2030-01-04 · 09:00–10:00 EAT")).toBeVisible();
+  await region.getByText("Check my pickups").click();
+  await expect(region.getByText("Ready for pickup")).toBeVisible();
+  await expect(region.getByText("Overlaps pickup")).toHaveCount(0);
+});
+
+test("dismissing a conflict in week two preserves the draft without adding either week", async ({
+  page,
+}) => {
+  await visit(page, (r) => r.abort());
+  const title = page.getByLabel("Class, event or deadline");
+  const when = page.getByLabel("Date and time (EAT)");
+  const add = page.getByRole("button", { name: "Add to planner" });
+  await title.fill("Essay due");
+  await when.fill("2030-01-04T10:00");
+  await add.click();
+  await title.fill("Algorithms");
+  await when.fill("2029-12-28T09:00");
+  await page.getByLabel("Repeat").selectOption("2");
+  const duration = page.getByRole("spinbutton", { name: "Duration (minutes)" });
+  await duration.fill("61");
+  const prompts = [];
+  page.on("dialog", async (dialog) => {
+    prompts.push(dialog.message());
+    await dialog.dismiss();
+  });
+  await add.click();
+  expect(prompts).toEqual([expect.stringContaining("Essay due")]);
+  await expect(page.getByRole("checkbox", { name: "Algorithms" })).toHaveCount(0);
+  await expect(title).toHaveValue("Algorithms");
+  await duration.fill("60");
+  await add.click();
+  await expect(page.getByRole("checkbox", { name: "Algorithms" })).toHaveCount(2);
+  expect(prompts).toHaveLength(1);
 });

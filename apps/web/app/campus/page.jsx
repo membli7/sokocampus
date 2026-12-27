@@ -2,7 +2,15 @@
 import { useEffect, useState } from "react";
 import { api } from "@soko/client";
 import { Header, Button } from "@soko/ui";
-import { classTimes, agenda, calendar, dateInKenya } from "./tools";
+import {
+  classTimes,
+  agenda,
+  calendar,
+  dateInKenya,
+  plannerConflict,
+  plannerTime,
+  pastDue,
+} from "./tools";
 import { SavedCards } from "./saved-cards";
 import { Pickups } from "./pickups";
 import { Study } from "./study";
@@ -19,6 +27,24 @@ function download(item) {
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 2000);
 }
+function Duration({ minutes }) {
+  return (
+    <label>
+      Duration (minutes)
+      <input
+        name="minutes"
+        type="number"
+        inputMode="numeric"
+        min="1"
+        max="1440"
+        step="1"
+        placeholder="Optional"
+        defaultValue={minutes || ""}
+      />
+    </label>
+  );
+}
+
 function Focus() {
   const [end, setEnd] = useState(0),
     [left, tick] = useState(1500);
@@ -117,6 +143,18 @@ export default function Hub() {
     return true;
   }
   const { tasks, cards } = data;
+  function approve(entries, original) {
+    const clash = plannerConflict(tasks, entries, original);
+    return (
+      !clash || confirm(`This overlaps “${clash.title}” (${plannerTime(clash)} EAT). Save anyway?`)
+    );
+  }
+  function updateTask(original, changes) {
+    const next = { ...original, ...changes };
+    return (
+      approve([next], original) && save({ tasks: tasks.map((t) => (t === original ? next : t)) })
+    );
+  }
   const upcoming = agenda(tasks).find((t) => !t.done);
   return (
     <>
@@ -196,30 +234,24 @@ export default function Hub() {
                 <form
                   onSubmit={(e) => {
                     e.preventDefault();
-                    const { when, weeks } = e.currentTarget.elements;
+                    const { when, weeks, minutes } = e.currentTarget.elements;
                     const times = classTimes(when.value, Number(weeks.value));
-                    if (
-                      times.some((time) => tasks.some((t) => !t.done && t.when === time)) &&
-                      !confirm("This overlaps an existing start time. Add anyway?")
-                    )
-                      return;
+                    const entries = times.map((time) => ({
+                      id: crypto.randomUUID(),
+                      ...(source && times.length === 1 && time === source.time
+                        ? { eventId: source.id }
+                        : {}),
+                      when: time,
+                      minutes: Number(minutes.value),
+                      title: title.trim(),
+                      done: false,
+                    }));
                     if (
                       title.trim() &&
-                      save({
-                        tasks: [
-                          ...tasks,
-                          ...times.map((time) => ({
-                            id: crypto.randomUUID(),
-                            ...(source && times.length === 1 && time === source.time
-                              ? { eventId: source.id }
-                              : {}),
-                            when: time,
-                            title: title.trim(),
-                            done: false,
-                          })),
-                        ],
-                      })
+                      approve(entries) &&
+                      save({ tasks: [...tasks, ...entries] })
                     ) {
+                      minutes.value = "";
                       edit("");
                       setSource(null);
                       setPlannedTime(dateInKenya() + "T09:00");
@@ -250,6 +282,7 @@ export default function Hub() {
                         onChange={(e) => setPlannedTime(e.target.value)}
                       />
                     </label>
+                    <Duration />
                     <label>
                       Repeat
                       <select name="weeks">
@@ -262,6 +295,9 @@ export default function Hub() {
                     </label>
                     <Button disabled={!title.trim()}>Add to planner</Button>
                   </div>
+                  <small>
+                    Leave duration blank for a deadline. Classes can last up to 24 hours.
+                  </small>
                   {source && (
                     <small>
                       Keep the original time and choose Once to check this event later. Other
@@ -281,16 +317,14 @@ export default function Hub() {
                       <input
                         type="checkbox"
                         checked={t.done}
-                        onChange={() =>
-                          save({ tasks: tasks.map((x) => (x === t ? { ...x, done: !x.done } : x)) })
-                        }
+                        onChange={() => updateTask(t, { done: !t.done })}
                       />
                       {t.done ? <s>{t.title}</s> : t.title}
                     </label>
                     <div className="hubRow">
                       <small>
-                        {!t.done && t.when.slice(0, 10) < date ? "Past due · " : ""}
-                        {t.when.replace("T", " · ")} EAT
+                        {pastDue(t, date) ? "Past due · " : ""}
+                        {plannerTime(t)} EAT
                       </small>
                       <button type="button" onClick={() => download(t)}>
                         Calendar (.ics)
@@ -305,19 +339,31 @@ export default function Hub() {
                         Delete
                       </button>
                     </div>
-                    {t.eventId && (
-                      <EventCheck
-                        task={t}
-                        apply={(when) => {
-                          if (
-                            tasks.some((x) => x !== t && !x.done && x.when === when) &&
-                            !confirm("This overlaps another start time. Update anyway?")
-                          )
-                            return false;
-                          return save({ tasks: tasks.map((x) => (x === t ? { ...x, when } : x)) });
+                    <details className="planLength">
+                      <summary
+                        aria-label={`Edit duration for ${t.title} on ${t.when.replace("T", " at ")}`}
+                      >
+                        Edit duration
+                      </summary>
+                      <form
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          const form = e.currentTarget;
+                          if (updateTask(t, { minutes: Number(form.elements.minutes.value) })) {
+                            const details = form.closest("details");
+                            details.open = false;
+                            details.querySelector("summary").focus();
+                          }
                         }}
-                      />
-                    )}
+                      >
+                        <div className="hubRow">
+                          <Duration minutes={t.minutes} />
+                          <Button>Save duration</Button>
+                        </div>
+                        <small>Applies to this entry only. Clear the field for a deadline.</small>
+                      </form>
+                    </details>
+                    {t.eventId && <EventCheck task={t} apply={(when) => updateTask(t, { when })} />}
                   </article>
                 ))}
               </section>

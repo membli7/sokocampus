@@ -6,7 +6,7 @@ export function agenda(items) {
 }
 export function calendar(item, now = new Date()) {
   const stamp = (d) => d.toISOString().replace(/[-:]/g, "").split(".")[0] + "Z";
-  const start = new Date(item.when + ":00+03:00");
+  const { start, end } = span(item);
   const escapeText = (s) =>
     s
       .replaceAll("\\", "\\\\")
@@ -33,8 +33,8 @@ export function calendar(item, now = new Date()) {
     "BEGIN:VEVENT",
     "UID:" + item.id + "@sokocampus",
     "DTSTAMP:" + stamp(now),
-    "DTSTART:" + stamp(start),
-    "DTEND:" + stamp(new Date(+start + 3600000)),
+    "DTSTART:" + stamp(new Date(start)),
+    ...(end > start ? ["DTEND:" + stamp(new Date(end))] : []),
     "SUMMARY:" + escapeText(item.title),
     "END:VEVENT",
     "END:VCALENDAR",
@@ -68,14 +68,46 @@ export function eventEAT(utc) {
   return new Date(Date.parse(utc) + 3 * 3600000).toISOString().slice(0, 16);
 }
 
-// Planner entries only have start times. The end of a pickup window is exclusive.
-export function startsDuringPickup(tasks, pickup) {
-  const start = Date.parse(pickup.startsAt);
-  const end = Date.parse(pickup.endsAt);
-  return agenda(
-    tasks.filter((task) => {
-      const time = Date.parse(task.when + "+03:00");
-      return !task.done && time >= start && time < end;
-    }),
+// Missing or invalid lengths in old device data represent a single instant.
+function span({ when, minutes }) {
+  const start = Date.parse(when + "+03:00");
+  const length = Number.isInteger(minutes) && minutes > 0 && minutes <= 1440 ? minutes : 0;
+  return { start, end: start + length * 60000 };
+}
+
+// Include the start, exclude the end. Two reminders at the same instant also clash.
+function overlaps(a, b) {
+  return a.start === b.start || (a.start < b.end && b.start < a.end);
+}
+
+export function plannerConflict(tasks, entries, original) {
+  const proposed = entries.filter((t) => !t.done).map(span);
+  return tasks.find((task) => {
+    if (task === original || task.done) return false;
+    const current = span(task);
+    return proposed.some((entry) => overlaps(current, entry));
+  });
+}
+
+export function pickupConflicts(tasks, pickup) {
+  const window = { start: Date.parse(pickup.startsAt), end: Date.parse(pickup.endsAt) };
+  if (!(window.start < window.end)) return [];
+  return agenda(tasks.filter((task) => !task.done && overlaps(span(task), window)));
+}
+
+export function plannerTime(task) {
+  const { start, end } = span(task);
+  const first = task.when.replace("T", " · ");
+  if (!(end > start)) return first;
+  const last = eventEAT(new Date(end).toISOString());
+  return (
+    first +
+    (task.when.slice(0, 10) === last.slice(0, 10)
+      ? "–" + last.slice(11)
+      : " to " + last.replace("T", " · "))
   );
+}
+
+export function pastDue(task, date) {
+  return !task.done && span(task).end < Date.parse(date + "T00:00+03:00");
 }
