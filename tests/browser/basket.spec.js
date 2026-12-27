@@ -142,15 +142,20 @@ test("buyer recovers, pays and refunds, then collects a second order", async ({
     );
     await pay.click();
     await expect(basket.getByRole("alert")).toContainText("Result unknown");
+    const summary = page.waitForResponse((response) => {
+      const url = new URL(response.url());
+      return url.pathname === "/api/v1/receipt" && !url.searchParams.has("reveal");
+    });
     await pay.press("Enter");
+    expect((await (await summary).json()).code === null).toBe(true);
     const receipt = page.getByRole("region", { name: "Payment receipt" });
     await expect(receipt.getByText("Simulated M-Pesa receipt")).toBeVisible();
     await expect(receipt.getByText("Show collection code")).toBeVisible();
     await receipt.screenshot({ path: info.outputPath("receipt.png") });
     await receipt.getByText("Show collection code").click();
-    const shown = await receipt.getByLabel("Private collection code").count();
+    await expect(receipt.getByLabel("Private collection code")).toBeVisible();
     await receipt.getByText("Hide collection code").click();
-    expect(shown).toBe(1);
+    await expect(receipt.getByLabel("Private collection code")).toHaveCount(0);
     await receipt.getByText("View my order").click();
     await expect(page.getByRole("heading", { name: "My orders" })).toBeVisible();
     await expect(receipt.getByText("Show collection code")).toBeVisible();
@@ -229,6 +234,10 @@ test("buyer recovers, pays and refunds, then collects a second order", async ({
       await expect(queue.getByText(/Collection confirmed/)).toBeVisible();
       await expect(queue.getByText(/Waited/)).toBeVisible();
       await queue.screenshot({ path: info.outputPath("collected.png") });
+      // The receipt was open before staff collected. Recheck without refreshing the page.
+      await receipt.getByText("Show collection code").click();
+      await expect(receipt.getByText("Collection code no longer active.")).toBeVisible();
+      await expect(receipt.getByLabel("Private collection code")).toHaveCount(0);
       await page.getByText("Refresh orders").click();
       await expect(latest.getByText("Collected", { exact: true }).first()).toBeVisible();
       await expect(latest.getByText("Show collection code")).toHaveCount(0);

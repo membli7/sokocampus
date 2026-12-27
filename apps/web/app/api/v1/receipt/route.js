@@ -1,8 +1,10 @@
 import { proxy } from "../proxy";
+
 export function GET(request) {
-  const orderId = new URL(request.url).searchParams.get("orderId");
-  return proxy(
-    request,
-    "/api/v1/receipt" + (orderId ? "?orderId=" + encodeURIComponent(orderId) : ""),
-  );
+  const incoming = new URL(request.url).searchParams;
+  const params = new URLSearchParams();
+  for (const key of ["orderId", "reveal"]) {
+    for (const value of incoming.getAll(key)) params.append(key, value);
+  }
+  return proxy(request, "/api/v1/receipt?" + params);
 }

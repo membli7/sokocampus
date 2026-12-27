@@ -204,13 +204,23 @@ pub(super) async fn refund(
     }
     Ok(())
 }
+
+// Resolve the pause in the same snapshot as the buyer's order. Keep staff evidence private.
+const PAUSED: &str = "CAST(EXISTS(
+    SELECT 1 FROM OrderLine l
+    JOIN Allocation a ON a.cooperativeId=l.cooperativeId AND a.lineId=l.id
+    JOIN Batch b ON b.cooperativeId=a.cooperativeId AND b.id=a.batchId
+    WHERE l.cooperativeId=o.cooperativeId AND l.orderId=o.id
+    AND a.state='RESERVED' AND b.blocked=1
+) AS SIGNED)";
+
 pub(super) async fn list(db: &mut Db, buyer: &str, cursor: Option<&str>) -> Result<V> {
-    let rows = q("SELECT o.id,o.state,CAST(o.total AS CHAR),
+    let rows = q(&format!("SELECT o.id,o.state,CAST(o.total AS CHAR),
     DATE_FORMAT(o.createdAt,'%Y-%m-%dT%H:%i:%s.%fZ'),
     DATE_FORMAT(s.startsAt,'%Y-%m-%dT%H:%i:%sZ'),DATE_FORMAT(s.endsAt,'%Y-%m-%dT%H:%i:%sZ'),
     r.id,CAST(f.amount AS CHAR),
     CAST(n.id IS NOT NULL AND o.state IN ('PAID','PACKING','READY')
-         AND UTC_TIMESTAMP(3)>=s.startsAt AND UTC_TIMESTAMP(3)<s.endsAt AS SIGNED)
+         AND UTC_TIMESTAMP(3)>=s.startsAt AND UTC_TIMESTAMP(3)<s.endsAt AS SIGNED),{PAUSED}
     FROM CustomerOrder o JOIN PickupSlot s ON s.cooperativeId=o.cooperativeId AND s.id=o.slotId
     LEFT JOIN OutboxJob n ON n.cooperativeId=o.cooperativeId AND n.source=o.id
         AND n.operation='pickup-open' AND n.state='DONE'
@@ -220,7 +230,7 @@ pub(super) async fn list(db: &mut Db, buyer: &str, cursor: Option<&str>) -> Resu
     WHERE o.cooperativeId='campus' AND o.buyerId=?
     AND (? IS NULL OR (o.createdAt,o.id)<(SELECT createdAt,id FROM CustomerOrder
        WHERE cooperativeId='campus' AND buyerId=? AND id=?))
-    ORDER BY o.createdAt DESC,o.id DESC LIMIT 21")
+    ORDER BY o.createdAt DESC,o.id DESC LIMIT 21"))
     .bind(buyer)
     .bind(cursor)
     .bind(buyer)
@@ -229,11 +239,12 @@ pub(super) async fn list(db: &mut Db, buyer: &str, cursor: Option<&str>) -> Resu
     .await?;
     let mut items = vec![];
     for r in rows.iter().take(20) {
+        let paused = r.try_get::<i64, _>(9)? == 1;
         items.push(json!({
         "orderId":r.try_get::<String,_>(0)?,"state":r.try_get::<String,_>(1)?,
         "total":r.try_get::<String,_>(2)?,"createdAt":r.try_get::<String,_>(3)?,
         "startsAt":r.try_get::<String,_>(4)?,"endsAt":r.try_get::<String,_>(5)?,
-        "pickupOpen":r.try_get::<i64,_>(8)?==1,
+        "pickupPaused":paused,"pickupOpen":!paused && r.try_get::<i64,_>(8)?==1,
         "receiptId":r.try_get::<Option<String>,_>(6)?,"refund":r.try_get::<Option<String>,_>(7)?
         }));
     }
@@ -241,35 +252,47 @@ pub(super) async fn list(db: &mut Db, buyer: &str, cursor: Option<&str>) -> Resu
     Ok(json!({"items":items,"next":next}))
 }
 
-pub(super) async fn receipt(db: &mut Db, buyer: &str, order: &str, key: &[u8; 32]) -> Result<V> {
-    let r = q("SELECT o.id,o.state,CAST(o.total AS CHAR),r.id,p.reference,
+pub(super) async fn receipt(
+    db: &mut Db,
+    buyer: &str,
+    order: &str,
+    show: bool,
+    key: &[u8; 32],
+) -> Result<V> {
+    let r = q(&format!("SELECT o.id,o.state,CAST(o.total AS CHAR),r.id,p.reference,
     DATE_FORMAT(r.createdAt,'%Y-%m-%dT%H:%i:%s.%fZ'),
     DATE_FORMAT(s.startsAt,'%Y-%m-%dT%H:%i:%sZ'),DATE_FORMAT(s.endsAt,'%Y-%m-%dT%H:%i:%sZ'),
-    IF(r.invalidatedAt IS NULL AND o.state IN ('PAID','PACKING','READY'),
-       r.encryptedCode,NULL),
-    CAST(f.amount AS CHAR),f.reference
+    IF(?,r.encryptedCode,NULL),
+    CAST(f.amount AS CHAR),f.reference,{PAUSED},
+    CAST(r.invalidatedAt IS NULL AND o.state IN ('PAID','PACKING','READY')
+        AND f.id IS NULL AS SIGNED)
     FROM CustomerOrder o JOIN PickupSlot s ON s.cooperativeId=o.cooperativeId AND s.id=o.slotId
     JOIN Receipt r ON r.cooperativeId=o.cooperativeId AND r.orderId=o.id
     JOIN PaymentEvent p ON p.cooperativeId=o.cooperativeId
         AND p.id=r.paymentId AND p.kind='SUCCESS'
     LEFT JOIN PaymentEvent f ON f.cooperativeId=o.cooperativeId
         AND f.orderId=o.id AND f.kind='REFUND'
-    WHERE o.cooperativeId='campus' AND o.buyerId=? AND o.id=?")
+    WHERE o.cooperativeId='campus' AND o.buyerId=? AND o.id=?"))
+    .bind(show)
     .bind(buyer)
     .bind(order)
     .fetch_optional(&mut *db)
     .await?
     .ok_or_else(|| err(404, "RECEIPT_NOT_FOUND"))?;
     let order = r.try_get::<String, _>(0)?;
-    let code = r
-        .try_get::<Option<String>, _>(8)?
-        .map(|s| reveal(key, &order, &s))
-        .transpose()?;
+    let paused = r.try_get::<i64, _>(11)? == 1;
+    let available = !paused && r.try_get::<i64, _>(12)? == 1;
+    let code = if show && available {
+        Some(reveal(key, &order, &r.try_get::<String, _>(8)?)?)
+    } else {
+        None
+    };
     let lines = basket::lines(db, buyer, Some(&order)).await?;
     Ok(json!({"orderId":order,"state":r.try_get::<String,_>(1)?,
  "total":r.try_get::<String,_>(2)?,"receiptId":r.try_get::<String,_>(3)?,
  "reference":r.try_get::<String,_>(4)?,"paidAt":r.try_get::<String,_>(5)?,
  "startsAt":r.try_get::<String,_>(6)?,"endsAt":r.try_get::<String,_>(7)?,
+ "pickupPaused":paused,"codeAvailable":available,
  "code":code,"refund":r.try_get::<Option<String>,_>(9)?,"refundReference":r.try_get::<Option<String>,_>(10)?,
  "items":lines["items"]}))
 }

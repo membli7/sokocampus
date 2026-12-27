@@ -257,12 +257,19 @@ async fn dispatch(
                         .find(|(k, _)| k == "orderId")
                         .map(|(_, v)| v.as_str())
                         .ok_or_else(invalid)?;
-                    if params.len() != 1 || order.len() != 36 || Uuid::parse_str(order).is_err() {
+                    let show = params.iter().any(|(k, v)| k == "reveal" && v == "1");
+                    if params.len() != 1 + usize::from(show)
+                        || order.len() != 36
+                        || Uuid::parse_str(order).is_err()
+                    {
                         return Err(invalid());
                     }
                     Ok(
-                        Json(orders::receipt(&mut conn, &actor.id, order, &app.receipt_key).await?)
-                            .into_response(),
+                        Json(
+                            orders::receipt(&mut conn, &actor.id, order, show, &app.receipt_key)
+                                .await?,
+                        )
+                        .into_response(),
                     )
                 }
                 "basket" => {

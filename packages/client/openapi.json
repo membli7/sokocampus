@@ -1374,6 +1374,17 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "reveal",
+            "in": "query",
+            "description": "Set to 1 only when the buyer requests a fresh collection code display.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            }
           }
         ],
         "responses": {
@@ -2386,6 +2397,10 @@
                 },
                 "pickupOpen": {
                   "type": "boolean"
+                },
+                "pickupPaused": {
+                  "type": "boolean",
+                  "description": "Reserved stock is under review. Collection is paused."
                 }
               },
               "required": [
@@ -2397,7 +2412,8 @@
                 "refund",
                 "receiptId",
                 "createdAt",
-                "pickupOpen"
+                "pickupOpen",
+                "pickupPaused"
               ],
               "additionalProperties": false
             }
@@ -2464,7 +2480,8 @@
           },
           "code": {
             "type": "string",
-            "nullable": true
+            "nullable": true,
+            "description": "Null unless explicitly requested and available. Never persist or log this value."
           },
           "refundReference": {
             "type": "string",
@@ -2516,6 +2533,14 @@
               ],
               "additionalProperties": false
             }
+          },
+          "pickupPaused": {
+            "type": "boolean",
+            "description": "Reserved stock is under review. Collection is paused."
+          },
+          "codeAvailable": {
+            "type": "boolean",
+            "description": "The owner may request the code now."
           }
         },
         "required": [
@@ -2530,7 +2555,9 @@
           "reference",
           "code",
           "refundReference",
-          "items"
+          "items",
+          "pickupPaused",
+          "codeAvailable"
         ],
         "additionalProperties": false
       },

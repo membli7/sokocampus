@@ -150,7 +150,7 @@ async function scenario(cleanRun) {
       });
       for (const step of ["pack", "ready", "arrive"])
         await staff.shop("queue", cmd(id, step)).expect(200);
-      const { body } = await buyer.http.get("/api/v1/receipt?orderId=" + id).expect(200);
+      const { body } = await buyer.http.get("/api/v1/receipt?reveal=1&orderId=" + id).expect(200);
       await staff.shop("queue", { ...cmd(id, "collect"), code: body.code }).expect(200);
       const posted = await db.journal.findMany({ where: { ...scope, source: id } });
       const sale = posted.find((j) => j.kind === "sale");
@@ -197,7 +197,8 @@ async function scenario(cleanRun) {
     const orderId = await hold();
     const pay = cmd(orderId, "pay"),
       cancel = cmd(orderId, "cancel");
-    const receipt = "/api/v1/receipt?orderId=" + orderId;
+    const summary = "/api/v1/receipt?orderId=" + orderId;
+    const receipt = summary + "&reveal=1";
     await other.command(pay).expect(404);
     await staff.command(pay).expect(403);
     await buyer.http.post(orders).send(pay).expect(403);
@@ -210,6 +211,22 @@ async function scenario(cleanRun) {
     expect((await basket()).items).toHaveLength(0);
     expect(await events(orderId)).toHaveLength(1);
     expect(await db.receipt.count({ where: { ...scope, orderId } })).toBe(1);
+    const hidden = await buyer.http
+      .get(summary)
+      .expect("Cache-Control", /no-store/)
+      .expect(200);
+    expect(hidden.body.code === null).toBe(true);
+    expect(hidden.body.codeAvailable).toBe(true);
+    expect(hidden.body.pickupPaused).toBe(false);
+    for (const extra of [
+      "&reveal=0",
+      "&reveal=true",
+      "&reveal=1&reveal=1",
+      "&orderId=" + orderId,
+    ]) {
+      await buyer.http.get(summary + extra).expect(400);
+    }
+    await other.http.get(summary).expect(404);
     await other.http.get(receipt).expect(404);
     await staff.http.get(receipt).expect(403);
     await other.command(cancel).expect(404);
@@ -219,6 +236,7 @@ async function scenario(cleanRun) {
       .expect("Cache-Control", /no-store/)
       .expect(200);
     expect(/^\d{10}$/.test(privateReceipt.code)).toBe(true);
+    expect(hidden.text.includes(privateReceipt.code)).toBe(false);
     expect(privateReceipt.total).toBe("10500.00");
     const history = (await buyer.http.get(orders).expect(200)).body;
     expect(history.items.find((item) => item.orderId === orderId).state).toBe("PAID");
@@ -278,6 +296,7 @@ async function scenario(cleanRun) {
     await buyer.command(pay).expect(200, paid);
     const refunded = (await buyer.http.get(receipt).expect(200)).body;
     expect(refunded.code === null).toBe(true);
+    expect(refunded.codeAvailable).toBe(false);
     expect(
       (await buyer.http.get(orders)).body.items.find((i) => i.orderId === orderId).pickupOpen,
     ).toBe(false);
@@ -393,7 +412,7 @@ async function exerciseQueue({
     await buyer.save({ key: uuid(), action: "set", listingId, quantity }).expect(200);
     const id = await hold();
     await buyer.command(cmd(id, "pay")).expect(200);
-    const { body } = await buyer.http.get("/api/v1/receipt?orderId=" + id).expect(200);
+    const { body } = await buyer.http.get("/api/v1/receipt?reveal=1&orderId=" + id).expect(200);
     return { ...cmd(id, "collect"), code: body.code };
   }
   async function ready(id) {
@@ -407,7 +426,9 @@ async function exerciseQueue({
         where: { ...scope, batchId, kind: "RELEASE", allocation: { line: { orderId: id } } },
       }),
     ).toBe(1);
-    expect((await buyer.http.get("/api/v1/receipt?orderId=" + id)).body.code === null).toBe(true);
+    expect(
+      (await buyer.http.get("/api/v1/receipt?reveal=1&orderId=" + id)).body.code === null,
+    ).toBe(true);
     expect((await fund()).deposits.toFixed(2)).toBe("0.00");
   }
   await buyer.http.get(path).expect(403);
@@ -457,7 +478,9 @@ async function exerciseQueue({
   await save({ ...collect, code: wrong }).expect(409);
   await buyer.command(cmd(id, "cancel")).expect(409);
   expect(await status()).toBe("COLLECTED");
-  expect((await buyer.http.get("/api/v1/receipt?orderId=" + id)).body.code === null).toBe(true);
+  expect((await buyer.http.get("/api/v1/receipt?reveal=1&orderId=" + id)).body.code === null).toBe(
+    true,
+  );
   expect((await queue("?status=COLLECTED&search=" + id)).body.items[0].waitSeconds).toBe(37);
   expect((await slot()).committed).toBe(1);
   expect(await batch()).toMatchObject({ reserved: 0, onHand: 10 });
@@ -495,6 +518,18 @@ async function exerciseQueue({
   const approve = { action: "approve", batchId, version: version + 1, countId, key: uuid() };
   await finance.shop("counts", approve).expect(409);
   expect((await queue("?status=BLOCKED")).body.items.some((i) => i.countId === countId)).toBe(true);
+  const history = (await buyer.http.get("/api/v1/orders").expect(200)).body;
+  const paused = history.items.find((row) => row.orderId === damage.orderId);
+  expect(paused).toMatchObject({ pickupPaused: true, pickupOpen: false, state: "READY" });
+  for (const suffix of ["", "&reveal=1"]) {
+    const read = await buyer.http
+      .get("/api/v1/receipt?orderId=" + damage.orderId + suffix)
+      .expect(200);
+    expect(read.body.pickupPaused).toBe(true);
+    expect(read.body.codeAvailable).toBe(false);
+    expect(read.body.code === null).toBe(true);
+    expect(read.text.includes(damage.code) || read.text.includes(countId)).toBe(false);
+  }
   await save(damage)
     .expect(409)
     .expect((r) => expect(r.body.code).toBe("STOCK_BLOCKED"));
