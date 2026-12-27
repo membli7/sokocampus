@@ -292,3 +292,23 @@
   font-weight: 600;
   color: var(--forest);
 }
+.hub .courseFilter {
+  padding: 14px;
+  background: var(--sage);
+  border-radius: 12px;
+  gap: 10px;
+}
+.hub .courseFilter small {
+  background: transparent;
+}
+.hub .courseTag {
+  display: inline-block;
+  background: var(--forest);
+  color: white;
+  border-radius: 6px;
+  padding: 3px 8px;
+  font-size: 14px;
+  letter-spacing: 0.03em;
+  margin-right: 6px;
+  overflow-wrap: anywhere;
+}

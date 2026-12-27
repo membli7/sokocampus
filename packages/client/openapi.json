@@ -53,7 +53,7 @@
           {
             "name": "topic",
             "in": "query",
-            "description": "Visible original posts in this topic, newest first. Excludes closed listings and cancelled or started activities. Only compatible with cursor.",
+            "description": "Visible original posts in this topic, newest first. Excludes closed listings and cancelled or started activities. Compatible with cursor. Study also accepts course.",
             "schema": {
               "type": "string",
               "enum": [
@@ -63,6 +63,16 @@
                 "Exchange",
                 "Lost & found"
               ]
+            }
+          },
+          {
+            "name": "course",
+            "in": "query",
+            "description": "Exact course filter for topic Study, view upcoming or view savedCards including answer lookup. Ignores case and a single separator.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z]{2,8}[ -]?[0-9]{1,4}[A-Za-z]?$",
+              "maxLength": 14
             }
           }
         ],
@@ -174,6 +184,11 @@
                                 "minLength": 1,
                                 "maxLength": 400,
                                 "description": "Answer to a shared revision question. Omitted from savedCards until explicitly revealed."
+                              },
+                              "courseCode": {
+                                "type": "string",
+                                "pattern": "^[A-Z]{2,8}[0-9]{1,4}[A-Z]?$",
+                                "description": "Optional public Study label supplied by the author."
                               }
                             },
                             "additionalProperties": false
@@ -322,6 +337,12 @@
                         "minLength": 1,
                         "maxLength": 400,
                         "description": "Creates a revision card on an unscheduled Study post only. Use message for the question, at most 180 characters."
+                      },
+                      "courseCode": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z]{2,8}[ -]?[0-9]{1,4}[A-Za-z]?$",
+                        "maxLength": 14,
+                        "description": "Optional on Study roots only. For example CSC 101 or CSC-101."
                       }
                     },
                     "additionalProperties": false

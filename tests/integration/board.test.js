@@ -815,3 +815,95 @@ test("revision cards are unscheduled Study roots and paginate privately past nor
   await reader.send({ action: "clearSaved" }).expect(200);
   expect(await items(reader, query)).toEqual([]);
 });
+
+test("course codes normalise before replay and filter only visible Study sessions", async () => {
+  const author = await actor(),
+    reader = await actor(),
+    moderator = await actor(["STAFF"]);
+  const eventAt = new Date((Math.floor(Date.now() / 60000) + 90) * 60000)
+    .toISOString()
+    .replace(".000Z", "Z");
+  const cmd = { ...publish("Graphs workshop"), eventAt, courseCode: "csc-001a", key: uuid() };
+  for (const courseCode of [
+    "",
+    "  ",
+    "abc",
+    "123",
+    "CSC--101",
+    "CS101/",
+    "a@b.edu",
+    "AB12345",
+    false,
+    null,
+  ]) {
+    await author.send({ ...cmd, courseCode }).expect(400);
+  }
+  await author.send({ ...cmd, topic: "Events" }).expect(400);
+  const id = await post(author, cmd);
+  expect(await post(author, { ...cmd, courseCode: "CSC 001A" })).toBe(id);
+  await author.send({ ...cmd, courseCode: "CSC001B" }).expect(409);
+  await reader
+    .send({ action: "reply", message: "Thanks", parentId: id, courseCode: "CSC001A" })
+    .expect(400);
+  const other = await post(author, { ...cmd, key: uuid(), courseCode: "CSC001B" });
+  const topic = "?topic=Study&course=CSC001a",
+    upcoming = "?view=upcoming&course=csc%20001A";
+  for (const query of [
+    "?course=CS101",
+    "?topic=Gigs&course=CS101",
+    "?view=saved&course=CS101",
+    topic + "&course=CS101",
+    thread(id) + "&course=CS101",
+    "?topic=Study&course=CS%25",
+    "?topic=Study&course=",
+  ]) {
+    await reader.get(query).expect(400);
+  }
+  for (const query of [topic, upcoming]) {
+    const rows = await items(reader, query);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ id, courseCode: "CSC001A", eventAt });
+  }
+  const block = await post(reader, { action: "block", id });
+  expect(await items(reader, topic)).toEqual([]);
+  expect(await items(reader, upcoming)).toEqual([]);
+  await reader.send({ action: "unblock", id: block }).expect(200);
+  await reader.send(report(id)).expect(200);
+  expect(await items(moderator, "?review=1")).toContainEqual(
+    expect.objectContaining({ id, courseCode: "CSC001A" }),
+  );
+  await moderator.send(decision("remove", id)).expect(200);
+  expect(await items(reader, topic)).toEqual([]);
+  expect(await items(reader, upcoming)).toEqual([]);
+  await author.send({ action: "withdraw", id }).expect(200);
+  expect((await database.campusPost.findUniqueOrThrow({ where: { id } })).courseCode).toBeNull();
+  await author.send({ action: "cancelEvent", id: other, eventRevision: 0 }).expect(200);
+  expect(await items(reader, "?topic=Study&course=CSC001B")).toEqual([]);
+});
+
+test("course practice filters before paging without revealing other courses or bookmarks", async () => {
+  const owner = await actor(),
+    reader = await actor(),
+    other = await actor();
+  const rows = [];
+  for (const courseCode of ["MAT201", "HIS321", "mat 201", undefined]) {
+    const id = await post(owner, { ...publish("Practice"), courseCode, cardAnswer: "Example" });
+    rows.push(id);
+    await reader.send({ action: "save", id }).expect(200);
+  }
+  const q = "?view=savedCards&course=mat-201";
+  const first = (await reader.get(q).expect(200)).body;
+  expect(first.items).toHaveLength(1);
+  expect(first.items[0]).toMatchObject({ courseCode: "MAT201", id: first.next, saved: true });
+  expect(first.items[0]).not.toHaveProperty("cardAnswer");
+  const last = (await reader.get(q + "&cursor=" + first.next).expect(200)).body;
+  expect(last.next).toBeNull();
+  expect([first.next, last.items[0].id].sort()).toEqual([rows[0], rows[2]].sort());
+  const reveal = q + "&thread=" + first.next;
+  expect((await items(reader, reveal))[0].cardAnswer).toBe("Example");
+  expect(await items(other, reveal)).toEqual([]);
+  expect(await items(reader, q + "&thread=" + rows[1])).toEqual([]);
+  expect(await items(reader, q + "&thread=" + rows[3])).toEqual([]);
+  await reader.send({ action: "unsave", id: first.next }).expect(200);
+  expect(await items(reader, reveal)).toEqual([]);
+});

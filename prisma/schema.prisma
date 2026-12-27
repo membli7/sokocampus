@@ -718,6 +718,7 @@ model OutboxJob {
 }
 
 model CampusPost {
+  courseCode String? @db.VarChar(13)
   cardAnswer String? @db.VarChar(400)
   listingClosedAt DateTime? @db.DateTime(3)
   eventRevision Int          @default(0)
@@ -741,6 +742,7 @@ model CampusPost {
   @@index([cooperativeId, state, createdAt, id])
   @@index([authorId, cooperativeId, createdAt])
   @@index([cooperativeId, state, eventAt, id])
+  @@index([cooperativeId, state, courseCode, createdAt, id], map: "CampusPost_course_idx")
   @@index([cooperativeId, state, topic, parentId, listingClosedAt, createdAt, id], map: "CampusPost_topic_feed_idx")
   @@index([parentId, state, createdAt, id])
   @@unique([id, cooperativeId])

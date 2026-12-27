@@ -35,6 +35,7 @@ test("two students publish, save and practise a moderated revision card", async 
   const post = page.locator("article").filter({ hasText: question });
   const button = (name, scope = page) => scope.getByRole("button", { name, exact: true });
   await visit();
+  await page.getByLabel(/Course code/).fill("csc-101");
   await page.getByLabel("Share a revision card").check();
   await page.getByLabel(/Question as/).fill(question);
   await page.getByLabel(/Shared answer/).fill(answer);
@@ -42,10 +43,16 @@ test("two students publish, save and practise a moderated revision card", async 
   await expect(page.getByText("Published", { exact: true })).toBeVisible();
   await expect(post).toBeVisible();
   await visit();
+  await page.getByLabel("Browse board").selectOption("Study");
+  await page.getByLabel(/Filter by course/).fill("CSC 101");
+  await button("Apply course").click();
+  await expect(button("Clear CSC101")).toBeEnabled();
+  await expect(post).toContainText("CSC101");
   await button("Save post", post).click();
   await expect(button("Remove from saved", post)).toBeVisible();
   await page.getByRole("link", { name: "Study room", exact: true }).click();
   await page.reload();
+  await page.getByLabel(/Practice course/).fill("CSC101");
   await button("Practise saved cards").click();
   await expect(post).toBeVisible();
   await expect(page.getByText(answer, { exact: true })).toHaveCount(0);

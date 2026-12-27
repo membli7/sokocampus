@@ -4,6 +4,7 @@ import { api } from "@soko/client";
 import { Button } from "@soko/ui";
 import { SafetyActions, AuditEvent } from "./moderation";
 import { eventUTC, eventEAT } from "./tools";
+import { CourseField, CourseFilter, canonicalCourse } from "./course";
 import { EventControls } from "./event-controls";
 const titles = {
   upcoming: "Upcoming events",
@@ -19,6 +20,9 @@ export function Board({ user, onPlan, initialThread = null }) {
   const composer = useRef(null);
   const focusDraft = useRef(false);
   const heading = useRef(null);
+  const [draftCourse, setDraftCourse] = useState("");
+  const [studyCourse, setStudyCourse] = useState("");
+  const [upcomingCourse, setUpcomingCourse] = useState("");
   const [browse, setBrowse] = useState("");
   const [thread, setThread] = useState(initialThread);
   const [reply, setReply] = useState(null);
@@ -37,10 +41,11 @@ export function Board({ user, onPlan, initialThread = null }) {
     [request, page] = useState({ cursor: null }),
     [key, setKey] = useState(null);
   const sharing = answer !== null;
-  const hasDraft = Boolean(start || message.trim() || sharing);
+  const hasDraft = Boolean(draftCourse || start || message.trim() || sharing);
   const buyer = user?.roles?.includes("BUYER"),
     staff = user?.roles?.includes("STAFF");
   const category = thread || view ? "" : browse;
+  const course = category === "Study" ? studyCourse : view === "upcoming" ? upcomingCourse : "";
   const updates = view === "eventUpdates";
   const publicPosts = !view || view === "saved" || view === "upcoming" || updates;
   useEffect(() => {
@@ -55,6 +60,7 @@ export function Board({ user, onPlan, initialThread = null }) {
         params: {
           query: {
             topic: category || undefined,
+            course: course || undefined,
             thread: thread || undefined,
             cursor: cursor || undefined,
             review: view === "review" ? "1" : undefined,
@@ -88,7 +94,7 @@ export function Board({ user, onPlan, initialThread = null }) {
     return () => {
       active = false;
     };
-  }, [buyer, staff, view, request, thread, category]);
+  }, [buyer, staff, view, request, thread, category, course]);
   useEffect(() => {
     if (!busy && focusDraft.current) {
       focusDraft.current = false;
@@ -99,6 +105,7 @@ export function Board({ user, onPlan, initialThread = null }) {
     page({ cursor: null });
   }
   function clearDraft() {
+    setDraftCourse("");
     setAnswer(null);
     setStart("");
     edit("");
@@ -162,6 +169,9 @@ export function Board({ user, onPlan, initialThread = null }) {
                 : {
                     topic,
                     message: message.trim(),
+                    ...(draftCourse && topic === "Study"
+                      ? { courseCode: canonicalCourse(draftCourse) }
+                      : {}),
                     ...(sharing ? { cardAnswer: answer.trim() } : {}),
                     ...(start ? { eventAt: eventUTC(start) } : {}),
                   }),
@@ -177,6 +187,7 @@ export function Board({ user, onPlan, initialThread = null }) {
             NO_EVENT_UPDATE: "This update is no longer unread. Refresh to check your list.",
             EVENT_NOT_EDITABLE:
               "Choose a different future time. Started or cancelled events cannot be changed.",
+            INVALID_COURSE: "Check the course code. Try CSC 101.",
             INVALID_STUDY_CARD: "Use a question up to 180 characters and an answer up to 400.",
             INVALID_EVENT_TIME: "Choose a future start time in East Africa Time.",
             TRY_LATER: "Posting too quickly. Wait a minute.",
@@ -262,7 +273,18 @@ export function Board({ user, onPlan, initialThread = null }) {
       </section>
     );
   const matches = posts.filter((p) =>
-    [p.author, p.topic, p.message, p.actor, p.reason, p.postId, p.action, p.appeal, p.categories]
+    [
+      p.author,
+      p.topic,
+      p.courseCode,
+      p.message,
+      p.actor,
+      p.reason,
+      p.postId,
+      p.action,
+      p.appeal,
+      p.categories,
+    ]
       .join(" ")
       .toLowerCase()
       .includes(search.trim().toLowerCase()),
@@ -349,7 +371,10 @@ export function Board({ user, onPlan, initialThread = null }) {
               type="button"
               disabled={busy}
               onClick={() => {
-                if (!hasDraft) choose(category);
+                if (!hasDraft) {
+                  choose(category);
+                  setDraftCourse(course);
+                }
                 setBrowse("");
                 setPosts([]);
                 filter("");
@@ -362,6 +387,22 @@ export function Board({ user, onPlan, initialThread = null }) {
             </button>
           )}
         </div>
+      )}
+      {(category === "Study" || view === "upcoming") && !restricted && (
+        <CourseFilter
+          key={view || category}
+          course={course}
+          busy={busy}
+          apply={(code) => {
+            if (view === "upcoming") setUpcomingCourse(code);
+            else setStudyCourse(code);
+            setPosts([]);
+            setNext(null);
+            filter("");
+            note("");
+            reload();
+          }}
+        />
       )}
       {category && !restricted && (
         <small className="topicHint">
@@ -402,6 +443,7 @@ export function Board({ user, onPlan, initialThread = null }) {
                 value={topic}
                 onChange={(e) => {
                   if (!["Study", "Events"].includes(e.target.value)) setStart("");
+                  if (e.target.value !== "Study") setDraftCourse("");
                   choose(e.target.value);
                   setKey(null);
                 }}
@@ -411,6 +453,18 @@ export function Board({ user, onPlan, initialThread = null }) {
                 ))}
               </select>
             </label>
+          )}
+          {!reply && topic === "Study" && (
+            <CourseField
+              label="Course code (optional)"
+              publicLabel
+              value={draftCourse}
+              disabled={busy}
+              onChange={(value) => {
+                setDraftCourse(value);
+                setKey(null);
+              }}
+            />
           )}
           {!reply && topic === "Study" && !start && (
             <label className="check">
@@ -564,17 +618,19 @@ export function Board({ user, onPlan, initialThread = null }) {
         <p>
           {search
             ? "No matching posts."
-            : category
-              ? "No active posts in " + category + "."
-              : thread
-                ? "This discussion is no longer available."
-                : updates
-                  ? "No unread changes. Save a scheduled post to follow it here."
-                  : view === "upcoming"
-                    ? "No upcoming activities. Choose Events on the board to organise one."
-                    : view
-                      ? "No entries here yet."
-                      : "No posts here yet."}
+            : course
+              ? "No active results for " + course + ". Try clearing the course filter."
+              : category
+                ? "No active posts in " + category + "."
+                : thread
+                  ? "This discussion is no longer available."
+                  : updates
+                    ? "No unread changes. Save a scheduled post to follow it here."
+                    : view === "upcoming"
+                      ? "No upcoming activities. Choose Events on the board to organise one."
+                      : view
+                        ? "No entries here yet."
+                        : "No posts here yet."}
         </p>
       )}
       {matches.map((p) =>
@@ -592,6 +648,7 @@ export function Board({ user, onPlan, initialThread = null }) {
         ) : (
           <article key={p.id}>
             <small>
+              {p.courseCode && <strong className="courseTag">{p.courseCode}</strong>}
               {p.parentId ? "Reply · " : thread ? "Original post · " : ""}
               {p.topic} · @{p.author} ·{" "}
               {new Date(p.createdAt).toLocaleString("en-KE", { timeZone: "Africa/Nairobi" })} EAT
@@ -680,6 +737,7 @@ export function Board({ user, onPlan, initialThread = null }) {
                   onClick={() => {
                     if (hasDraft && !confirm("Replace your current draft with a public reply?"))
                       return;
+                    setDraftCourse("");
                     setAnswer(null);
                     setStart("");
                     setReply({ root: p.parentId || p.id, author: p.author, topic: p.topic });
@@ -697,7 +755,7 @@ export function Board({ user, onPlan, initialThread = null }) {
                   type="button"
                   onClick={() =>
                     onPlan(
-                      p.message.slice(0, 100),
+                      (p.courseCode ? p.courseCode + " · " + p.message : p.message).slice(0, 100),
                       p.eventAt ? eventEAT(p.eventAt) : "",
                       p.eventAt ? p.id : null,
                     )

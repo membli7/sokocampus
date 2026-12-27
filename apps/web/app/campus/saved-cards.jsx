@@ -2,9 +2,11 @@
 
 import { useRef, useState } from "react";
 import { Button } from "@soko/ui";
+import { CourseField, canonicalCourse } from "./course";
 import { api } from "@soko/client";
 
 export function SavedCards({ discuss }) {
+  const [course, setCourse] = useState("");
   const [card, setCard] = useState(null);
   const [next, setNext] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -18,7 +20,14 @@ export function SavedCards({ discuss }) {
     note("");
     try {
       const { data, error } = await api.GET("/api/v1/board", {
-        params: { query: { view: "savedCards", cursor, thread } },
+        params: {
+          query: {
+            view: "savedCards",
+            cursor,
+            thread,
+            course: course ? canonicalCourse(course) : undefined,
+          },
+        },
         signal: AbortSignal.timeout(10000),
       });
       if (!data) {
@@ -29,13 +38,22 @@ export function SavedCards({ discuss }) {
         throw Error();
       }
       const item = data.items[0];
-      if (!item || !item.saved || (thread && (item.id !== thread || !item.cardAnswer))) {
+      if (
+        !item ||
+        !item.saved ||
+        (course && item.courseCode !== canonicalCourse(course)) ||
+        (thread && (item.id !== thread || !item.cardAnswer))
+      ) {
         note(
           thread
             ? "Card unavailable. It may have been unsaved or your access changed."
             : cursor
               ? "No more cards available."
-              : "No saved cards yet. Save a revision card on the campus board.",
+              : course
+                ? "No saved cards for " +
+                  canonicalCourse(course) +
+                  ". Clear the code to practise all courses."
+                : "No saved cards yet. Save a revision card on the campus board.",
         );
         return;
       }
@@ -60,7 +78,10 @@ export function SavedCards({ discuss }) {
       </p>
       {card && (
         <article className="sharedQuestion" aria-live="polite">
-          <small>Study · @{card.author}</small>
+          <small>
+            {card.courseCode && <strong className="courseTag">{card.courseCode}</strong>}Study · @
+            {card.author}
+          </small>
           <h3>{card.message}</h3>
           {card.cardAnswer ? (
             <p>{card.cardAnswer}</p>
@@ -90,9 +111,23 @@ export function SavedCards({ discuss }) {
         </article>
       )}
       {!card && (
-        <Button type="button" disabled={busy} onClick={() => load()}>
-          Practise saved cards
-        </Button>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            load();
+          }}
+        >
+          <CourseField
+            label="Practice course (optional)"
+            value={course}
+            disabled={busy}
+            onChange={(value) => {
+              setCourse(value);
+              note("");
+            }}
+          />
+          <Button disabled={busy}>Practise saved cards</Button>
+        </form>
       )}
       {(busy || status) && <output>{busy ? "Checking saved cards…" : status}</output>}
     </section>

@@ -10,9 +10,11 @@ pub(in crate::server) async fn list(
     let mut view = None;
     let mut thread = None;
     let mut topic = None;
+    let mut course = None;
     for (k, v) in params {
         match (k.as_str(), v.as_str()) {
             ("cursor", _) => (),
+            ("course", s) if course.is_none() => course = Some(course_code(s)?),
             ("topic", s) if topic.is_none() && valid_topic(s) => topic = Some(s),
             ("review", "1") if view.is_none() => view = Some("review"),
             ("view", name @ ("audit" | "blocked" | "decisions" | "saved" | "upcoming" | "eventUpdates" | "savedCards")) if view.is_none() => {
@@ -30,6 +32,9 @@ pub(in crate::server) async fn list(
     {
         return Err(invalid());
     }
+    if course.is_some() && topic != Some("Study") && !cards && view != Some("upcoming") {
+        return Err(invalid());
+    }
     let staff = actor.has("STAFF");
     match view {
         Some("review" | "audit") if !staff => return Err(err(403, "DENIED")),
@@ -39,10 +44,11 @@ pub(in crate::server) async fn list(
     if verified && (!staff || matches!(view, Some("decisions" | "blocked" | "saved" | "eventUpdates" | "savedCards"))) {
         require_verified(db, &actor.id).await?;
     }
+    let filters = PostFilters { view, thread, cursor, topic, course: course.as_deref() };
     let mut items = match view {
         Some("audit") => audit(db, cursor).await?,
         Some("blocked") => blocked(db, &actor.id, cursor).await?,
-        _ => posts(db, &actor.id, verified, view, thread, cursor, topic).await?,
+        _ => posts(db, &actor.id, verified, filters).await?,
     };
     let size = if cards { 1 } else { 20 };
     let next = if items.len() > size {
@@ -83,15 +89,21 @@ async fn audit(db: &mut Db, cursor: Option<&str>) -> Result<Vec<V>> {
     }).collect())
 }
 
+struct PostFilters<'a> {
+    view: Option<&'a str>,
+    thread: Option<&'a str>,
+    cursor: Option<&'a str>,
+    topic: Option<&'a str>,
+    course: Option<&'a str>,
+}
+
 async fn posts(
     db: &mut Db,
     actor: &str,
     verified: bool,
-    view: Option<&str>,
-    thread: Option<&str>,
-    cursor: Option<&str>,
-    topic: Option<&str>,
+    filters: PostFilters<'_>,
 ) -> Result<Vec<V>> {
+    let PostFilters { view, thread, cursor, topic, course } = filters;
     let review = view == Some("review");
     // Only the author and staff can see the reason. Never include a reporter's identity.
     let scope = match view {
@@ -135,7 +147,7 @@ async fn posts(
         DATE_FORMAT(p.createdAt,'%Y-%m-%dT%H:%i:%sZ'),p.parentId,p.state ");
     sql.push(detail)
         .push(evidence)
-        .push(",p.cardAnswer AS card_answer,DATE_FORMAT(p.eventAt,'%Y-%m-%dT%H:%i:%sZ') AS event_start,
+        .push(",p.courseCode AS course_code,p.cardAnswer AS card_answer,DATE_FORMAT(p.eventAt,'%Y-%m-%dT%H:%i:%sZ') AS event_start,
                p.eventRevision AS event_revision,
                DATE_FORMAT(p.cancelledAt,'%Y-%m-%dT%H:%i:%sZ') AS cancelled_at ")
         .push(scope);
@@ -146,6 +158,9 @@ async fn posts(
             sql.push(" AND p.eventAt IS NOT NULL AND b.seenEventRevision<p.eventRevision");
         }
         sql.push(")");
+    }
+    if course.is_some() {
+        sql.push(" AND p.courseCode=?");
     }
     if cards {
         // A reveal rechecks this account's bookmark and current board audience.
@@ -179,6 +194,7 @@ async fn posts(
             if saved { feed.bind(actor) } else { feed }
         }
     };
+    let query = if let Some(code) = course { query.bind(code) } else { query };
     let query = if cards {
         query.bind(thread).bind(thread).bind(cursor).bind(cursor)
     } else if let Some(name) = topic {
@@ -201,6 +217,9 @@ async fn posts(
         let s = |i: usize| row.get::<String, _>(i);
         let parent: Option<String> = row.try_get(6)?;
         let mut item = json!({"parentId":parent,"id":s(0),"topic":s(1),"message":s(2),"author":s(3),"mine":s(4)==actor,"createdAt":s(5)});
+        if let Some(code) = row.try_get::<Option<String>, _>("course_code")? {
+            item["courseCode"] = json!(code);
+        }
         if (!cards || thread.is_some())
             && let Some(answer) = row.try_get::<Option<String>, _>("card_answer")?
         {

@@ -557,3 +557,107 @@ test("public revision cards require a deliberate choice and never leak into repl
   expect(writes).toHaveLength(1);
   expect(writes[0]).not.toHaveProperty("cardAnswer");
 });
+
+test("course filters stay scoped through paging, reset and planner handoff", async ({ page }) => {
+  const item = {
+    id: "cad7411d-6427-44aa-8330-e68a19cb6883",
+    message: "Data structures lab",
+    topic: "Study",
+    author: "peer",
+    courseCode: "CSC101",
+    eventAt: "2030-01-04T09:00:00Z",
+    createdAt: "2026-12-26T09:00:00Z",
+    parentId: null,
+  };
+  const queries = [];
+  await page.route("**/api/v1/identity", (r) =>
+    r.fulfill({ json: { username: "learner", roles: ["BUYER"], csrf: "test" } }),
+  );
+  await page.route("**/api/v1/board*", (r) => {
+    const q = Object.fromEntries(new URL(r.request().url()).searchParams);
+    queries.push(q);
+    if (q.course !== "CSC101") return r.fulfill({ json: { items: [], next: null } });
+    if (q.cursor)
+      return r.fulfill({
+        json: {
+          items: [
+            { ...item, id: "20ace935-ba48-4361-8171-bc399587fa29", message: "Older study group" },
+          ],
+          next: null,
+        },
+      });
+    return r.fulfill({ json: { items: [item], next: item.id } });
+  });
+  const button = (name) => page.getByRole("button", { name, exact: true });
+  const field = page.getByLabel(/Filter by course/);
+  await page.goto("/campus#board");
+  await page.getByLabel("Browse board").selectOption("Study");
+  await field.fill("someone@example.com");
+  await button("Apply course").click();
+  expect(await field.evaluate((el) => el.validity.patternMismatch)).toBe(true);
+  expect(queries.some((q) => q.course)).toBe(false);
+  await field.fill("csc 101");
+  await field.press("Enter");
+  await expect(page.getByText(item.message)).toBeVisible();
+  await button("Load more").click();
+  await expect(page.getByText("Older study group")).toBeVisible();
+  expect(queries.at(-1)).toEqual({ topic: "Study", course: "CSC101", cursor: item.id });
+  await field.fill("mat-021B");
+  await button("Apply course").click();
+  await expect(page.getByText(/No active results for MAT021B/)).toBeVisible();
+  expect(queries.at(-1)).toEqual({ topic: "Study", course: "MAT021B" });
+  await button("Clear MAT021B").click();
+  await expect(page.getByText("No active posts in Study.")).toBeVisible();
+  expect(queries.at(-1)).toEqual({ topic: "Study" });
+  await button("Upcoming events").click();
+  await expect(field).toHaveValue("");
+  await field.fill("CSC-101");
+  await button("Apply course").click();
+  await expect(page.getByText(item.message)).toBeVisible();
+  expect(queries.at(-1)).toEqual({ view: "upcoming", course: "CSC101" });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await button("Add to planner").click();
+  await expect(page.getByPlaceholder("e.g. Submit database assignment")).toHaveValue(
+    "CSC101 · Data structures lab",
+  );
+});
+
+test("course practice retains the code when revealing and switching cards", async ({ page }) => {
+  const card = {
+    id: "538e6798-de7b-4125-830f-908163206ef3",
+    message: "FIFO?",
+    author: "peer",
+    saved: true,
+    courseCode: "CS101",
+  };
+  const queries = [];
+  await page.route("**/api/v1/identity", (r) =>
+    r.fulfill({ json: { username: "student", roles: ["BUYER"], csrf: "test" } }),
+  );
+  await page.route("**/api/v1/board*", (r) => {
+    const q = Object.fromEntries(new URL(r.request().url()).searchParams);
+    queries.push(q);
+    if (q.cursor) return r.fulfill({ json: { items: [], next: null } });
+    return r.fulfill({
+      json: {
+        items: [q.thread ? { ...card, cardAnswer: "First in, first out" } : card],
+        next: card.id,
+      },
+    });
+  });
+  const click = (name) => page.getByRole("button", { name, exact: true }).click();
+  await page.goto("/campus#study");
+  await page.getByLabel(/Practice course/).fill("cs-101");
+  await click("Practise saved cards");
+  await click("Show shared answer");
+  await expect(page.getByText("First in, first out")).toBeVisible();
+  await click("Next card");
+  await expect(page.getByText("No more cards available.")).toBeVisible();
+  expect(queries).toEqual(
+    [{}, { thread: card.id }, { cursor: card.id }].map((extra) => ({
+      view: "savedCards",
+      course: "CS101",
+      ...extra,
+    })),
+  );
+});

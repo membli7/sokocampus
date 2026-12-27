@@ -1,5 +1,26 @@
 use super::*;
 
+// A public label, independent of the author's identity and membership.
+fn course_code(raw: &str) -> Result<String> {
+    let bad = || err(400, "INVALID_COURSE");
+    if raw.len() > 14 || !raw.is_ascii() {
+        return Err(bad());
+    }
+    let prefix = raw.bytes().take_while(u8::is_ascii_alphabetic).count();
+    let (subject, tail) = raw.split_at(prefix);
+    let number = tail.strip_prefix([' ', '-']).unwrap_or(tail);
+    let digits = number.bytes().take_while(u8::is_ascii_digit).count();
+    let suffix = &number[digits..];
+    if !(2..=8).contains(&prefix)
+        || !(1..=4).contains(&digits)
+        || suffix.len() > 1
+        || !suffix.bytes().all(|c| c.is_ascii_alphabetic())
+    {
+        return Err(bad());
+    }
+    Ok(format!("{subject}{number}").to_ascii_uppercase())
+}
+
 fn valid_topic(topic: &str) -> bool {
     matches!(
         topic,
@@ -33,12 +54,18 @@ pub(super) fn parse(b: &V) -> Result<shop::Parsed> {
                 json!({"action":action,"parentId":uuid(b,"parentId")?,"message":message}),
             ));
         }
-        fields(b, &["action", "key", "topic", "message", "eventAt", "cardAnswer"])?;
+        fields(b, &["action", "key", "topic", "message", "eventAt", "cardAnswer", "courseCode"])?;
         let topic = text(b, "topic")?;
         if !valid_topic(topic) {
             return Err(invalid());
         }
         let mut payload = json!({"action":action,"topic":topic,"message":message});
+        if b.get("courseCode").is_some() {
+            if topic != "Study" {
+                return Err(invalid());
+            }
+            payload["courseCode"] = json!(course_code(text(b, "courseCode")?)?);
+        }
         if b.get("cardAnswer").is_some() {
             let answer = text(b, "cardAnswer")?.trim();
             if topic != "Study"
@@ -187,8 +214,8 @@ pub(super) async fn save(db: &mut Db, cmd: &shop::Command<'_>, b: &V, verified: 
         // Validate against the database clock only on new writes. A replay
         // after the start still returns the original command result.
         let start = b["eventAt"].as_str().map(|s| s[..19].replace('T', " "));
-        let inserted = q("INSERT INTO CampusPost(id,cooperativeId,authorId,topic,message,parentId,eventAt,cardAnswer)
-            SELECT ?,'campus',?,?,?,?,?,? WHERE ? IS NULL OR CAST(? AS DATETIME)>UTC_TIMESTAMP(3)")
+        let inserted = q("INSERT INTO CampusPost(id,cooperativeId,authorId,topic,message,parentId,eventAt,cardAnswer,courseCode)
+            SELECT ?,'campus',?,?,?,?,?,?,? WHERE ? IS NULL OR CAST(? AS DATETIME)>UTC_TIMESTAMP(3)")
             .bind(&post)
             .bind(actor)
             .bind(topic)
@@ -196,6 +223,7 @@ pub(super) async fn save(db: &mut Db, cmd: &shop::Command<'_>, b: &V, verified: 
             .bind(parent)
             .bind(start.as_deref())
             .bind(b["cardAnswer"].as_str())
+            .bind(b["courseCode"].as_str())
             .bind(start.as_deref())
             .bind(start.as_deref())
             .execute(db)
@@ -411,8 +439,8 @@ async fn decide(db: &mut Db, actor: &str, post: &str, action: &str, b: &V) -> Re
             }
         }
     }
-    q("UPDATE CampusPost SET state=?,message=IF(?='REMOVED','',message),eventAt=IF(?='REMOVED',NULL,eventAt),cardAnswer=IF(?='REMOVED',NULL,cardAnswer) WHERE id=? AND cooperativeId='campus'")
-        .bind(outcome).bind(outcome).bind(outcome).bind(outcome).bind(post).execute(&mut *db).await?;
+    q("UPDATE CampusPost SET state=?,message=IF(?='REMOVED','',message),eventAt=IF(?='REMOVED',NULL,eventAt),cardAnswer=IF(?='REMOVED',NULL,cardAnswer),courseCode=IF(?='REMOVED',NULL,courseCode) WHERE id=? AND cooperativeId='campus'")
+        .bind(outcome).bind(outcome).bind(outcome).bind(outcome).bind(outcome).bind(post).execute(&mut *db).await?;
     if pending {
         q("UPDATE CampusReport SET closedAt=UTC_TIMESTAMP(3) WHERE postId=? AND cooperativeId='campus' AND closedAt IS NULL")
             .bind(post).execute(&mut *db).await?;
@@ -443,6 +471,17 @@ pub(super) use views::list;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn course_labels_normalise_only_the_allowed_separator() {
+        for code in ["csc-001b", "CSC 001B", "Csc001B"] {
+            assert_eq!(course_code(code).ok().as_deref(), Some("CSC001B"));
+        }
+        assert!(course_code("ABCDEFGH-1234Z").is_ok());
+        for code in ["", "A2", "A B12", "ABC--12", "CSC１２", "CS1CD", "AB12345", "ABC 1 "] {
+            assert!(course_code(code).is_err());
+        }
+    }
 
     #[test]
     fn replies_require_a_root_and_cannot_supply_a_topic() {
