@@ -37,9 +37,13 @@ export function Board({ user, onPlan, initialThread = null }) {
     [message, edit] = useState(""),
     [search, filter] = useState(""),
     [status, note] = useState(""),
-    [busy, setBusy] = useState(false),
+    [sending, setSending] = useState(false),
+    [settled, setSettled] = useState(null),
     [request, page] = useState({ cursor: null }),
     [key, setKey] = useState(null);
+  // A write can schedule a new read before its finally block runs. Keep
+  // controls locked until that exact read finishes, even for the same cursor.
+  const busy = sending || settled !== request;
   const sharing = answer !== null;
   const hasDraft = Boolean(draftCourse || start || message.trim() || sharing);
   const buyer = user?.roles?.includes("BUYER"),
@@ -52,7 +56,6 @@ export function Board({ user, onPlan, initialThread = null }) {
     if (!buyer && !staff) return;
     const { cursor } = request;
     let active = true;
-    setBusy(true);
     setNext(null);
     if (!cursor) setPosts([]);
     api
@@ -89,7 +92,7 @@ export function Board({ user, onPlan, initialThread = null }) {
         }
       })
       .finally(() => {
-        if (active) setBusy(false);
+        if (active) setSettled(request);
       });
     return () => {
       active = false;
@@ -149,7 +152,7 @@ export function Board({ user, onPlan, initialThread = null }) {
       !confirm("Block this author? You will no longer see each other’s board posts or discussions.")
     )
       return;
-    setBusy(true);
+    setSending(true);
     note("");
     try {
       const composing = action === "publish" || action === "reply";
@@ -260,7 +263,7 @@ export function Board({ user, onPlan, initialThread = null }) {
     } catch {
       note("Connection interrupted. Refresh to check the result.");
     } finally {
-      setBusy(false);
+      setSending(false);
     }
   }
   if (!buyer && !staff)

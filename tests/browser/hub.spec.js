@@ -401,10 +401,15 @@ test("topic browsing keeps pagination and drafts separate and closes a listing a
     mine: false,
   };
   const writes = [];
+  let finishRefresh;
+  const refresh = new Promise((resolve) => {
+    finishRefresh = resolve;
+  });
+  let refreshing = false;
   await page.route("**/api/v1/identity", (route) =>
     route.fulfill({ json: { username: "organiser", roles: ["BUYER"], csrf: "test" } }),
   );
-  await page.route("**/api/v1/board*", (route) => {
+  await page.route("**/api/v1/board*", async (route) => {
     const req = route.request();
     if (req.method() === "POST") {
       writes.push(req.postDataJSON());
@@ -413,6 +418,10 @@ test("topic browsing keeps pagination and drafts separate and closes a listing a
     }
     const q = new URL(req.url()).searchParams;
     if (q.get("topic") === "Gigs") {
+      if (item.listingClosedAt) {
+        refreshing = true;
+        await refresh;
+      }
       if (q.get("cursor") === item.id || item.listingClosedAt)
         return route.fulfill({ json: { items: [peer], next: null } });
       return route.fulfill({ json: { items: [item], next: item.id } });
@@ -440,7 +449,12 @@ test("topic browsing keeps pagination and drafts separate and closes a listing a
   expect(writes).toHaveLength(0);
   page.once("dialog", (d) => d.accept());
   await button("Close listing").press("Enter");
+  await expect.poll(() => refreshing).toBe(true);
+  await expect(button("Saved posts")).toBeDisabled();
+  await expect(page.getByText("Updating…", { exact: true })).toBeVisible();
+  finishRefresh();
   await expect(page.getByText(/Listing closed\. The discussion/)).toBeVisible();
+  await expect(button("Saved posts")).toBeEnabled();
   await expect(page.getByText(item.message)).toHaveCount(0);
   expect(writes[0]).toMatchObject({ action: "closeListing", id: item.id });
   await button("Saved posts").click();
