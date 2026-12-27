@@ -120,6 +120,17 @@ test("buyer recovers, pays and refunds, then collects a second order", async ({
       await expect(basket.getByRole("timer")).toBeVisible();
     }
     await reserve();
+    // Simulate a count arriving while the buyer still sees the payment button.
+    await db.batch.update({ where: key(batch.id), data: { blocked: true } });
+    await basket.getByRole("button", { name: /Simulate payment of/ }).press("Enter");
+    await expect(basket.getByRole("alert")).toContainText("Payment paused");
+    await page.reload();
+    await expect(basket.getByText("Check stock again")).toBeVisible();
+    await expect(basket.getByRole("button", { name: /Simulate payment of/ })).toHaveCount(0);
+    await basket.screenshot({ path: info.outputPath("stock-pause.png") });
+    await db.batch.update({ where: key(batch.id), data: { blocked: false } });
+    await basket.getByText("Check stock again").click();
+    await expect(basket.getByRole("button", { name: /Simulate payment of/ })).toBeEnabled();
     await basket.getByText("Cancel hold", { exact: true }).click();
     await basket.getByText("Confirm cancellation").click();
     await expect(basket.getByText(/Hold cancelled/)).toBeVisible();

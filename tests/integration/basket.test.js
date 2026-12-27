@@ -161,6 +161,13 @@ test("buyer isolation, price review, competing holds, expiry and mixed FIFO cost
     ).toBe(1);
     await b.save(set(1)).expect(200);
     await db.batch.update({ where: key(batchIds[1]), data: { blocked: true } });
+    // One of two reserved batches is disputed. Neither part can be paid.
+    expect((await get(a)).hold.pickupPaused).toBe(true);
+    await a
+      .command({ action: "pay", orderId: body.orderId, key: uuid() })
+      .expect(409)
+      .expect((r) => expect(r.body.code).toBe("STOCK_BLOCKED"));
+    expect((await get(a)).hold.orderId).toBe(body.orderId);
     await b.save(set(1)).expect(409);
     await b.save(set(0)).expect(200);
   } finally {

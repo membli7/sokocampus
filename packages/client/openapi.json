@@ -1359,7 +1359,8 @@
         },
         "tags": [
           "Order"
-        ]
+        ],
+        "description": "Pay rechecks all reserved batches. STOCK_BLOCKED (409) keeps the unpaid hold until cancellation, resolution or expiry. Retry payment only after an explicit buyer action."
       }
     },
     "/api/v1/receipt": {
@@ -2271,6 +2272,10 @@
               "remainingMs": {
                 "type": "integer",
                 "minimum": 0
+              },
+              "pickupPaused": {
+                "type": "boolean",
+                "description": "The shop is reviewing reserved stock. Payment is paused until the dispute clears or the hold ends."
               }
             },
             "required": [
@@ -2278,7 +2283,8 @@
               "startsAt",
               "endsAt",
               "expiresAt",
-              "remainingMs"
+              "remainingMs",
+              "pickupPaused"
             ],
             "additionalProperties": false
           }

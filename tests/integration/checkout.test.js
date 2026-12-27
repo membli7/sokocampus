@@ -171,9 +171,29 @@ async function scenario(cleanRun) {
       expect(movements[0].cost.toFixed(2)).toBe("7500.00");
       return;
     }
+    async function recount(observed) {
+      const version = (await batch()).countVersion;
+      await staff
+        .shop("counts", {
+          key: uuid(),
+          action: "count",
+          batchId,
+          version,
+          expected: 40,
+          observed,
+          spoiled: 0,
+          reason: "Internal recount evidence",
+        })
+        .expect(200);
+    }
     const cancelled = await hold();
+    await recount(39);
+    expect((await basket()).hold.pickupPaused).toBe(true);
     await buyer.command(cmd(cancelled, "cancel")).expect(200);
     expect(await events(cancelled)).toHaveLength(0);
+    expect((await batch()).reserved).toBe(0);
+    expect((await slot()).committed).toBe(0);
+    await recount(40);
     const failed = await hold();
     const fail = cmd(failed, "fail");
     await buyer.command(fail).expect(200, { orderId: failed, state: "FAILED" });
@@ -183,11 +203,14 @@ async function scenario(cleanRun) {
     expect((await slot()).committed).toBe(0);
     expect((await basket()).items[0].quantity).toBe(30);
     const late = await hold();
+    await recount(39);
     await close(late);
     await buyer.command(cmd(late, "pay")).expect(200, { orderId: late, state: "EXPIRED" });
     expect(await events(late)).toHaveLength(0);
     const boundary = await db.customerOrder.findUniqueOrThrow({ where: key(late) });
     expect(boundary.closedAt).toEqual(boundary.expiresAt);
+    expect((await batch()).reserved).toBe(0);
+    await recount(40);
     const race = await hold();
     await close(race);
     const [attempt] = await Promise.all([buyer.command(cmd(race, "pay")), worker()]);
@@ -204,6 +227,43 @@ async function scenario(cleanRun) {
     await buyer.http.post(orders).send(pay).expect(403);
     await buyer.command({ ...pay, total: "1.00" }).expect(400);
     await buyer.command({ ...pay, state: "PAID" }).expect(400);
+    const before = await basket();
+    expect(before.hold.pickupPaused).toBe(false);
+    await recount(39);
+    const pausedBasket = await basket();
+    expect(pausedBasket.hold).toMatchObject({
+      orderId,
+      pickupPaused: true,
+      expiresAt: before.hold.expiresAt,
+    });
+    expect(JSON.stringify(pausedBasket)).not.toContain("Internal recount evidence");
+    await other.command(pay).expect(404);
+    await buyer
+      .command(pay)
+      .expect(409)
+      .expect((r) => expect(r.body.code).toBe("STOCK_BLOCKED"));
+    expect(await events(orderId)).toHaveLength(0);
+    expect(await db.receipt.count({ where: { ...scope, orderId } })).toBe(0);
+    expect(await db.journal.count({ where: { ...scope, source: orderId } })).toBe(0);
+    expect(
+      await db.outboxJob.count({ where: { ...scope, source: orderId, operation: "pickup-open" } }),
+    ).toBe(0);
+    expect((await fund()).deposits.toFixed(2)).toBe("0.00");
+    expect((await slot()).committed).toBe(1);
+    expect(await batch()).toMatchObject({ reserved: 30, onHand: 40 });
+    await recount(40);
+    expect((await basket()).hold).toMatchObject({
+      orderId,
+      pickupPaused: false,
+      expiresAt: before.hold.expiresAt,
+    });
+    // An inconsistent reservation counter also fails closed.
+    await db.batch.update({ where: key(batchId), data: { reserved: 29 } });
+    await buyer
+      .command(pay)
+      .expect(409)
+      .expect((r) => expect(r.body.code).toBe("REVIEW_REQUIRED"));
+    await db.batch.update({ where: key(batchId), data: { reserved: 30 } });
     const paid = { orderId, state: "PAID" };
     await Promise.all([buyer.command(pay).expect(200, paid), buyer.command(pay).expect(200, paid)]);
     await buyer.command({ ...pay, key: uuid() }).expect(409);

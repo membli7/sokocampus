@@ -92,6 +92,52 @@ async fn event(
     Ok(payment)
 }
 
+// The scoped order is locked. Follow reservation/release lock order so a
+// concurrent count cannot change a batch between this check and the deposit.
+async fn lock_stock(db: &mut Db, order: &str, slot: &str) -> Result<bool> {
+    let review = || conflict("REVIEW_REQUIRED");
+    q("SELECT id FROM PickupSlot WHERE cooperativeId='campus' AND id=? AND committed>0 FOR UPDATE")
+        .bind(slot)
+        .fetch_optional(&mut *db)
+        .await?
+        .ok_or_else(review)?;
+
+    // Allocation writers lock the parent order. Verify every frozen line,
+    // including lines split over several batches, before taking batch locks.
+    let rows = q("SELECT a.batchId,a.quantity,l.quantity,
+        CAST(SUM(a.quantity) OVER(PARTITION BY l.id) AS SIGNED)
+        FROM OrderLine l LEFT JOIN Allocation a ON a.cooperativeId=l.cooperativeId
+        AND a.lineId=l.id AND a.state='RESERVED'
+        WHERE l.cooperativeId='campus' AND l.orderId=?")
+        .bind(order)
+        .fetch_all(&mut *db)
+        .await?;
+    if rows.is_empty() {
+        return Err(review());
+    }
+    let mut batches = std::collections::BTreeMap::new();
+    for row in rows {
+        if row.try_get::<Option<i64>, _>(3)? != Some(row.try_get::<i64, _>(2)?) {
+            return Err(review());
+        }
+        let batch = row.try_get::<String, _>(0)?;
+        *batches.entry(batch).or_insert(0_i64) += i64::from(row.try_get::<i32, _>(1)?);
+    }
+    for (batch, units) in batches {
+        let row = q("SELECT blocked FROM Batch WHERE cooperativeId='campus' AND id=?
+            AND reserved>=? AND onHand>=reserved FOR UPDATE")
+            .bind(batch)
+            .bind(units)
+            .fetch_optional(&mut *db)
+            .await?
+            .ok_or_else(review)?;
+        if row.try_get::<bool, _>(0)? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 pub(super) async fn save(db: &mut Db, cmd: &shop::Command<'_>, b: &V, key: &[u8; 32]) -> Result<V> {
     let order = text(b, "orderId")?;
     let action = text(b, "action")?;
@@ -109,7 +155,8 @@ pub(super) async fn save(db: &mut Db, cmd: &shop::Command<'_>, b: &V, key: &[u8;
     let slot = row.try_get::<String, _>(2)?;
     let total = row.try_get::<String, _>(3)?;
     let amount = cents(&total).ok_or_else(invalid)?;
-    // Take the clock reading in a new statement after any waits for the order lock.
+    let paused = state == "HELD" && action == "pay" && lock_stock(db, &order, &slot).await?;
+    // A count may have held a batch lock until after the deadline.
     let due: i64 = scalar(
         "SELECT CAST(expiresAt<=UTC_TIMESTAMP(3) AS SIGNED) FROM CustomerOrder
     WHERE cooperativeId='campus' AND id=? AND buyerId=?",
@@ -118,7 +165,7 @@ pub(super) async fn save(db: &mut Db, cmd: &shop::Command<'_>, b: &V, key: &[u8;
     .bind(cmd.actor)
     .fetch_one(&mut *db)
     .await?;
-    let outcome = decide(&state, action, due == 1).map_err(conflict)?;
+    let outcome = decide(&state, action, due == 1, paused).map_err(conflict)?;
     let next = match outcome {
         Outcome::Paid => {
             let changed = q("UPDATE CustomerOrder SET state='PAID'
@@ -221,6 +268,8 @@ macro_rules! with_pickup_pause {
         )
     };
 }
+
+pub(super) use with_pickup_pause;
 
 pub(super) async fn list(db: &mut Db, buyer: &str, cursor: Option<&str>) -> Result<V> {
     let rows = q(with_pickup_pause!("SELECT o.id,o.state,CAST(o.total AS CHAR),

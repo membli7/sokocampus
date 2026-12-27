@@ -31,6 +31,7 @@ function useCommand(csrf, orderId, complete) {
   const retry = useRef(null);
   const [pending, wait] = useState(false);
   const [error, fail] = useState("");
+  const [blocked, pause] = useState(false);
   async function send(action) {
     if (pending) return;
     if (retry.current?.action !== action || retry.current.orderId !== orderId)
@@ -46,6 +47,7 @@ function useCommand(csrf, orderId, complete) {
       if (response.status >= 500) throw Error();
       retry.current = null;
       if (data) complete(data);
+      else if (action === "pay" && error?.code === "STOCK_BLOCKED") pause(true);
       else if (error?.code === "HOLD_EXPIRED") complete({ state: "EXPIRED", orderId });
       else
         fail(
@@ -59,16 +61,24 @@ function useCommand(csrf, orderId, complete) {
       wait(false);
     }
   }
-  return { pending, error, send };
+  return { pending, error, send, blocked };
 }
 
-export function Checkout({ csrf, orderId, total, complete }) {
+export function Checkout({ csrf, orderId, total, complete, pickupPaused, recheck }) {
   const [cancel, confirm] = useState(false);
-  const { pending, error, send } = useCommand(csrf, orderId, complete);
+  const { pending, error, send, blocked } = useCommand(csrf, orderId, complete);
+  const paused = pickupPaused || blocked;
   return (
     <div className="stack">
       <strong>Simulated M-Pesa</strong>
-      <p>No real money moves. A successful simulation keeps your items for collection.</p>
+      {paused ? (
+        <Alert error>
+          Payment paused while the shop checks stock. Your hold still expires at the original time.
+          Check again before paying or cancel to keep the items in your basket.
+        </Alert>
+      ) : (
+        <p>No real money moves. A successful simulation keeps your items for collection.</p>
+      )}
       {error && (
         <Alert error>
           {error} <a href="/?view=My%20orders">My orders</a>
@@ -98,13 +108,26 @@ export function Checkout({ csrf, orderId, total, complete }) {
         </>
       ) : (
         <>
-          <Button type="button" disabled={pending} onClick={() => send("pay")}>
-            Simulate payment of <Money amount={total} />
-          </Button>
+          {paused ? (
+            <Button type="button" disabled={pending} onClick={recheck}>
+              Check stock again
+            </Button>
+          ) : (
+            <Button type="button" disabled={pending} onClick={() => send("pay")}>
+              Simulate payment of <Money amount={total} />
+            </Button>
+          )}
           <div className="actions">
-            <button type="button" className="quiet" disabled={pending} onClick={() => send("fail")}>
-              Simulate failed payment
-            </button>
+            {!paused && (
+              <button
+                type="button"
+                className="quiet"
+                disabled={pending}
+                onClick={() => send("fail")}
+              >
+                Simulate failed payment
+              </button>
+            )}
             <button
               type="button"
               className="quiet danger"
@@ -311,7 +334,9 @@ function Order({ row: initial, csrf, refresh, selected }) {
           {row.refund
             ? "Cancelled · Refunded"
             : row.pickupPaused
-              ? "Pickup paused"
+              ? row.state === "HELD"
+                ? "Payment paused · Unpaid"
+                : "Pickup paused"
               : labels[row.state]}
         </Status>
         <Money amount={row.total} />
@@ -319,7 +344,7 @@ function Order({ row: initial, csrf, refresh, selected }) {
       <p>
         Order {row.orderId} · Placed {display.format(new Date(row.createdAt))} EAT
       </p>
-      {row.pickupPaused && !open && <PickupPause />}
+      {row.pickupPaused && !open && paid && <PickupPause />}
       {paid && row.pickupOpen && !row.pickupPaused && !open && (
         <Alert>Your pickup window is open. Keep your private code ready for collection.</Alert>
       )}
