@@ -4,6 +4,7 @@ import { api } from "@soko/client";
 import { Header, Button } from "@soko/ui";
 import { classTimes, agenda, calendar, dateInKenya } from "./tools";
 import { SavedCards } from "./saved-cards";
+import { Pickups } from "./pickups";
 import { Study } from "./study";
 import { Board } from "./board";
 import { EventCheck } from "./event-controls";
@@ -268,10 +269,10 @@ export default function Hub() {
                     </small>
                   )}
                 </form>
+                {user?.roles?.includes("BUYER") && <Pickups key={user.username} tasks={tasks} />}
                 {!tasks.length && (
                   <p>
-                    Your schedule is clear. Add your first class or save a post from the{" "}
-                    <a href="#board">campus board</a>.
+                    Add your first class or save a post from the <a href="#board">campus board</a>.
                   </p>
                 )}
                 {agenda(tasks).map((t) => (

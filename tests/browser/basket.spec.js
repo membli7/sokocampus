@@ -240,6 +240,14 @@ test("buyer recovers, pays and refunds, then collects a second order", async ({
       expect(await shop.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
         true,
       );
+      const ordersPage = page.url();
+      await page.goto("/campus#planner");
+      const pickups = page.getByRole("region", { name: "Market pickups" });
+      await pickups.getByText("Check my pickups").click();
+      await expect(pickups.getByText(/Ready for pickup · Arrival recorded/)).toBeVisible();
+      await pickups.screenshot({ path: info.outputPath("planner-ready.png") });
+      await page.goto(ordersPage);
+      await expect(receipt.getByText("Show collection code")).toBeVisible();
       await queue.getByLabel("Collection code").fill(code);
       await queue.getByRole("button", { name: "Confirm collection", exact: true }).press("Enter");
       await expect(queue.getByText(/Collection confirmed/)).toBeVisible();
@@ -253,6 +261,9 @@ test("buyer recovers, pays and refunds, then collects a second order", async ({
       await expect(latest.getByText("Collected", { exact: true }).first()).toBeVisible();
       await expect(latest.getByText("Show collection code")).toHaveCount(0);
       await expect(latest.getByText("Cancel order")).toHaveCount(0);
+      await page.goto("/campus#planner");
+      await pickups.getByText("Check my pickups").click();
+      await expect(pickups.getByText(/No current or upcoming/)).toBeVisible();
     } finally {
       await shop.close();
     }

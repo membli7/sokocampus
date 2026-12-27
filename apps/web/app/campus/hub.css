@@ -312,3 +312,32 @@
   margin-right: 6px;
   overflow-wrap: anywhere;
 }
+
+.hub .plannerPickups {
+  margin-bottom: 0;
+  gap: 8px;
+  padding: 14px;
+  border-radius: 12px;
+  background: var(--sage);
+}
+.hub .plannerPickups output:empty {
+  margin-top: -8px;
+}
+.hub .plannerPickups a {
+  text-decoration: underline;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+.hub .pickupOverlap {
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: var(--peach);
+  color: var(--accent);
+}
+.hub .pickupOverlap p {
+  margin: 4px 0 0;
+}
+.hub .plannerPickups small {
+  background: transparent;
+}

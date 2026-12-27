@@ -1496,6 +1496,36 @@
           "Queue"
         ]
       }
+    },
+    "/api/v1/pickups": {
+      "get": {
+        "operationId": "OrderController_pickups",
+        "tags": [
+          "Order"
+        ],
+        "description": "Signed-in buyer’s current and future paid pickups, earliest first. Accepts no parameters. Do not persist.",
+        "responses": {
+          "200": {
+            "description": "Private pickup windows",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PickupSchedule"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Unexpected parameters"
+          },
+          "401": {
+            "description": "Sign in required"
+          },
+          "403": {
+            "description": "Buyer access required"
+          }
+        }
+      }
     }
   },
   "info": {
@@ -2772,6 +2802,56 @@
           "next"
         ],
         "additionalProperties": false
+      },
+      "PickupSchedule": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "items",
+          "more"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "startsAt",
+                "endsAt",
+                "state",
+                "arrived"
+              ],
+              "properties": {
+                "startsAt": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "endsAt": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "PAID",
+                    "PACKING",
+                    "READY",
+                    "PAUSED"
+                  ]
+                },
+                "arrived": {
+                  "type": "boolean"
+                }
+              }
+            }
+          },
+          "more": {
+            "type": "boolean",
+            "description": "Additional pickups are available in My orders."
+          }
+        }
       }
     }
   }

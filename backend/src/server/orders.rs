@@ -271,6 +271,39 @@ macro_rules! with_pickup_pause {
 
 pub(super) use with_pickup_pause;
 
+// The planner only needs a short schedule. Keep order and receipt identifiers,
+// amounts, stock evidence and collection codes out of this response.
+pub(super) async fn pickups(db: &mut Db, buyer: &str) -> Result<V> {
+    let rows = q(with_pickup_pause!(
+        "SELECT DATE_FORMAT(s.startsAt,'%Y-%m-%dT%H:%i:%sZ'),
+            DATE_FORMAT(s.endsAt,'%Y-%m-%dT%H:%i:%sZ'),o.state,
+            CAST(o.arrivedAt IS NOT NULL AS SIGNED),",
+        " FROM CustomerOrder o JOIN PickupSlot s
+            ON s.cooperativeId=o.cooperativeId AND s.id=o.slotId
+          WHERE o.cooperativeId='campus' AND o.buyerId=?
+            AND o.state IN ('PAID','PACKING','READY') AND s.endsAt>UTC_TIMESTAMP(3)
+          ORDER BY s.startsAt,o.id LIMIT 21"
+    ))
+    .bind(buyer)
+    .fetch_all(db)
+    .await?;
+    let mut items = vec![];
+    for row in rows.iter().take(20) {
+        let state = if row.try_get::<i64, _>(4)? == 1 {
+            "PAUSED"
+        } else {
+            row.try_get::<&str, _>(2)?
+        };
+        items.push(json!({
+            "startsAt": row.try_get::<String, _>(0)?,
+            "endsAt": row.try_get::<String, _>(1)?,
+            "state": state,
+            "arrived": row.try_get::<i64, _>(3)? == 1
+        }));
+    }
+    Ok(json!({"items":items,"more":rows.len()>20}))
+}
+
 pub(super) async fn list(db: &mut Db, buyer: &str, cursor: Option<&str>) -> Result<V> {
     let rows = q(with_pickup_pause!("SELECT o.id,o.state,CAST(o.total AS CHAR),
     DATE_FORMAT(o.createdAt,'%Y-%m-%dT%H:%i:%s.%fZ'),

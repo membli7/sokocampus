@@ -214,14 +214,14 @@ async fn dispatch(
         .into_response()),
         (
             "GET",
-            "board" | "orders" | "receipt" | "basket" | "shop/incoming" | "shop/products"
+            "board" | "orders" | "pickups" | "receipt" | "basket" | "shop/incoming" | "shop/products"
             | "shop/slots" | "shop/counts" | "shop/queue",
         ) => {
             let mut conn = db.acquire().await?;
             let actor = browser.require(&mut conn).await?;
             let allowed = match path {
                 "board" => actor.has("BUYER") || actor.has("STAFF"),
-                "orders" | "receipt" | "basket" => actor.has("BUYER"),
+                "orders" | "pickups" | "receipt" | "basket" => actor.has("BUYER"),
                 "shop/queue" | "shop/slots" => actor.has("STAFF"),
                 _ => actor.has("STAFF") || actor.has("TREASURER"),
             };
@@ -247,6 +247,12 @@ async fn dispatch(
                     let data =
                         board::list(&mut conn, &actor, cursor, &params, app.verified_board).await?;
                     Ok(Json(data).into_response())
+                }
+                "pickups" => {
+                    if !params.is_empty() {
+                        return Err(invalid());
+                    }
+                    Ok(Json(orders::pickups(&mut conn, &actor.id).await?).into_response())
                 }
                 "orders" => {
                     Ok(Json(orders::list(&mut conn, &actor.id, cursor).await?).into_response())

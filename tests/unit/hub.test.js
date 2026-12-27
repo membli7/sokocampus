@@ -1,4 +1,5 @@
 import {
+  startsDuringPickup,
   classTimes,
   eventEAT,
   eventUTC,
@@ -47,4 +48,18 @@ test("a scheduled activity crosses the UTC date boundary without changing its ca
   expect(calendar({ id: "study", title: "Group", when: eventEAT(eventUTC(local)) })).toContain(
     "DTSTART:20280229T223000Z",
   );
+});
+
+test("pickup checks compare unfinished EAT starts across midnight and exclude the end", () => {
+  const pickup = { startsAt: "2026-12-31T20:45:00Z", endsAt: "2026-12-31T21:15:00Z" };
+  const tasks = [
+    { when: "2027-01-01T00:14" },
+    { when: "2027-01-01T00:15" },
+    { when: "2026-12-31T23:45" },
+    { when: "2026-12-31T23:44" },
+    { when: "2027-01-01T00:05", done: true },
+  ];
+  const original = structuredClone(tasks);
+  expect(startsDuringPickup(tasks, pickup)).toEqual([tasks[2], tasks[0]]);
+  expect(tasks).toEqual(original);
 });

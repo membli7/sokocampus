@@ -8,6 +8,14 @@ import { createApi } from "../support/api.js";
 import { buyerApi } from "../support/buyers.js";
 
 const scope = { cooperativeId: campus };
+const pickups = "/api/v1/pickups";
+const schedule = async (buyer) =>
+  (
+    await buyer.http
+      .get(pickups)
+      .expect("Cache-Control", /no-store/)
+      .expect(200)
+  ).body;
 const where = (id) => ({ ...scope, id });
 const key = (id) => ({ cooperativeId_id: where(id) });
 const worker = () =>
@@ -54,6 +62,9 @@ async function scenario(cleanRun) {
       other = await signed("BUYER");
     await request(app.getHttpServer()).get(orders).expect(401);
     await staff.http.get(orders).expect(403);
+    await request(app.getHttpServer()).get(pickups).expect(401);
+    await staff.http.get(pickups).expect(403);
+    await buyer.http.get(pickups + "?buyer=" + other.id).expect(400);
     supply = await supplyFixture(campus, finance.username, "tests");
     original = await fund();
     expect(original.cash.toFixed(2)).toBe("5000.00");
@@ -227,6 +238,7 @@ async function scenario(cleanRun) {
     await buyer.http.post(orders).send(pay).expect(403);
     await buyer.command({ ...pay, total: "1.00" }).expect(400);
     await buyer.command({ ...pay, state: "PAID" }).expect(400);
+    expect(await schedule(buyer)).toEqual({ items: [], more: false });
     const before = await basket();
     expect(before.hold.pickupPaused).toBe(false);
     await recount(39);
@@ -271,6 +283,19 @@ async function scenario(cleanRun) {
     expect((await basket()).items).toHaveLength(0);
     expect(await events(orderId)).toHaveLength(1);
     expect(await db.receipt.count({ where: { ...scope, orderId } })).toBe(1);
+    // Exact response protects against copying financial or collection fields.
+    expect(await schedule(other)).toEqual({ items: [], more: false });
+    expect(await schedule(buyer)).toEqual({
+      items: [
+        {
+          startsAt: startsAt.toISOString().replace(".000Z", "Z"),
+          endsAt: new Date(+startsAt + 3600000).toISOString().replace(".000Z", "Z"),
+          state: "PAID",
+          arrived: false,
+        },
+      ],
+      more: false,
+    });
     const hidden = await buyer.http
       .get(summary)
       .expect("Cache-Control", /no-store/)
@@ -357,6 +382,7 @@ async function scenario(cleanRun) {
     const refunded = (await buyer.http.get(receipt).expect(200)).body;
     expect(refunded.code === null).toBe(true);
     expect(refunded.codeAvailable).toBe(false);
+    expect((await schedule(buyer)).items).toEqual([]);
     expect(
       (await buyer.http.get(orders)).body.items.find((i) => i.orderId === orderId).pickupOpen,
     ).toBe(false);
@@ -497,6 +523,7 @@ async function exerciseQueue({
   await buyer.shop("queue", cmd(missed, "pack")).expect(403);
   await action(missed, "missed").expect(409);
   await time(now - 60000, now);
+  expect((await schedule(buyer)).items).toEqual([]);
   const overdue = await queue("?status=MISSED");
   expect(overdue.body.items.some((i) => i.orderId === missed)).toBe(true);
   expect((await batch()).reserved).toBe(1);
@@ -516,11 +543,13 @@ async function exerciseQueue({
   await action(id, "ready").expect(409);
   await action(id, "pack").expect(200);
   expect(await status()).toBe("PACKING");
+  expect((await schedule(buyer)).items[0].state).toBe("PACKING");
   await action(id, "ready").expect(200);
   expect(await status()).toBe("READY");
   await save(collect).expect(409);
   await action(id, "arrive").expect(200);
   await action(id, "arrive").expect(409);
+  expect((await schedule(buyer)).items[0]).toMatchObject({ state: "READY", arrived: true });
   await save(collect).expect(409);
   await time(now, now + 60000);
   const wrong = collect.code === "0000000000" ? "1111111111" : "0000000000";
@@ -538,6 +567,7 @@ async function exerciseQueue({
   await save({ ...collect, code: wrong }).expect(409);
   await buyer.command(cmd(id, "cancel")).expect(409);
   expect(await status()).toBe("COLLECTED");
+  expect((await schedule(buyer)).items).toEqual([]);
   expect((await buyer.http.get("/api/v1/receipt?reveal=1&orderId=" + id)).body.code === null).toBe(
     true,
   );
@@ -579,6 +609,7 @@ async function exerciseQueue({
   await finance.shop("counts", approve).expect(409);
   expect((await queue("?status=BLOCKED")).body.items.some((i) => i.countId === countId)).toBe(true);
   const history = (await buyer.http.get("/api/v1/orders").expect(200)).body;
+  expect((await schedule(buyer)).items[0].state).toBe("PAUSED");
   const paused = history.items.find((row) => row.orderId === damage.orderId);
   expect(paused).toMatchObject({ pickupPaused: true, pickupOpen: false, state: "READY" });
   for (const suffix of ["", "&reveal=1"]) {

@@ -67,3 +67,15 @@ export function eventUTC(local) {
 export function eventEAT(utc) {
   return new Date(Date.parse(utc) + 3 * 3600000).toISOString().slice(0, 16);
 }
+
+// Planner entries only have start times. The end of a pickup window is exclusive.
+export function startsDuringPickup(tasks, pickup) {
+  const start = Date.parse(pickup.startsAt);
+  const end = Date.parse(pickup.endsAt);
+  return agenda(
+    tasks.filter((task) => {
+      const time = Date.parse(task.when + "+03:00");
+      return !task.done && time >= start && time < end;
+    }),
+  );
+}
