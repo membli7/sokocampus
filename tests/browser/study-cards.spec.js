@@ -29,12 +29,13 @@ test("two students publish, save and practise a moderated revision card", async 
     await page.goto("/campus#board");
     await page.reload();
     await expect(page.getByLabel("Post as @" + username)).toBeEnabled();
+    return raw;
   }
   const question = "What is a palindrome? " + token().slice(0, 8);
   const answer = "A sequence that reads the same forwards and backwards.";
   const post = page.locator("article").filter({ hasText: question });
   const button = (name, scope = page) => scope.getByRole("button", { name, exact: true });
-  await visit();
+  const original = await visit();
   await page.getByLabel(/Course code/).fill("csc-101");
   await page.getByLabel("Share a revision card").check();
   await page.getByLabel(/Question as/).fill(question);
@@ -64,7 +65,26 @@ test("two students publish, save and practise a moderated revision card", async 
   await expect(button("Report", post)).toBeVisible();
   await button("Remove from saved", post).click();
   await expect(button("Save post", post)).toBeVisible();
+  const response = "Is racecar an example? " + token().slice(0, 8);
+  await button("Reply publicly", post).click();
+  await page.locator("textarea").fill(response);
+  await button("Publish reply").click();
+  await expect(page.getByText("Reply published", { exact: true })).toBeVisible();
   await page.getByRole("link", { name: "Study room", exact: true }).click();
   await button("Practise saved cards").click();
   await expect(page.getByText(/No saved cards yet/)).toBeVisible();
+
+  await page
+    .context()
+    .addCookies([
+      { name: "soko", value: original, url: new URL("/", baseURL).href, httpOnly: true },
+    ]);
+  await page.goto("/campus#board");
+  await page.reload();
+  await button("Replies to my posts").click();
+  await expect(post.locator("blockquote")).toContainText(question);
+  await expect(post).toContainText(response);
+  await button("View discussion", post).click();
+  await expect(page.getByText(response, { exact: true })).toBeVisible();
+  await expect(button("Back to replies")).toBeEnabled();
 });

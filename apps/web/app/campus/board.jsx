@@ -9,6 +9,7 @@ import { EventControls } from "./event-controls";
 const titles = {
   upcoming: "Upcoming events",
   saved: "Saved posts",
+  replies: "Replies to my posts",
   eventUpdates: "Event updates",
   review: "Reports and appeals",
   audit: "Audit trail",
@@ -24,6 +25,7 @@ export function Board({ user, onPlan, initialThread = null }) {
   const [studyCourse, setStudyCourse] = useState("");
   const [upcomingCourse, setUpcomingCourse] = useState("");
   const [browse, setBrowse] = useState("");
+  const [fromReplies, setFromReplies] = useState(false);
   const [thread, setThread] = useState(initialThread);
   const [reply, setReply] = useState(null);
   const [restricted, restrict] = useState(false);
@@ -51,7 +53,8 @@ export function Board({ user, onPlan, initialThread = null }) {
   const category = thread || view ? "" : browse;
   const course = category === "Study" ? studyCourse : view === "upcoming" ? upcomingCourse : "";
   const updates = view === "eventUpdates";
-  const publicPosts = !view || view === "saved" || view === "upcoming" || updates;
+  const replies = view === "replies";
+  const publicPosts = replies || !view || view === "saved" || view === "upcoming" || updates;
   useEffect(() => {
     if (!buyer && !staff) return;
     const { cursor } = request;
@@ -118,6 +121,7 @@ export function Board({ user, onPlan, initialThread = null }) {
   function navigate(root, destination = "") {
     if (hasDraft && !confirm("Discard your current draft?")) return;
     clearDraft();
+    setFromReplies(Boolean(root && replies));
     setThread(root);
     setPosts([]);
     setView(destination);
@@ -281,6 +285,7 @@ export function Board({ user, onPlan, initialThread = null }) {
       p.topic,
       p.courseCode,
       p.message,
+      p.rootPreview,
       p.actor,
       p.reason,
       p.postId,
@@ -298,6 +303,11 @@ export function Board({ user, onPlan, initialThread = null }) {
         <h2 tabIndex={-1} ref={heading}>
           {titles[view] || (thread ? "Discussion" : "Campus board")}
         </h2>
+        {thread && fromReplies && !restricted && (
+          <button type="button" disabled={busy} onClick={() => navigate(null, "replies")}>
+            Back to replies
+          </button>
+        )}
         {(thread || view) && (
           <button type="button" disabled={busy} onClick={() => navigate(null)}>
             Back to board
@@ -317,6 +327,9 @@ export function Board({ user, onPlan, initialThread = null }) {
           <>
             {buyer && !restricted && (
               <>
+                <button type="button" disabled={busy} onClick={() => navigate(null, "replies")}>
+                  Replies to my posts
+                </button>
                 <button type="button" disabled={busy} onClick={() => navigate(null, "saved")}>
                   Saved posts
                 </button>
@@ -573,6 +586,12 @@ export function Board({ user, onPlan, initialThread = null }) {
           read clears it across your devices. Check your planner separately to update a copy.
         </p>
       )}
+      {replies && !restricted && (
+        <small className="topicHint">
+          Board replies from other students in discussions you started. Replies are public to the
+          board. Open a discussion to respond.
+        </small>
+      )}
       {view === "saved" && !restricted && (
         <>
           <p>
@@ -615,6 +634,7 @@ export function Board({ user, onPlan, initialThread = null }) {
         {busy
           ? "Updating…"
           : status ||
+            (replies && matches.length ? "Replies shown · " + matches.length : "") ||
             (category && matches.length ? category + " · " + matches.length + " loaded" : "")}
       </output>
       {!busy && !restricted && !matches.length && !status && (
@@ -629,11 +649,13 @@ export function Board({ user, onPlan, initialThread = null }) {
                   ? "This discussion is no longer available."
                   : updates
                     ? "No unread changes. Save a scheduled post to follow it here."
-                    : view === "upcoming"
-                      ? "No upcoming activities. Choose Events on the board to organise one."
-                      : view
-                        ? "No entries here yet."
-                        : "No posts here yet."}
+                    : replies
+                      ? "No visible replies yet. Refresh to check again."
+                      : view === "upcoming"
+                        ? "No upcoming activities. Choose Events on the board to organise one."
+                        : view
+                          ? "No entries here yet."
+                          : "No posts here yet."}
         </p>
       )}
       {matches.map((p) =>
@@ -656,6 +678,12 @@ export function Board({ user, onPlan, initialThread = null }) {
               {p.topic} · @{p.author} ·{" "}
               {new Date(p.createdAt).toLocaleString("en-KE", { timeZone: "Africa/Nairobi" })} EAT
             </small>
+            {replies && p.rootPreview && (
+              <blockquote className="replyContext">
+                <strong>Your post</strong>
+                <p>{p.rootPreview}</p>
+              </blockquote>
+            )}
             {p.eventAt && (
               <h3>
                 {p.cancelledAt ? "Cancelled · " : p.eventRevision > 0 ? "Rescheduled · " : ""}

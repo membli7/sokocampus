@@ -201,6 +201,9 @@ test("verified mode requires trusted campus verification, revokes sessions and f
     const legacy = await post(owner);
     await unverified.get().expect(403);
     await unverified.get("?view=saved").expect(403);
+    await unverified.get("?view=replies").expect(403);
+    const mixed = await actor(["BUYER", "STAFF"], strict);
+    await mixed.get("?view=replies").expect(403);
     await unverified.get("?view=savedCards").expect(403);
     await unverified.send({ ...publish(), cardAnswer: "Example" }).expect(403);
     await unverified.get("?view=eventUpdates").expect(403);
@@ -220,6 +223,8 @@ test("verified mode requires trusted campus verification, revokes sessions and f
     await student.send({ action: "reply", parentId: legacy, message: "Hi" }).expect(404);
     const id = await post(student);
     expect(await items(student, thread(id))).toHaveLength(1);
+    await post(owner, { action: "reply", parentId: id, message: "Unverified response" });
+    expect(await items(student, "?view=replies")).toEqual([]);
     await manage("registrar", "unverify-board", student.account.username);
     await student.get().expect(401);
     const revoked = await session(student.account, strict);
@@ -906,4 +911,97 @@ test("course practice filters before paging without revealing other courses or b
   expect(await items(reader, q + "&thread=" + rows[3])).toEqual([]);
   await reader.send({ action: "unsave", id: first.next }).expect(200);
   expect(await items(reader, reveal)).toEqual([]);
+});
+
+test("replies to my posts follow the signed-in author, visibility and blocks across sessions", async () => {
+  const owner = await actor(),
+    other = await session(owner.account),
+    peer = await actor(),
+    outsider = await actor(),
+    staff = await actor(["STAFF"]);
+  const query = "?view=replies";
+  const original = "Discuss revision questions ".repeat(6).trim();
+  const root = await post(owner, publish(original));
+  const reply = { action: "reply", parentId: root, message: "How about Tuesday?" };
+  const id = await post(peer, reply);
+  await post(owner, { ...reply, message: "That works for me." });
+  await post(peer, { ...reply, parentId: await post(outsider) });
+  await request(api.app.getHttpServer())
+    .get(board + query)
+    .expect(401);
+  await staff.get(query).expect(403);
+  for (const extra of [
+    "view=saved",
+    "course=CSC101",
+    "review=1",
+    "topic=Study",
+    "thread=" + root,
+    "authorId=" + owner.account.id,
+  ]) {
+    await peer.get(query + "&" + extra).expect(400);
+  }
+  expect(await items(peer, query)).toEqual([]);
+  const rows = await items(owner, query);
+  expect(rows).toEqual([
+    expect.objectContaining({
+      id,
+      parentId: root,
+      mine: false,
+      saved: false,
+      rootPreview: original.slice(0, 120),
+    }),
+  ]);
+  for (const key of ["reason", "state", "reportCount", "categories", "appeal", "authorId"])
+    expect(rows[0]).not.toHaveProperty(key);
+  expect((await items(peer, thread(root))).find((p) => p.id === id)).not.toHaveProperty(
+    "rootPreview",
+  );
+  await owner.send({ action: "save", id }).expect(200);
+  expect(await items(other, query)).toEqual([{ ...rows[0], saved: true }]);
+  for (const [user, target] of [
+    [owner, id],
+    [peer, root],
+  ]) {
+    const block = await post(user, { action: "block", id: target });
+    expect(await items(other, query)).toEqual([]);
+    await user.send({ action: "unblock", id: block }).expect(200);
+    expect(await items(other, query)).toHaveLength(1);
+  }
+  await owner.send(report(id)).expect(200);
+  await staff.send(decision("remove", id)).expect(200);
+  expect(await items(other, query)).toEqual([]);
+  await post(peer, { ...reply, message: "What time?" });
+  expect(await items(other, query)).toHaveLength(1);
+  await owner.send({ action: "withdraw", id: root }).expect(200);
+  expect(await items(other, query)).toEqual([]);
+});
+
+test("replies page by stable descending time and ID, preserving closed listing context", async () => {
+  const owner = await actor(),
+    peer = await actor();
+  const root = await post(owner, { ...publish("Tutor wanted"), topic: "Gigs" });
+  const ids = Array.from({ length: 22 }, uuid).sort().reverse();
+  await database.campusPost.createMany({
+    data: ids.map((id) => ({
+      id,
+      cooperativeId: "campus",
+      authorId: peer.account.id,
+      topic: "Gigs",
+      parentId: root,
+      message: "Is this still available?",
+      createdAt: new Date("2020-01-02T12:00:00Z"),
+    })),
+  });
+  await post(owner, { action: "reply", parentId: root, message: "Filled." });
+  await owner.send({ action: "closeListing", id: root }).expect(200);
+  const query = "?view=replies";
+  const first = (await owner.get(query).expect(200)).body;
+  expect(first.items.map((p) => p.id)).toEqual(ids.slice(0, 20));
+  expect(first.next).toBe(ids[19]);
+  expect(first.items.every((p) => p.listingClosedAt && p.rootPreview === "Tutor wanted")).toBe(
+    true,
+  );
+  const last = (await owner.get(query + "&cursor=" + first.next).expect(200)).body;
+  expect(last.items.map((p) => p.id)).toEqual(ids.slice(20));
+  expect(last.next).toBeNull();
 });

@@ -367,3 +367,19 @@
 .hub .install details[open] summary {
   list-style-type: disclosure-open;
 }
+
+.hub .replyContext {
+  margin-block: 12px;
+  border-inline-start: 4px solid var(--forest);
+  padding: 10px 14px;
+  border-radius: 0 10px 10px 0;
+  background: var(--sage);
+  font-size: 14px;
+}
+.hub .replyContext strong {
+  color: var(--forest);
+}
+.hub .replyContext p {
+  margin: 4px 0 0;
+  color: var(--ink);
+}

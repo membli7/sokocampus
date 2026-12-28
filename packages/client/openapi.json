@@ -36,7 +36,7 @@
           {
             "in": "query",
             "name": "view",
-            "description": "Incompatible with review. Only savedCards supports thread. Audit is staff-only. Blocked accounts and decisions belong to the current buyer. Saved posts are private to the current buyer and recheck visibility. Upcoming lists visible future activities in start order. eventUpdates lists the latest unread schedule change or cancellation per visible saved post for this buyer, newest post first. savedCards returns one visible bookmarked Study question at a time, newest post first. Supply thread alone with this view to reveal the saved answer after a fresh access check.",
+            "description": "Incompatible with review. Only savedCards supports thread. Audit is staff-only. Blocked accounts and decisions belong to the current buyer. The replies view lists other authors’ visible replies to the current buyer’s own visible original posts, newest first. Only cursor can accompany replies. Saved posts are private to the current buyer and recheck visibility. Upcoming lists visible future activities in start order. eventUpdates lists the latest unread schedule change or cancellation per visible saved post for this buyer, newest post first. savedCards returns one visible bookmarked Study question at a time, newest post first. Supply thread alone with this view to reveal the saved answer after a fresh access check.",
             "schema": {
               "type": "string",
               "enum": [
@@ -46,7 +46,8 @@
                 "saved",
                 "upcoming",
                 "eventUpdates",
-                "savedCards"
+                "savedCards",
+                "replies"
               ]
             }
           },
@@ -129,6 +130,11 @@
                                 "type": "string",
                                 "format": "uuid",
                                 "nullable": true
+                              },
+                              "rootPreview": {
+                                "type": "string",
+                                "maxLength": 120,
+                                "description": "First 120 characters of the viewer's visible original post, only in the replies view."
                               },
                               "state": {
                                 "type": "string",
