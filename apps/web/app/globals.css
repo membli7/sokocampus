@@ -139,3 +139,16 @@ button.quiet.danger {
     gap: 16px;
   }
 }
+
+.wrap.sessionNotice {
+  max-width: 36rem;
+  padding-block: 48px;
+}
+.sessionNotice section {
+  margin-top: 24px;
+}
+.sessionNotice h1 {
+  font-size: 1.6rem;
+  line-height: 1.25;
+  font-weight: 700;
+}

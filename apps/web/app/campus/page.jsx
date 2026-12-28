@@ -1,4 +1,5 @@
 "use client";
+import { SessionBoundary } from "../session-boundary";
 import { useEffect, useState } from "react";
 import { api } from "@soko/client";
 import { Header, Button } from "@soko/ui";
@@ -158,7 +159,7 @@ export default function Hub() {
   }
   const upcoming = agenda(tasks).find((t) => !t.done);
   return (
-    <>
+    <SessionBoundary user={user}>
       <Header
         links={[
           "Campus market",
@@ -402,6 +403,6 @@ export default function Hub() {
           </aside>
         </div>
       </main>
-    </>
+    </SessionBoundary>
   );
 }
