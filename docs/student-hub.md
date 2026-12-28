@@ -1,6 +1,6 @@
 # Student hub release notes
 
-Open Student hub from the market menu or visit /campus. Use fictional data. The app manifest starts here and includes shortcuts to the board, study room and market. Installation on physical devices remains unverified. Loading the app requires connectivity.
+Open Student hub from the market menu or visit /campus. Use fictional data. The app manifest starts here and includes shortcuts to the board, study room and market. Installation on physical devices remains unverified. The first visit and full hub require connectivity. A public practice quiz can load offline after setup.
 
 - My planner supports one-off tasks and up to 16 weekly classes in East Africa Time, optional durations, completion, deletion and calendar exports. The timer runs while this page is open.
 - Study room offers personal flashcards, practice with saved campus posts and weighted grade targets. Mastering a personal card removes it from the local queue.
@@ -156,3 +156,15 @@ No migration is needed. Upgrade the API before the client. An older API makes th
 Durations are personal estimates. They never change the board post or a reservation. Device saving is still optional and shared by everyone using that browser profile. No API, setup or database changes are required. The existing device record accepts an optional minutes field. Rolling back the web client ignores lengths and restores start-only comparisons.
 
 Local checks passed for the Next.js production build, contract drift, formatting and lint on changed code, 37 JavaScript unit tests and 44 browser cases using local or simulated responses. Inspected 360 and 1440 pixel layouts. All five pickup cases also passed at 200% CSS zoom on a 720-pixel viewport. The JavaScript lockfile audit found no advisories. The branch workflow exercises an earlier class with a real test buyer and a disposable MySQL slot. Before release, verify keyboard and screen reader operation on installed phones and import both a deadline and an overnight class into mobile calendars.
+
+## Home screen and offline practice · 28 December 2026
+
+1. Open **Student hub → Get the app** online in the production build on loopback or HTTPS. Follow **Add to home screen**. **Install SokoCampus** appears only when the browser offers a prompt. Dismissing it returns focus to the instructions.
+2. Wait for **Offline practice quiz ready**. Disconnect and open the hub again. Try the three public questions using Enter or touch. Reconnect and choose **Retry Student hub**. The quiz saves no progress.
+3. On a shared device, sign out while connected and disable **Save on this device** if it was selected. That existing browser-wide setting persists across sign-ins. Installation does not make plans or personal cards account-private.
+
+The production client registers /study-worker.js for /campus. Only failed network GET navigations to the exact hub path without a query receive the embedded quiz. Board and study shortcuts also open this quiz offline. HTTP errors pass through. The worker never stores responses, reads device plans, queues actions or handles API calls. Accounts, orders, market shortcuts and live discussions require connectivity. No database migration or new dependency is needed.
+
+Close hub windows and reopen online to pick up a waiting worker. For rollback, keep the worker URL available with a replacement that unregisters its own registration on activation, remove registration from the client and reopen online. Deleting the file alone can leave the previous worker active. Avoid clearing unrelated storage.
+
+Local production build, contract check, changed-file formatting and lint, 37 unit tests and 54 browser cases passed. The lockfile audit reported no advisories. Checked 360 and 1440 pixel Chromium layouts, plus the installation and quiz screens at 390, 768 and 200% CSS zoom on a 720-pixel viewport. Browser tests use simulated install events and actual network disconnection in Playwright, including removal and restoration of a worker. The account test in CI checks sign-out with the test API before offline launch and reconnection. Still verify real iOS and Android installation, screen reader announcements and replacement of a previous app version on physical phones.

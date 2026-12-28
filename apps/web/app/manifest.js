@@ -2,6 +2,8 @@ export default function manifest() {
   return {
     name: "SokoCampus Student Hub",
     short_name: "SokoCampus",
+    id: "/campus",
+    description: "Plan classes, study with classmates and check market pickups.",
     start_url: "/campus",
     scope: "/",
     display: "standalone",

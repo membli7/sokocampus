@@ -285,6 +285,7 @@
 .hub .sharedQuestion .hubRow {
   margin-top: 12px;
 }
+.hub .install summary,
 .hub .planLength summary,
 .hub .sharedQuestion summary {
   cursor: pointer;
@@ -341,4 +342,28 @@
 }
 .hub .plannerPickups small {
   background: transparent;
+}
+
+.hub .install {
+  gap: 8px;
+}
+.hub .install p {
+  margin-block: 8px;
+}
+.hub .install output:empty {
+  display: none;
+}
+.hub .install output {
+  display: block;
+  color: var(--forest);
+  font-weight: 600;
+  line-height: 1.5;
+}
+.hub .install summary {
+  display: list-item;
+  list-style: disclosure-closed inside;
+  background: var(--sage);
+}
+.hub .install details[open] summary {
+  list-style-type: disclosure-open;
 }

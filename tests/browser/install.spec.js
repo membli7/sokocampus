@@ -1,0 +1,151 @@
+import { test, expect } from "@playwright/test";
+
+async function ready(page) {
+  await page.goto("/campus");
+  await expect(page.getByText("Offline practice quiz ready")).toBeVisible();
+}
+
+test("home screen launches the hub and supplies real icons and browser instructions", async ({
+  page,
+  request,
+}, info) => {
+  await ready(page);
+  await expect(page.locator('link[rel="manifest"]')).toHaveAttribute(
+    "href",
+    "/manifest.webmanifest",
+  );
+  await expect(page.locator('link[rel="apple-touch-icon"]')).toHaveAttribute(
+    "href",
+    "/campus-192.png",
+  );
+  const manifest = await (await request.get("/manifest.webmanifest")).json();
+  expect(manifest).toMatchObject({ id: "/campus", start_url: "/campus", display: "standalone" });
+  expect(manifest.icons.map((icon) => icon.sizes)).toEqual(["192x192", "512x512"]);
+  for (const icon of manifest.icons) {
+    const size = await page.evaluate(async (src) => {
+      const img = new Image();
+      img.src = src;
+      await img.decode();
+      return img.naturalWidth + "x" + img.naturalHeight;
+    }, icon.src);
+    expect(size).toBe(icon.sizes);
+  }
+  const worker = await request.get("/study-worker.js");
+  expect(worker.headers()["service-worker-allowed"]).toBe("/campus");
+  expect(worker.headers()["cache-control"]).toContain("no-store");
+  const panel = page.getByRole("region", { name: "Get the app" });
+  await panel.locator("summary").press("Enter");
+  await expect(panel.getByText(/Open this page in Safari/)).toBeVisible();
+  await expect(panel.getByText(/Open your browser menu/)).toBeVisible();
+  await expectNoOverflow(page);
+  await panel.screenshot({ path: info.outputPath("install.png") });
+});
+
+async function expectNoOverflow(page) {
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+}
+
+test("a disconnected launch serves only public questions and a retry restores the hub", async ({
+  context,
+  page,
+}, info) => {
+  await ready(page);
+  await page.getByLabel("Class, event or deadline").fill("Private draft");
+  await page.getByRole("button", { name: "Add to planner" }).click();
+  await page.getByLabel("Save on this device").check();
+  await page.reload();
+  await expect(page.getByRole("checkbox", { name: "Private draft" })).toBeVisible();
+  expect(await page.evaluate(() => navigator.serviceWorker.controller?.scriptURL)).toMatch(
+    /\/study-worker.js$/,
+  );
+  await context.setOffline(true);
+  const replies = await page.evaluate(async () =>
+    Promise.all(
+      ["/campus", "/api/v1/identity", "/api/v1/pickups", "/api/v1/board"].map(async (path) => {
+        try {
+          await fetch(path, { cache: "no-store" });
+          return "unexpected response";
+        } catch {
+          return "offline";
+        }
+      }),
+    ),
+  );
+  expect(replies).toEqual(Array(4).fill("offline"));
+  const launch = await context.newPage();
+  const response = await launch.goto("/campus#study");
+  expect(response.fromServiceWorker()).toBe(true);
+  expect(response.headers()["cache-control"]).toBe("no-store");
+  await expect(launch.getByRole("heading", { name: "Quick study break" })).toBeVisible();
+  await expect(launch.locator("body")).not.toContainText("Private draft");
+  await expect(launch.locator("script,form")).toHaveCount(0);
+  await launch.getByText(/A book costs/).press("Enter");
+  await expect(launch.getByText("KSh 680.", { exact: true })).toBeVisible();
+  await expectNoOverflow(launch);
+  await launch.screenshot({ fullPage: true, path: info.outputPath("quiz.png") });
+  expect(await launch.evaluate(() => caches.keys())).toEqual([]);
+  await context.setOffline(false);
+  await launch.getByRole("link", { name: "Retry Student hub" }).press("Enter");
+  await expect(launch.getByRole("checkbox", { name: "Private draft" })).toBeVisible();
+  await expect(launch.getByText("Offline practice quiz ready")).toBeVisible();
+});
+
+test("installation takes a deliberate click and handles dismissal and completion", async ({
+  page,
+}) => {
+  await ready(page);
+  await page.evaluate(() => {
+    const event = new Event("beforeinstallprompt", { cancelable: true });
+    event.prompt = () => {
+      document.body.dataset.asked = "yes";
+    };
+    event.userChoice = Promise.resolve({ outcome: "dismissed" });
+    window.dispatchEvent(event);
+  });
+  const install = page.getByRole("button", { name: "Install SokoCampus" });
+  await expect(install).toBeVisible();
+  await expect(page.locator("body")).not.toHaveAttribute("data-asked", "yes");
+  await install.press("Enter");
+  await expect(page.locator("body")).toHaveAttribute("data-asked", "yes");
+  await expect(page.getByText(/Installation dismissed/)).toBeVisible();
+  await expect(install).toHaveCount(0);
+  await expect(page.locator(".install summary")).toBeFocused();
+  await page.evaluate(() => window.dispatchEvent(new Event("appinstalled")));
+  await expect(page.getByText("SokoCampus installed.")).toBeVisible();
+  await expect(page.getByText("Add to home screen", { exact: true })).toHaveCount(0);
+});
+
+test("blocked service workers leave the connected planner usable", async ({ page }) => {
+  await page.addInitScript(() =>
+    Object.defineProperty(navigator, "serviceWorker", { value: undefined }),
+  );
+  await page.goto("/campus");
+  await expect(page.getByText("Offline quiz unavailable in this browser")).toBeVisible();
+  await expect(page.getByLabel("Class, event or deadline")).toBeEditable();
+});
+
+test("a removed worker can be restored without touching unrelated browser data", async ({
+  context,
+  page,
+}) => {
+  await ready(page);
+  const scope = await page.evaluate(async () => {
+    const registration = await navigator.serviceWorker.ready;
+    await registration.update();
+    await caches.open("other-app");
+    if (!(await registration.unregister())) throw Error("Registration still present");
+    return new URL(registration.scope).pathname;
+  });
+  expect(scope).toBe("/campus");
+  await page.goto("about:blank");
+  await ready(page);
+  await context.setOffline(true);
+  const fresh = await context.newPage();
+  await fresh.goto("/campus#board");
+  await expect(fresh.getByRole("heading", { name: "Quick study break" })).toBeVisible();
+  expect(await fresh.evaluate(() => caches.keys())).toEqual(["other-app"]);
+  const outside = await context.newPage();
+  await expect(outside.goto("/campus?private=fixture")).rejects.toThrow(
+    /ERR_INTERNET_DISCONNECTED|ERR_FAILED/,
+  );
+});

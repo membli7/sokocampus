@@ -13,6 +13,7 @@ import {
 } from "./tools";
 import { SavedCards } from "./saved-cards";
 import { Pickups } from "./pickups";
+import { Install } from "./install";
 import { Study } from "./study";
 import { Board } from "./board";
 import { EventCheck } from "./event-controls";
@@ -394,6 +395,7 @@ export default function Hub() {
                 Save on this device
               </label>
             </section>
+            <Install />
             <a href="/" className="marketGo">
               Shop the campus market →
             </a>
