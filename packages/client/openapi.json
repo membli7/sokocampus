@@ -903,6 +903,11 @@
                     "username": {
                       "type": "string"
                     },
+                    "deviceScope": {
+                      "type": "string",
+                      "pattern": "^[a-f0-9]{64}$",
+                      "description": "Signed-in account namespace for local planner and study data. Never used for authorisation."
+                    },
                     "roles": {
                       "type": "array",
                       "items": {

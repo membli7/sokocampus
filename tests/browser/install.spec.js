@@ -49,15 +49,18 @@ test("a disconnected launch serves only public questions and a retry restores th
   context,
   page,
 }, info) => {
+  const guest = (r) => r.fulfill({ json: { roles: [], csrf: "guest" } });
+  await context.route("**/api/v1/identity", guest);
   await ready(page);
   await page.getByLabel("Class, event or deadline").fill("Private draft");
   await page.getByRole("button", { name: "Add to planner" }).click();
-  await page.getByLabel("Save on this device").check();
+  await page.getByLabel("Keep on reload in this tab").check();
   await page.reload();
   await expect(page.getByRole("checkbox", { name: "Private draft" })).toBeVisible();
   expect(await page.evaluate(() => navigator.serviceWorker.controller?.scriptURL)).toMatch(
     /\/study-worker.js$/,
   );
+  await context.unroute("**/api/v1/identity", guest);
   await context.setOffline(true);
   const replies = await page.evaluate(async () =>
     Promise.all(
@@ -85,9 +88,13 @@ test("a disconnected launch serves only public questions and a retry restores th
   await launch.screenshot({ fullPage: true, path: info.outputPath("quiz.png") });
   expect(await launch.evaluate(() => caches.keys())).toEqual([]);
   await context.setOffline(false);
+  await context.route("**/api/v1/identity", guest);
   await launch.getByRole("link", { name: "Retry Student hub" }).press("Enter");
-  await expect(launch.getByRole("checkbox", { name: "Private draft" })).toBeVisible();
+  await expect(launch.getByLabel("Keep on reload in this tab")).toBeVisible();
+  await expect(launch.getByRole("checkbox", { name: "Private draft" })).toHaveCount(0);
   await expect(launch.getByText("Offline practice quiz ready")).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("checkbox", { name: "Private draft" })).toBeVisible();
 });
 
 test("installation takes a deliberate click and handles dismissal and completion", async ({

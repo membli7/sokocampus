@@ -10,7 +10,9 @@ const pickup = {
 
 async function visit(page, respond) {
   await page.route("**/api/v1/identity", (r) =>
-    r.fulfill({ json: { username: "student", roles: ["BUYER"], csrf: "fixture" } }),
+    r.fulfill({
+      json: { username: "student", deviceScope: "b".repeat(64), roles: ["BUYER"], csrf: "fixture" },
+    }),
   );
   await page.route("**/api/v1/pickups*", (r) => {
     const request = r.request();
@@ -124,7 +126,9 @@ test("an earlier weekly class overlaps a pickup until that occurrence is shorten
   await expect(page.getByRole("checkbox", { name: "Studio" })).toHaveCount(2);
   await region.getByText("Check my pickups").click();
   await expect(region.getByText("2030-01-04 · 09:00–10:30 · Studio")).toBeVisible();
-  expect(await page.evaluate(() => localStorage.getItem("soko.personal.v1"))).toBeNull();
+  expect(
+    await page.evaluate(() => localStorage.getItem("soko.personal.v2." + "b".repeat(64))),
+  ).toBeNull();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.screenshot({ fullPage: true, path: info.outputPath("duration.png") });

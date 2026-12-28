@@ -15,12 +15,13 @@ import {
 import { SavedCards } from "./saved-cards";
 import { Pickups } from "./pickups";
 import { Install } from "./install";
+import { deviceKey, openCopy } from "./device";
 import { Study } from "./study";
 import { Board } from "./board";
 import { EventCheck } from "./event-controls";
 import "./hub.css";
 const sections = { planner: "My planner", board: "Campus board", study: "Study room" };
-const storage = "soko.personal.v1";
+
 const blank = { tasks: [], cards: [] };
 function download(item) {
   const link = document.createElement("a");
@@ -94,6 +95,8 @@ export default function Hub() {
     [title, edit] = useState(""),
     [date, today] = useState(""),
     [error, warn] = useState(""),
+    [copy, selectCopy] = useState(undefined),
+    [storageNote, explain] = useState(""),
     [keep, remember] = useState(false);
   useEffect(() => {
     const change = () => {
@@ -105,26 +108,49 @@ export default function Hub() {
     window.addEventListener("hashchange", change);
     today(dateInKenya());
     setPlannedTime(dateInKenya() + "T09:00");
-    try {
-      const stored = localStorage.getItem(storage);
-      if (stored) {
-        const d = JSON.parse(stored);
-        if (!Array.isArray(d.tasks) || !Array.isArray(d.cards)) throw Error();
-        set(d);
-        remember(true);
-      }
-    } catch {
-      warn("Device storage unavailable. Work will stay in this tab.");
-    }
     let active = true;
-    api
-      .GET("/api/v1/identity", { signal: AbortSignal.timeout(10000) })
-      .then(({ data }) => {
-        if (active) setUser(data);
-      })
-      .catch(() => {
-        if (active) warn("Account service unavailable. Planner and study tools still work.");
-      });
+    async function restore() {
+      let profile;
+      try {
+        const { data } = await api.GET("/api/v1/identity", { signal: AbortSignal.timeout(10000) });
+        profile = data;
+      } catch {
+        // An unavailable identity service does not imply a guest session.
+      }
+      if (!active) return;
+      setUser(profile);
+      const target = deviceKey(profile);
+      if (!target) {
+        selectCopy(null);
+        explain(
+          "Could not verify device storage for this session. Work stays in memory. Reload when connected to check for saved items.",
+        );
+        return;
+      }
+      try {
+        const selected = openCopy(window[target.area], target.key);
+        if (selected.data) {
+          set(selected.data);
+          remember(true);
+        }
+        selectCopy(selected);
+      } catch {
+        selectCopy(null);
+        explain(
+          "Could not read this browser copy. It has not been overwritten. New work stays in memory.",
+        );
+        return;
+      }
+      try {
+        if (Object.hasOwn(localStorage, "soko.personal.v1"))
+          explain(
+            "An older shared copy is still in this browser. Its owner is unknown, so the app has left it unopened.",
+          );
+      } catch {
+        // Guest tab storage may still work when persistent storage is blocked.
+      }
+    }
+    void restore();
     return () => {
       active = false;
       window.removeEventListener("hashchange", change);
@@ -133,8 +159,12 @@ export default function Hub() {
   function save(changes, store = keep) {
     const updated = { ...data, ...changes };
     try {
-      if (store) localStorage.setItem(storage, JSON.stringify(updated));
-      else if (keep) localStorage.removeItem(storage);
+      if ((store || keep) && !copy?.write(store ? updated : null)) {
+        warn(
+          "The saved copy changed in another tab. This change was not saved. Copy any drafts before reloading.",
+        );
+        return false;
+      }
     } catch {
       warn("Could not update device storage. Check storage permissions or free space.");
       return false;
@@ -200,7 +230,9 @@ export default function Hub() {
         {error && <p role="alert">{error}</p>}
         <div className="hubGrid">
           <div>
-            {tab === "board" ? (
+            {copy === undefined ? (
+              <output>Checking for saved plans and cards…</output>
+            ) : tab === "board" ? (
               <Board
                 key={user?.username}
                 initialThread={discussion}
@@ -375,26 +407,39 @@ export default function Hub() {
             <Focus />
             <section>
               <h2>On this device</h2>
-              <p>
-                Plans and personal cards stay in this tab unless you save them. Anyone using this
-                browser profile can read saved items, even after sign-out.
-              </p>
-              <label className="check">
-                <input
-                  type="checkbox"
-                  checked={keep}
-                  onChange={(e) => {
-                    if (
-                      e.target.checked ||
-                      confirm(
-                        "Erase saved plans and cards from this browser? This tab keeps a copy until closed.",
-                      )
-                    )
-                      save({}, e.target.checked);
-                  }}
-                />
-                Save on this device
-              </label>
+              {storageNote && <output>{storageNote}</output>}
+              {copy && (
+                <>
+                  <p>
+                    {user?.username
+                      ? "Only this account opens these plans and cards in the app. The browser copy is unencrypted. Save only on a personal device."
+                      : "Guest mode keeps plans and cards in memory. You can keep them through reloads in this tab. Close the tab before sharing this device."}
+                  </p>
+                  <label className="check">
+                    <input
+                      type="checkbox"
+                      checked={keep}
+                      onChange={(e) => {
+                        if (
+                          e.target.checked ||
+                          confirm(
+                            "Erase this saved copy of your plans and cards? Your work will stay in memory until you reload or close the tab.",
+                          )
+                        )
+                          save({}, e.target.checked);
+                      }}
+                    />
+                    {user?.username ? "Save on this device" : "Keep on reload in this tab"}
+                  </label>
+                  <small>
+                    {keep
+                      ? user?.username
+                        ? "Saved in this browser. No cloud sync."
+                        : "Saved for this tab only."
+                      : "Unsaved work is lost on reload."}
+                  </small>
+                </>
+              )}
             </section>
             <Install />
             <a href="/" className="marketGo">

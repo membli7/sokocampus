@@ -82,6 +82,9 @@ test("revocation, expiry, recovery and independent grants", async () => {
   await manage("operator", "create", name, ["MEMBER", "BUYER"], password);
   await actor.login(name);
   await second.login(name);
+  const scope = (await actor.http.get(path).expect(200)).body.deviceScope;
+  expect(scope).toMatch(/^[a-f0-9]{64}$/);
+  expect((await second.http.get(path).expect(200)).body.deviceScope).toBe(scope);
   const allowed = (role, status) => actor.http.get(path + "/campus/" + role).expect(status);
   await allowed("MEMBER", 200);
   await allowed("BUYER", 200);
@@ -90,7 +93,9 @@ test("revocation, expiry, recovery and independent grants", async () => {
   await actor.command({ action: "password", password, newPassword: changed });
   await allowed("MEMBER", 401);
   await second.http.get(path + "/campus/MEMBER").expect(401);
+  expect((await second.http.get(path).expect(200)).body).not.toHaveProperty("deviceScope");
   await actor.login(name, changed);
+  expect((await actor.http.get(path).expect(200)).body.deviceScope).toBe(scope);
   await manage("operator", "recover", name, [], password);
   await allowed("MEMBER", 401);
   await actor.login(name);

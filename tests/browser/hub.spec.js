@@ -1,10 +1,11 @@
 import { test, expect } from "@playwright/test";
 test("student can plan, export and revise without an account", async ({ page }) => {
+  await page.route("**/api/v1/identity", (r) => r.fulfill({ json: { roles: [], csrf: "guest" } }));
   await page.goto("/campus");
   await page.getByPlaceholder("e.g. Submit database assignment").fill("Physics");
   await page.locator("input[name=when]").fill("2027-01-04T09:00");
   await page.getByRole("button", { name: "Add to planner" }).click();
-  await page.getByLabel("Save on this device").check();
+  await page.getByLabel("Keep on reload in this tab").check();
   await page.reload();
   await expect(page.getByText("Physics", { exact: true })).toBeVisible();
   const download = page.waitForEvent("download");
@@ -502,7 +503,9 @@ test("study practice rechecks each saved answer, clears lost access and keeps pe
   };
   const queries = [];
   await page.route("**/api/v1/identity", (r) =>
-    r.fulfill({ json: { username: "student", roles: ["BUYER"], csrf: "test" } }),
+    r.fulfill({
+      json: { username: "student", deviceScope: "a".repeat(64), roles: ["BUYER"], csrf: "test" },
+    }),
   );
   await page.route("**/api/v1/board*", (r) => {
     const q = Object.fromEntries(new URL(r.request().url()).searchParams);
@@ -540,7 +543,9 @@ test("study practice rechecks each saved answer, clears lost access and keeps pe
     { view: "savedCards", thread: second.id },
   ]);
   expect(
-    await page.evaluate(() => JSON.parse(localStorage.getItem("soko.personal.v1")).cards),
+    await page.evaluate(
+      () => JSON.parse(localStorage.getItem("soko.personal.v2." + "a".repeat(64))).cards,
+    ),
   ).toEqual([{ question: "Private question", answer: "Private answer" }]);
 });
 
