@@ -27,7 +27,7 @@
           {
             "in": "query",
             "name": "thread",
-            "description": "Root ID. Returns the original post once and visible replies, newest first. Cannot be combined with review. In savedCards, selects one saved card by ID without replies. Omit cursor for this lookup.",
+            "description": "Root ID. Returns the original post once and visible replies, newest first. Cannot be combined with review. In savedCards and reviewCards, selects one saved card by ID without replies. Omit cursor for this lookup.",
             "schema": {
               "type": "string",
               "format": "uuid"
@@ -36,7 +36,7 @@
           {
             "in": "query",
             "name": "view",
-            "description": "Incompatible with review. Only savedCards supports thread. Audit is staff-only. Blocked accounts and decisions belong to the current buyer. The replies view lists other authors’ visible replies to the current buyer’s own visible original posts, newest first. Only cursor can accompany replies. The mine view returns the current buyer’s visible posts and replies, newest first, including closed listings and past or cancelled events. Only topic and cursor can accompany mine. Saved posts are private to the current buyer and recheck visibility. Upcoming lists visible future activities in start order. eventUpdates lists the latest unread schedule change or cancellation per visible saved post for this buyer, newest post first. savedCards returns one visible bookmarked Study question at a time, newest post first. Supply thread alone with this view to reveal the saved answer after a fresh access check.",
+            "description": "Incompatible with review. Only savedCards and reviewCards support thread. Audit is staff-only. Blocked accounts and decisions belong to the current buyer. The replies view lists other authors’ visible replies to the current buyer’s own visible original posts, newest first. Only cursor can accompany replies. The mine view returns the current buyer’s visible posts and replies, newest first, including closed listings and past or cancelled events. Only topic and cursor can accompany mine. Saved posts are private to the current buyer and recheck visibility. Upcoming lists visible future activities in start order. eventUpdates lists the latest unread schedule change or cancellation per visible saved post for this buyer, newest post first. savedCards returns one visible bookmarked Study question at a time, newest post first. reviewCards further limits practice to the current buyer’s marked cards. In either practice view, thread selects a single answer after a fresh access check.",
             "schema": {
               "type": "string",
               "enum": [
@@ -47,6 +47,7 @@
                 "upcoming",
                 "eventUpdates",
                 "savedCards",
+                "reviewCards",
                 "replies",
                 "mine"
               ]
@@ -70,7 +71,7 @@
           {
             "name": "course",
             "in": "query",
-            "description": "Exact course filter for topic Study, view upcoming or view savedCards including answer lookup. Ignores case and a single separator.",
+            "description": "Exact course filter for topic Study, view upcoming or views savedCards and reviewCards including answer lookup. Ignores case and a single separator.",
             "schema": {
               "type": "string",
               "pattern": "^[A-Za-z]{2,8}[ -]?[0-9]{1,4}[A-Za-z]?$",
@@ -162,6 +163,10 @@
                                 "type": "string",
                                 "nullable": true
                               },
+                              "needsReview": {
+                                "type": "boolean",
+                                "description": "Private to the current buyer in savedCards and reviewCards only."
+                              },
                               "saved": {
                                 "type": "boolean",
                                 "description": "Only the current viewer's bookmark status on ordinary reads."
@@ -190,7 +195,7 @@
                                 "type": "string",
                                 "minLength": 1,
                                 "maxLength": 400,
-                                "description": "Answer to a shared revision question. Omitted from savedCards until explicitly revealed."
+                                "description": "Answer to a shared revision question. Omitted from savedCards and reviewCards until explicitly revealed."
                               },
                               "courseCode": {
                                 "type": "string",
@@ -369,6 +374,8 @@
                           "block",
                           "unblock",
                           "unsave",
+                          "markCard",
+                          "unmarkCard",
                           "closeListing"
                         ]
                       },
@@ -382,7 +389,7 @@
                       }
                     },
                     "additionalProperties": false,
-                    "description": "Block by visible post ID. Unblock by the ID from the caller’s blocked list. Unsave a post by ID for the current user. Authors can permanently close a visible Gigs, Exchange or Lost & found original post."
+                    "description": "Block by visible post ID. Unblock by the ID from the caller’s blocked list. Unsave a post by ID for the current user. markCard and unmarkCard set or clear a private review marker on an already saved visible revision card. Unsaving deletes the marker. Authors can permanently close a visible Gigs, Exchange or Lost & found original post."
                   },
                   {
                     "type": "object",

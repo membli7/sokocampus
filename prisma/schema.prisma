@@ -749,6 +749,7 @@ model CampusPost {
 }
 
 model CampusBookmark {
+  needsReview Boolean @default(false)
   seenEventRevision Int @default(0)
   accountId     String     @db.Char(36)
   cooperativeId String     @db.VarChar(40)

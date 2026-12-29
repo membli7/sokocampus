@@ -248,6 +248,7 @@ export default function Hub() {
               <>
                 {user?.roles?.includes("BUYER") && (
                   <SavedCards
+                    csrf={user.csrf}
                     key={user.username}
                     discuss={(id) => {
                       setDiscussion(id);

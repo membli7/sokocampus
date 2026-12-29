@@ -5,7 +5,8 @@ import { Button } from "@soko/ui";
 import { CourseField, canonicalCourse } from "./course";
 import { api } from "@soko/client";
 
-export function SavedCards({ discuss }) {
+export function SavedCards({ discuss, csrf }) {
+  const [reviewOnly, setReviewOnly] = useState(false);
   const [course, setCourse] = useState("");
   const [card, setCard] = useState(null);
   const [next, setNext] = useState(null);
@@ -13,16 +14,16 @@ export function SavedCards({ discuss }) {
   const [status, note] = useState("");
   const heading = useRef(null);
 
-  async function load(cursor, thread) {
+  async function load(cursor, thread, feedback = "") {
     if (busy) return;
     setBusy(true);
     setCard(null);
-    note("");
+    note(feedback);
     try {
       const { data, error } = await api.GET("/api/v1/board", {
         params: {
           query: {
-            view: "savedCards",
+            view: reviewOnly ? "reviewCards" : "savedCards",
             cursor,
             thread,
             course: course ? canonicalCourse(course) : undefined,
@@ -41,6 +42,7 @@ export function SavedCards({ discuss }) {
       if (
         !item ||
         !item.saved ||
+        (reviewOnly && !item.needsReview) ||
         (course && item.courseCode !== canonicalCourse(course)) ||
         (thread && (item.id !== thread || !item.cardAnswer))
       ) {
@@ -49,11 +51,15 @@ export function SavedCards({ discuss }) {
             ? "Card unavailable. It may have been unsaved or your access changed."
             : cursor
               ? "No more cards available."
-              : course
-                ? "No saved cards for " +
-                  canonicalCourse(course) +
-                  ". Clear the code to practise all courses."
-                : "No saved cards yet. Save a revision card on the campus board.",
+              : reviewOnly
+                ? "No marked cards" +
+                  (course ? " for " + canonicalCourse(course) : "") +
+                  ". Untick the review filter to practise all saved cards."
+                : course
+                  ? "No saved cards for " +
+                    canonicalCourse(course) +
+                    ". Clear the code to practise all courses."
+                  : "No saved cards yet. Save a revision card on the campus board.",
         );
         return;
       }
@@ -61,6 +67,44 @@ export function SavedCards({ discuss }) {
       setCard(item);
     } catch {
       note("Could not load this card. Check your connection and try again.");
+    } finally {
+      setBusy(false);
+      heading.current?.focus();
+    }
+  }
+
+  async function changeReview() {
+    if (busy || !card) return;
+    const mark = !card.needsReview;
+    setBusy(true);
+    note("");
+    try {
+      const { data, response } = await api.POST("/api/v1/board", {
+        params: { header: { "X-CSRF": csrf } },
+        body: { action: mark ? "markCard" : "unmarkCard", id: card.id, key: crypto.randomUUID() },
+        signal: AbortSignal.timeout(10000),
+      });
+      if (!data || data.id !== card.id) {
+        setCard(null);
+        note(
+          [401, 403].includes(response.status)
+            ? "Sign in with an eligible campus account to practise saved cards."
+            : "Could not update this card. Restart practice to check your saved cards.",
+        );
+      } else if (reviewOnly && !mark) {
+        setCard(null);
+        if (next) {
+          await load(next, undefined, "Removed from review. Still saved.");
+          return;
+        }
+        note("Removed from review. Still saved.");
+      } else {
+        setCard({ ...card, needsReview: mark });
+        note(mark ? "Marked for review on your account." : "Removed from review. Still saved.");
+      }
+    } catch {
+      setCard(null);
+      note("Could not confirm the change. Restart practice to check your review list.");
     } finally {
       setBusy(false);
       heading.current?.focus();
@@ -82,23 +126,36 @@ export function SavedCards({ discuss }) {
             {card.courseCode && <strong className="courseTag">{card.courseCode}</strong>}Study · @
             {card.author}
           </small>
+          {card.needsReview && (
+            <p>
+              <strong>Marked for review</strong>
+            </p>
+          )}
           <h3>{card.message}</h3>
           {card.cardAnswer ? (
-            <p>{card.cardAnswer}</p>
+            <>
+              <p>{card.cardAnswer}</p>
+              {typeof card.needsReview === "boolean" && (
+                <button type="button" disabled={busy} onClick={changeReview}>
+                  {card.needsReview ? "Remove from review" : "Mark for review"}
+                </button>
+              )}
+            </>
           ) : (
             <Button type="button" onClick={() => load(undefined, card.id)}>
               Show shared answer
             </Button>
           )}
           <div className="hubRow">
-            <button type="button" onClick={() => discuss(card.id)}>
+            <button type="button" disabled={busy} onClick={() => discuss(card.id)}>
               Open discussion
             </button>
-            <button type="button" onClick={() => load(next || undefined)}>
+            <button type="button" disabled={busy} onClick={() => load(next || undefined)}>
               {next ? "Next card" : "Start over"}
             </button>
             <button
               type="button"
+              disabled={busy}
               onClick={() => {
                 setCard(null);
                 note("Practice ended. Your saved posts are unchanged.");
@@ -126,6 +183,22 @@ export function SavedCards({ discuss }) {
               note("");
             }}
           />
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={reviewOnly}
+              disabled={busy}
+              onChange={(e) => {
+                setReviewOnly(e.target.checked);
+                note("");
+              }}
+            />
+            Only cards marked for review
+          </label>
+          <small>
+            After revealing an answer, mark the card to revisit it on any device. Only you see your
+            marks. Unsaving a card clears its mark.
+          </small>
           <Button disabled={busy}>Practise saved cards</Button>
         </form>
       )}

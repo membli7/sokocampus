@@ -110,7 +110,8 @@ pub(super) fn parse(b: &V) -> Result<shop::Parsed> {
             payload["eventRevision"] = json!(num(b, "eventRevision").map_err(|_| invalid())?);
             "BUYER"
         }
-        "withdraw" | "block" | "unblock" | "save" | "unsave" | "closeListing" => {
+        "withdraw" | "block" | "unblock" | "save" | "unsave" | "closeListing"
+        | "markCard" | "unmarkCard" => {
             fields(b, &["action", "key", "id"])?;
             "BUYER"
         }
@@ -296,6 +297,27 @@ pub(super) async fn save(db: &mut Db, cmd: &shop::Command<'_>, b: &V, verified: 
                 return Err(conflict("EVENT_NOT_EDITABLE"));
             }
         }
+        "markCard" | "unmarkCard" => {
+            // The account lock serialises this with unsave and clearSaved. Recheck
+            // the audience under the same post lock used for reports and removal.
+            visible(db, actor, post, verified, true).await?;
+            q("SELECT 1 FROM CampusBookmark b JOIN CampusPost p
+                  ON p.id=b.postId AND p.cooperativeId=b.cooperativeId
+                WHERE b.accountId=? AND b.cooperativeId='campus' AND b.postId=?
+                  AND p.topic='Study' AND p.cardAnswer IS NOT NULL FOR UPDATE OF b")
+                .bind(actor)
+                .bind(post)
+                .fetch_optional(&mut *db)
+                .await?
+                .ok_or_else(|| err(404, "NOT_FOUND"))?;
+            q("UPDATE CampusBookmark SET needsReview=?
+                WHERE accountId=? AND cooperativeId='campus' AND postId=?")
+                .bind(action == "markCard")
+                .bind(actor)
+                .bind(post)
+                .execute(db)
+                .await?;
+        }
         "save" | "readEvent" => {
             // The post lock serialises this comparison with moves and cancellations.
             let (_, _, revision) = visible(db, actor, post, verified, false).await?;
@@ -480,6 +502,16 @@ mod tests {
         assert!(course_code("ABCDEFGH-1234Z").is_ok());
         for code in ["", "A2", "A B12", "ABC--12", "CSC１２", "CS1CD", "AB12345", "ABC 1 "] {
             assert!(course_code(code).is_err());
+        }
+    }
+
+    #[test]
+    fn review_commands_take_only_the_card_id_from_the_buyer() {
+        for action in ["markCard", "unmarkCard"] {
+            let mut b = json!({"action":action,"id":id()});
+            assert!(matches!(parse(&b), Ok(("board", "BUYER", _))));
+            b["accountId"] = json!(id());
+            assert!(parse(&b).is_err());
         }
     }
 

@@ -17,7 +17,7 @@ pub(in crate::server) async fn list(
             ("course", s) if course.is_none() => course = Some(course_code(s)?),
             ("topic", s) if topic.is_none() && valid_topic(s) => topic = Some(s),
             ("review", "1") if view.is_none() => view = Some("review"),
-            ("view", name @ ("audit" | "blocked" | "decisions" | "saved" | "upcoming" | "eventUpdates" | "savedCards" | "replies" | "mine")) if view.is_none() => {
+            ("view", name @ ("audit" | "blocked" | "decisions" | "saved" | "upcoming" | "eventUpdates" | "savedCards" | "reviewCards" | "replies" | "mine")) if view.is_none() => {
                 view = Some(name)
             }
             ("thread", s) if thread.is_none() && s.len() == 36 && Uuid::parse_str(s).is_ok() => {
@@ -26,7 +26,7 @@ pub(in crate::server) async fn list(
             _ => return Err(invalid()),
         }
     }
-    let cards = view == Some("savedCards");
+    let cards = matches!(view, Some("savedCards" | "reviewCards"));
     if (view.is_some() && thread.is_some() && (!cards || cursor.is_some()))
         || (topic.is_some() && (thread.is_some() || (view.is_some() && view != Some("mine"))))
     {
@@ -39,7 +39,7 @@ pub(in crate::server) async fn list(
     let staff = actor.has("STAFF");
     let personal = matches!(
         view,
-        Some("decisions" | "blocked" | "saved" | "eventUpdates" | "savedCards" | "replies" | "mine")
+        Some("decisions" | "blocked" | "saved" | "eventUpdates" | "savedCards" | "reviewCards" | "replies" | "mine")
     );
     if (matches!(view, Some("review" | "audit")) && !staff) || (personal && !actor.has("BUYER")) {
         return Err(err(403, "DENIED"));
@@ -124,12 +124,15 @@ async fn posts(
     };
     let upcoming = view == Some("upcoming");
     let updates = view == Some("eventUpdates");
-    let cards = view == Some("savedCards");
+    let cards = matches!(view, Some("savedCards" | "reviewCards"));
     let saved = view == Some("saved") || updates || cards;
     let replies = view == Some("replies");
     let mine = view == Some("mine");
     let ordinary = mine || view.is_none() || saved || upcoming || replies;
-    let detail = if ordinary {
+    let detail = if cards {
+        ", (SELECT bm.needsReview FROM CampusBookmark bm
+           WHERE bm.accountId=? AND bm.cooperativeId=p.cooperativeId AND bm.postId=p.id) AS needs_review"
+    } else if ordinary {
         ", (SELECT bm.postId FROM CampusBookmark bm
            WHERE bm.accountId=? AND bm.cooperativeId=p.cooperativeId AND bm.postId=p.id),
            DATE_FORMAT(COALESCE(p.listingClosedAt,root.listingClosedAt),'%Y-%m-%dT%H:%i:%sZ') AS listing_closed"
@@ -164,6 +167,9 @@ async fn posts(
     if saved {
         sql.push(" AND EXISTS (SELECT 1 FROM CampusBookmark b WHERE b.accountId=?
                   AND b.cooperativeId=p.cooperativeId AND b.postId=p.id");
+        if view == Some("reviewCards") {
+            sql.push(" AND b.needsReview=1");
+        }
         if updates {
             sql.push(" AND p.eventAt IS NOT NULL AND b.seenEventRevision<p.eventRevision");
         }
@@ -261,7 +267,11 @@ async fn posts(
                 item["cancelledAt"] = json!(at);
             }
         }
-        if ordinary {
+        if cards {
+            // Both practice views require the caller's bookmark via EXISTS.
+            item["saved"] = json!(true);
+            item["needsReview"] = json!(row.try_get::<bool, _>("needs_review")?);
+        } else if ordinary {
             if let Some(at) = row.try_get::<Option<String>, _>("listing_closed")? {
                 item["listingClosedAt"] = json!(at);
             }

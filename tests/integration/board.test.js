@@ -207,6 +207,8 @@ test("verified mode requires trusted campus verification, revokes sessions and f
     await unverified.get("?view=mine").expect(403);
     await mixed.get("?view=mine&topic=Gigs").expect(403);
     await unverified.get("?view=savedCards").expect(403);
+    await mixed.get("?view=reviewCards").expect(403);
+    await unverified.send({ action: "markCard", id: legacy }).expect(403);
     await unverified.send({ ...publish(), cardAnswer: "Example" }).expect(403);
     await unverified.get("?view=eventUpdates").expect(403);
     await unverified.get("?topic=Study").expect(403);
@@ -1103,4 +1105,92 @@ test("personal topic selection precedes pagination and breaks timestamp ties by 
   const last = (await owner.get(query + "&cursor=" + first.next).expect(200)).body;
   expect(last.items.map((p) => p.id)).toEqual(ids.slice(20));
   expect(last.next).toBeNull();
+});
+
+test("review marks belong only to the learner and follow bookmark and audience changes", async () => {
+  const author = await actor(),
+    learner = await actor(),
+    device = await session(learner.account),
+    peer = await actor(),
+    staff = await actor(["STAFF"]);
+  const id = await post(author, { ...publish("Queue order?"), cardAnswer: "FIFO" });
+  const plain = await post(author);
+  const mark = { action: "markCard", id, key: uuid() };
+  const unmark = { action: "unmarkCard", id };
+  const review = "?view=reviewCards",
+    reveal = review + "&thread=" + id;
+  const saved = "?view=savedCards";
+  await request(api.app.getHttpServer())
+    .get(board + review)
+    .expect(401);
+  await staff.get(review).expect(403);
+  await staff.send(mark).expect(403);
+  await learner.send({ ...mark, accountId: peer.account.id }).expect(400);
+  await learner.send({ action: "markCard", id }).expect(404);
+  await learner.send({ action: "save", id: plain }).expect(200);
+  await learner.send({ action: "markCard", id: plain }).expect(404);
+  for (const user of [learner, peer]) await user.send({ action: "save", id }).expect(200);
+  expect(await items(learner, review)).toEqual([]);
+  expect((await items(learner, saved))[0].needsReview).toBe(false);
+  expect(await outcomes(learner.send(mark), device.send(mark))).toEqual([200, 200]);
+  await learner.send({ ...unmark, key: mark.key }).expect(409);
+  await learner.send({ action: "save", id }).expect(200);
+  const [question] = await items(device, review);
+  expect(question).toMatchObject({ id, saved: true, needsReview: true });
+  expect(question).not.toHaveProperty("cardAnswer");
+  expect((await items(device, reveal))[0].cardAnswer).toBe("FIFO");
+  expect(await items(peer, reveal)).toEqual([]);
+  expect((await items(peer, saved))[0].needsReview).toBe(false);
+  for (const user of [author, learner, peer])
+    expect((await items(user, thread(id)))[0]).not.toHaveProperty("needsReview");
+  expect((await items(device, "?view=saved")).find((p) => p.id === id)).not.toHaveProperty(
+    "needsReview",
+  );
+  await device.send(unmark).expect(200);
+  await learner.send(mark).expect(200);
+  expect(await items(device, reveal)).toEqual([]);
+  expect((await items(learner, saved))[0].needsReview).toBe(false);
+  await learner.send({ action: "markCard", id }).expect(200);
+  await learner.send({ action: "unsave", id }).expect(200);
+  await learner.send({ action: "save", id }).expect(200);
+  expect(await items(device, review)).toEqual([]);
+  await learner.send({ action: "markCard", id }).expect(200);
+  const block = await post(learner, { action: "block", id });
+  expect(await items(device, reveal)).toEqual([]);
+  await device.send(unmark).expect(404);
+  await learner.send({ action: "unblock", id: block }).expect(200);
+  expect(await items(device, review)).toHaveLength(1);
+  await peer.send(report(id)).expect(200);
+  expect((await items(staff, "?review=1")).find((p) => p.id === id)).not.toHaveProperty(
+    "needsReview",
+  );
+  await staff.send(decision("remove", id)).expect(200);
+  expect(await items(device, reveal)).toEqual([]);
+  await device.send({ action: "markCard", id }).expect(404);
+});
+
+test("review practice filters by course and marker before paging and rechecks on reveal", async () => {
+  const learner = await actor(),
+    author = await actor(),
+    ids = [];
+  for (const courseCode of ["CSC101", "MAT201", "CSC101", "CSC101"]) {
+    const id = await post(author, { ...publish("Example"), cardAnswer: "Solution", courseCode });
+    await learner.send({ action: "save", id }).expect(200);
+    if (ids.length < 3) await learner.send({ action: "markCard", id }).expect(200);
+    ids.push(id);
+  }
+  const q = "?view=reviewCards&course=csc-101";
+  await learner.get(q + "&topic=Study").expect(400);
+  await learner.get(q + "&thread=" + ids[0] + "&cursor=" + ids[2]).expect(400);
+  const first = (await learner.get(q).expect(200)).body;
+  expect(first.items).toHaveLength(1);
+  expect(first.next).toBe(first.items[0].id);
+  await learner.send({ action: "unmarkCard", id: first.next }).expect(200);
+  for (const id of [first.next, ids[1], ids[3]])
+    expect(await items(learner, q + "&thread=" + id)).toEqual([]);
+  const last = (await learner.get(q + "&cursor=" + first.next).expect(200)).body;
+  expect(last.next).toBeNull();
+  expect([first.next, last.items[0].id].sort()).toEqual([ids[0], ids[2]].sort());
+  await learner.send({ action: "clearSaved" }).expect(200);
+  expect(await items(learner, "?view=reviewCards")).toEqual([]);
 });
