@@ -102,26 +102,12 @@ async fn lock_stock(db: &mut Db, order: &str, slot: &str) -> Result<bool> {
         .await?
         .ok_or_else(review)?;
 
-    // Allocation writers lock the parent order. Verify every frozen line,
-    // including lines split over several batches, before taking batch locks.
-    let rows = q("SELECT a.batchId,a.quantity,l.quantity,
-        CAST(SUM(a.quantity) OVER(PARTITION BY l.id) AS SIGNED)
-        FROM OrderLine l LEFT JOIN Allocation a ON a.cooperativeId=l.cooperativeId
-        AND a.lineId=l.id AND a.state='RESERVED'
-        WHERE l.cooperativeId='campus' AND l.orderId=?")
-        .bind(order)
-        .fetch_all(&mut *db)
-        .await?;
-    if rows.is_empty() {
-        return Err(review());
-    }
+    let rows = crate::outbox::reserved_allocations(db, order)
+        .await?
+        .ok_or_else(review)?;
     let mut batches = std::collections::BTreeMap::new();
     for row in rows {
-        if row.try_get::<Option<i64>, _>(3)? != Some(row.try_get::<i64, _>(2)?) {
-            return Err(review());
-        }
-        let batch = row.try_get::<String, _>(0)?;
-        *batches.entry(batch).or_insert(0_i64) += i64::from(row.try_get::<i32, _>(1)?);
+        *batches.entry(row.batch).or_insert(0_i64) += i64::from(row.quantity);
     }
     for (batch, units) in batches {
         let row = q("SELECT blocked FROM Batch WHERE cooperativeId='campus' AND id=?

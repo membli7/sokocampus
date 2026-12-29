@@ -153,12 +153,27 @@ test("staff scheduling, slot-start recovery and fenced expiry under competing wo
     const early = await db.outboxJob.create({
       data: { ...scope, operation: "hold-expiry", source: orderId, state: "PENDING", dueAt: past },
     });
+    // A line with no active allocations must not silently free a pickup.
+    const setAllocation = (state) =>
+      db.allocation.update({ where: key(allocationId), data: { state } });
+    await setAllocation("RELEASED");
+    await worker();
+    expect((await slot()).committed).toBe(2);
+    expect(await db.customerOrder.findUnique({ where: key(orderId) })).toMatchObject({
+      state: "HELD",
+    });
+    expect(await db.outboxJob.findUnique({ where: key(early.id) })).toMatchObject({
+      state: "PENDING",
+      attempts: 1,
+    });
+    await setAllocation("RESERVED");
+    await db.outboxJob.update({ where: key(early.id), data: { dueAt: past } });
     await db.batch.update({ where: key(batchId), data: { reserved: 0 } });
     await worker();
     expect((await slot()).committed).toBe(2);
     expect(await db.outboxJob.findUnique({ where: key(early.id) })).toMatchObject({
       state: "PENDING",
-      attempts: 1,
+      attempts: 2,
     });
     await db.batch.update({ where: key(batchId), data: { reserved: 1 } });
     await db.outboxJob.delete({ where: key(early.id) });

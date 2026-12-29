@@ -300,6 +300,8 @@ Use a repeatable local baseline of 10 concurrent buyers making 100 reservation r
 
 **29 December 2026 · Recovery checks.** Added a [populated upgrade and restore drill](docs/recovery.md) for private card marks, unread event bookmarks and market balances. Local verification passed 43 JavaScript unit tests, 84 browser cases, the production web build, contract comparison and changed JavaScript formatting and lint. The lockfile audit reported no advisories. Docker was unavailable locally. Check the recovery step on the matching GitHub Actions run for the MySQL result. The worker restart, load and off-host recovery checks remain open.
 
+**29 December 2026 · Interrupted holds.** [Run 52496663799](https://github.com/membli7/sokocampus/actions/runs/52496663799) passed the previous populated recovery drill. Added [Linux worker interruption and retry coverage](docs/pickup.md#interrupted-expiry-drill) and shared the complete reservation check across checkout and release. Local checks passed 43 JavaScript tests, contract comparison, changed test formatting and lint, and the production web build. The lockfile audit reported no advisories. Use the matching Actions integration step for the Rust worker and MySQL results. Next run the 10-buyer baseline and test restoration on a separate disposable host.
+
 ### T09 — Reproducible handoff and BBIT evidence
 
 - [ ] After T08a and T08b, repeat setup from a clean checkout and update the README with tested commands, safe reset instructions, roles and a short A–E walkthrough. Prepare a concise project report and evaluation worksheet.
