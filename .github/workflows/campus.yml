@@ -29,6 +29,7 @@ jobs:
       - run: pnpm contract:check
       - run: pnpm test:unit
       - run: pnpm test:integration
+      - run: pnpm test:recovery
       - run: pnpm build
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm test:e2e

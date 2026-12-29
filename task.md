@@ -298,6 +298,8 @@ Show period sales, cost of goods sold, gross profit, stock losses, operating exp
 
 Use a repeatable local baseline of 10 concurrent buyers making 100 reservation requests against ample stock and capacity. Target p95 below 2 seconds with zero unexpected errors. Record hardware, versions, dataset and actual results. This is a proposed local target. Run the final-unit and final-slot contention checks separately. Double allocations, unbalanced entries or leaked reservations always fail acceptance.
 
+**29 December 2026 · Recovery checks.** Added a [populated upgrade and restore drill](docs/recovery.md) for private card marks, unread event bookmarks and market balances. Local verification passed 43 JavaScript unit tests, 84 browser cases, the production web build, contract comparison and changed JavaScript formatting and lint. The lockfile audit reported no advisories. Docker was unavailable locally. Check the recovery step on the matching GitHub Actions run for the MySQL result. The worker restart, load and off-host recovery checks remain open.
+
 ### T09 — Reproducible handoff and BBIT evidence
 
 - [ ] After T08a and T08b, repeat setup from a clean checkout and update the README with tested commands, safe reset instructions, roles and a short A–E walkthrough. Prepare a concise project report and evaluation worksheet.

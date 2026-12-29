@@ -20,6 +20,7 @@
     "compile": "node scripts/rust.js build --locked",
     "contract:generate": "node scripts/contract.js",
     "contract:check": "node scripts/contract.js --check",
+    "test:recovery": "node scripts/recovery.js",
     "test:unit": "node scripts/rust.js test --locked && node --experimental-vm-modules node_modules/jest/bin/jest.js --runInBand tests/unit",
     "test:integration": "node scripts/database.js integration check && pnpm compile && node --experimental-vm-modules node_modules/jest/bin/jest.js --runInBand tests/integration",
     "build": "pnpm compile && pnpm --filter @soko/web build",
