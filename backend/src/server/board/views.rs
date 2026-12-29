@@ -17,7 +17,7 @@ pub(in crate::server) async fn list(
             ("course", s) if course.is_none() => course = Some(course_code(s)?),
             ("topic", s) if topic.is_none() && valid_topic(s) => topic = Some(s),
             ("review", "1") if view.is_none() => view = Some("review"),
-            ("view", name @ ("audit" | "blocked" | "decisions" | "saved" | "upcoming" | "eventUpdates" | "savedCards" | "replies")) if view.is_none() => {
+            ("view", name @ ("audit" | "blocked" | "decisions" | "saved" | "upcoming" | "eventUpdates" | "savedCards" | "replies" | "mine")) if view.is_none() => {
                 view = Some(name)
             }
             ("thread", s) if thread.is_none() && s.len() == 36 && Uuid::parse_str(s).is_ok() => {
@@ -28,17 +28,18 @@ pub(in crate::server) async fn list(
     }
     let cards = view == Some("savedCards");
     if (view.is_some() && thread.is_some() && (!cards || cursor.is_some()))
-        || (topic.is_some() && (thread.is_some() || view.is_some()))
+        || (topic.is_some() && (thread.is_some() || (view.is_some() && view != Some("mine"))))
     {
         return Err(invalid());
     }
-    if course.is_some() && topic != Some("Study") && !cards && view != Some("upcoming") {
+    let study = view.is_none() && topic == Some("Study");
+    if course.is_some() && !study && !cards && view != Some("upcoming") {
         return Err(invalid());
     }
     let staff = actor.has("STAFF");
     let personal = matches!(
         view,
-        Some("decisions" | "blocked" | "saved" | "eventUpdates" | "savedCards" | "replies")
+        Some("decisions" | "blocked" | "saved" | "eventUpdates" | "savedCards" | "replies" | "mine")
     );
     if (matches!(view, Some("review" | "audit")) && !staff) || (personal && !actor.has("BUYER")) {
         return Err(err(403, "DENIED"));
@@ -126,7 +127,8 @@ async fn posts(
     let cards = view == Some("savedCards");
     let saved = view == Some("saved") || updates || cards;
     let replies = view == Some("replies");
-    let ordinary = view.is_none() || saved || upcoming || replies;
+    let mine = view == Some("mine");
+    let ordinary = mine || view.is_none() || saved || upcoming || replies;
     let detail = if ordinary {
         ", (SELECT bm.postId FROM CampusBookmark bm
            WHERE bm.accountId=? AND bm.cooperativeId=p.cooperativeId AND bm.postId=p.id),
@@ -177,9 +179,17 @@ async fn posts(
             AND (? IS NULL OR (p.createdAt,p.id)<(SELECT createdAt,id FROM CampusPost
               WHERE cooperativeId='campus' AND id=?))
             ORDER BY p.createdAt DESC,p.id DESC LIMIT 2");
-    } else if replies {
-        sql.push(" AND root.authorId=? AND p.authorId<>root.authorId
-            AND (? IS NULL OR (p.createdAt,p.id)<(SELECT createdAt,id FROM CampusPost
+    } else if mine || replies {
+        if mine {
+            // Include visible replies and closed listings so authors can still withdraw them.
+            sql.push(" AND p.authorId=?");
+            if topic.is_some() {
+                sql.push(" AND p.topic=?");
+            }
+        } else {
+            sql.push(" AND root.authorId=? AND p.authorId<>root.authorId");
+        }
+        sql.push(" AND (? IS NULL OR (p.createdAt,p.id)<(SELECT createdAt,id FROM CampusPost
               WHERE cooperativeId='campus' AND id=?))
             ORDER BY p.createdAt DESC,p.id DESC LIMIT 21");
     } else if topic.is_some() {
@@ -208,13 +218,14 @@ async fn posts(
         }
     };
     let query = if let Some(code) = course { query.bind(code) } else { query };
+    let query = if mine { query.bind(actor) } else { query };
     let query = if cards {
         query.bind(thread).bind(thread).bind(cursor).bind(cursor)
     } else if replies {
         query.bind(actor).bind(cursor).bind(cursor)
     } else if let Some(name) = topic {
         query.bind(name).bind(cursor).bind(cursor)
-    } else if upcoming {
+    } else if upcoming || mine {
         query.bind(cursor).bind(cursor)
     } else {
         query

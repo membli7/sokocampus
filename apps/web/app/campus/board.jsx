@@ -10,6 +10,7 @@ const titles = {
   upcoming: "Upcoming events",
   saved: "Saved posts",
   replies: "Replies to my posts",
+  mine: "My posts",
   eventUpdates: "Event updates",
   review: "Reports and appeals",
   audit: "Audit trail",
@@ -25,7 +26,8 @@ export function Board({ user, onPlan, initialThread = null }) {
   const [studyCourse, setStudyCourse] = useState("");
   const [upcomingCourse, setUpcomingCourse] = useState("");
   const [browse, setBrowse] = useState("");
-  const [fromReplies, setFromReplies] = useState(false);
+  const [returnView, setReturnView] = useState("");
+  const [ownTopic, setOwnTopic] = useState("");
   const [thread, setThread] = useState(initialThread);
   const [reply, setReply] = useState(null);
   const [restricted, restrict] = useState(false);
@@ -54,7 +56,10 @@ export function Board({ user, onPlan, initialThread = null }) {
   const course = category === "Study" ? studyCourse : view === "upcoming" ? upcomingCourse : "";
   const updates = view === "eventUpdates";
   const replies = view === "replies";
-  const publicPosts = replies || !view || view === "saved" || view === "upcoming" || updates;
+  const mine = view === "mine";
+  const feedTopic = mine ? ownTopic : category;
+  const publicPosts =
+    mine || replies || !view || view === "saved" || view === "upcoming" || updates;
   useEffect(() => {
     if (!buyer && !staff) return;
     const { cursor } = request;
@@ -65,7 +70,7 @@ export function Board({ user, onPlan, initialThread = null }) {
       .GET("/api/v1/board", {
         params: {
           query: {
-            topic: category || undefined,
+            topic: feedTopic || undefined,
             course: course || undefined,
             thread: thread || undefined,
             cursor: cursor || undefined,
@@ -100,7 +105,7 @@ export function Board({ user, onPlan, initialThread = null }) {
     return () => {
       active = false;
     };
-  }, [buyer, staff, view, request, thread, category, course]);
+  }, [buyer, staff, view, request, thread, feedTopic, course]);
   useEffect(() => {
     if (!busy && focusDraft.current) {
       focusDraft.current = false;
@@ -121,7 +126,8 @@ export function Board({ user, onPlan, initialThread = null }) {
   function navigate(root, destination = "") {
     if (hasDraft && !confirm("Discard your current draft?")) return;
     clearDraft();
-    setFromReplies(Boolean(root && replies));
+    setReturnView(root && (replies || mine) ? view : "");
+    if (destination === "mine" && !thread) setOwnTopic("");
     setThread(root);
     setPosts([]);
     setView(destination);
@@ -146,11 +152,12 @@ export function Board({ user, onPlan, initialThread = null }) {
       )
     )
       return;
-    if (
-      action === "withdraw" &&
-      !confirm("Permanently clear your post? This also ends any appeal.")
-    )
-      return;
+    if (action === "withdraw") {
+      const warning = posts.find((post) => post.id === id)?.parentId
+        ? "Permanently clear this reply? This also ends any appeal."
+        : "Permanently clear this post? Its discussion will disappear from the board. This also ends any appeal.";
+      if (!confirm(warning)) return;
+    }
     if (
       action === "block" &&
       !confirm("Block this author? You will no longer see each other’s board posts or discussions.")
@@ -233,7 +240,7 @@ export function Board({ user, onPlan, initialThread = null }) {
         );
         return;
       }
-      if (action === "closeListing") {
+      if (action === "closeListing" || (mine && action === "withdraw")) {
         heading.current?.focus();
       }
       if (composing) {
@@ -279,6 +286,21 @@ export function Board({ user, onPlan, initialThread = null }) {
         <a href="/signup">Create account</a>
       </section>
     );
+  function emptyMessage() {
+    if (search.trim()) return "No matching posts.";
+    if (mine)
+      return ownTopic
+        ? "No visible posts or replies in " + ownTopic + "."
+        : "You have no visible posts or replies yet.";
+    if (course) return "No active results for " + course + ". Try clearing the course filter.";
+    if (category) return "No active posts in " + category + ".";
+    if (thread) return "This discussion is no longer available.";
+    if (updates) return "No unread changes. Save a scheduled post to follow it here.";
+    if (replies) return "No visible replies yet. Refresh to check again.";
+    if (view === "upcoming")
+      return "No upcoming activities. Choose Events on the board to organise one.";
+    return view ? "No entries here yet." : "No posts here yet.";
+  }
   const matches = posts.filter((p) =>
     [
       p.author,
@@ -303,9 +325,9 @@ export function Board({ user, onPlan, initialThread = null }) {
         <h2 tabIndex={-1} ref={heading}>
           {titles[view] || (thread ? "Discussion" : "Campus board")}
         </h2>
-        {thread && fromReplies && !restricted && (
-          <button type="button" disabled={busy} onClick={() => navigate(null, "replies")}>
-            Back to replies
+        {thread && returnView && !restricted && (
+          <button type="button" disabled={busy} onClick={() => navigate(null, returnView)}>
+            {returnView === "mine" ? "Back to my posts" : "Back to replies"}
           </button>
         )}
         {(thread || view) && (
@@ -327,6 +349,9 @@ export function Board({ user, onPlan, initialThread = null }) {
           <>
             {buyer && !restricted && (
               <>
+                <button type="button" disabled={busy} onClick={() => navigate(null, "mine")}>
+                  My posts
+                </button>
                 <button type="button" disabled={busy} onClick={() => navigate(null, "replies")}>
                   Replies to my posts
                 </button>
@@ -360,15 +385,22 @@ export function Board({ user, onPlan, initialThread = null }) {
           account, then sign in again.
         </output>
       )}
-      {!thread && !view && !restricted && (
+      {mine && !restricted && (
+        <small className="topicHint">
+          Your visible board posts and replies, including closed listings and cancelled events.
+          Check My decisions for posts removed by staff.
+        </small>
+      )}
+      {!thread && (!view || mine) && !restricted && (
         <div className="hubRow topicBar">
           <label>
-            Browse board
+            {mine ? "Filter my posts by topic" : "Browse board"}
             <select
-              value={browse}
+              value={feedTopic}
               disabled={busy || Boolean(reply)}
               onChange={(e) => {
-                setBrowse(e.target.value);
+                if (mine) setOwnTopic(e.target.value);
+                else setBrowse(e.target.value);
                 setPosts([]);
                 setNext(null);
                 filter("");
@@ -634,30 +666,11 @@ export function Board({ user, onPlan, initialThread = null }) {
         {busy
           ? "Updating…"
           : status ||
+            (mine && matches.length ? "Your posts and replies · " + matches.length : "") ||
             (replies && matches.length ? "Replies shown · " + matches.length : "") ||
             (category && matches.length ? category + " · " + matches.length + " loaded" : "")}
       </output>
-      {!busy && !restricted && !matches.length && !status && (
-        <p>
-          {search
-            ? "No matching posts."
-            : course
-              ? "No active results for " + course + ". Try clearing the course filter."
-              : category
-                ? "No active posts in " + category + "."
-                : thread
-                  ? "This discussion is no longer available."
-                  : updates
-                    ? "No unread changes. Save a scheduled post to follow it here."
-                    : replies
-                      ? "No visible replies yet. Refresh to check again."
-                      : view === "upcoming"
-                        ? "No upcoming activities. Choose Events on the board to organise one."
-                        : view
-                          ? "No entries here yet."
-                          : "No posts here yet."}
-        </p>
-      )}
+      {!busy && !restricted && !matches.length && !status && <p>{emptyMessage()}</p>}
       {matches.map((p) =>
         view === "audit" ? (
           <AuditEvent event={p} key={p.id} />

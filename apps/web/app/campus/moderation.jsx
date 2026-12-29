@@ -140,13 +140,19 @@ export function SafetyActions({ post, view, busy, send }) {
             <button
               disabled={busy}
               type="button"
+              className={post.mine ? "withdrawPost" : undefined}
               onClick={() => send(post.mine ? "withdraw" : "block", post.id)}
             >
               {post.mine ? "Withdraw" : "Block"}
             </button>
           )}
           {view === "decisions" && post.state !== "VISIBLE" && (
-            <button disabled={busy} type="button" onClick={() => send("withdraw", post.id)}>
+            <button
+              className="withdrawPost"
+              disabled={busy}
+              type="button"
+              onClick={() => send("withdraw", post.id)}
+            >
               Withdraw
             </button>
           )}

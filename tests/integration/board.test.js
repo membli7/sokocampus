@@ -204,6 +204,8 @@ test("verified mode requires trusted campus verification, revokes sessions and f
     await unverified.get("?view=replies").expect(403);
     const mixed = await actor(["BUYER", "STAFF"], strict);
     await mixed.get("?view=replies").expect(403);
+    await unverified.get("?view=mine").expect(403);
+    await mixed.get("?view=mine&topic=Gigs").expect(403);
     await unverified.get("?view=savedCards").expect(403);
     await unverified.send({ ...publish(), cardAnswer: "Example" }).expect(403);
     await unverified.get("?view=eventUpdates").expect(403);
@@ -1001,6 +1003,103 @@ test("replies page by stable descending time and ID, preserving closed listing c
   expect(first.items.every((p) => p.listingClosedAt && p.rootPreview === "Tutor wanted")).toBe(
     true,
   );
+  const last = (await owner.get(query + "&cursor=" + first.next).expect(200)).body;
+  expect(last.items.map((p) => p.id)).toEqual(ids.slice(20));
+  expect(last.next).toBeNull();
+});
+
+test("personal posts use the session owner and retain only visible contributions", async () => {
+  const owner = await actor(),
+    second = await session(owner.account),
+    peer = await actor(),
+    staff = await actor(["STAFF"]);
+  const query = "?view=mine";
+  const root = await post(peer);
+  const reply = await post(owner, { action: "reply", parentId: root, message: "Thursday works" });
+  const listing = await post(owner, { ...publish("Tutor available"), topic: "Gigs" });
+  await owner.send({ action: "closeListing", id: listing }).expect(200);
+  const event = await post(owner, {
+    ...publish("Maths club"),
+    topic: "Events",
+    eventAt: "2099-01-01T10:00:00Z",
+  });
+  await owner.send({ action: "cancelEvent", id: event, eventRevision: 0 }).expect(200);
+  await request(api.app.getHttpServer())
+    .get(board + query)
+    .expect(401);
+  await staff.get(query).expect(403);
+  for (const extra of [
+    "authorId=" + owner.account.id,
+    "thread=" + root,
+    "topic=Study&course=CSC101",
+    "review=1",
+    "view=saved",
+    "topic=Study&topic=Events",
+  ]) {
+    await peer.get(query + "&" + extra).expect(400);
+  }
+  expect((await items(peer, query)).map((p) => p.id)).toEqual([root]);
+  const all = await items(second, query);
+  expect(all.map((p) => p.id).sort()).toEqual([listing, reply, event].sort());
+  for (const p of all) {
+    expect(p.mine).toBe(true);
+    for (const key of [
+      "reason",
+      "state",
+      "reportCount",
+      "categories",
+      "appeal",
+      "authorId",
+      "rootPreview",
+    ])
+      expect(p).not.toHaveProperty(key);
+  }
+  expect((await items(second, query + "&topic=Gigs"))[0].listingClosedAt).toBeTruthy();
+  expect((await items(second, query + "&topic=Events"))[0].cancelledAt).toBeTruthy();
+  const study = query + "&topic=Study";
+  expect(await items(second, study)).toEqual([
+    expect.objectContaining({ id: reply, parentId: root }),
+  ]);
+  const block = await post(peer, { action: "block", id: reply });
+  expect(await items(second, study)).toEqual([]);
+  await peer.send({ action: "unblock", id: block }).expect(200);
+  expect(await items(second, study)).toHaveLength(1);
+  await peer.send({ action: "withdraw", id: root }).expect(200);
+  expect(await items(second, study)).toEqual([]);
+  await peer.send(report(listing)).expect(200);
+  await staff.send(decision("remove", listing)).expect(200);
+  expect((await items(second, query)).map((p) => p.id)).toEqual([event]);
+  await owner.send({ action: "withdraw", id: event }).expect(200);
+  expect(await items(second, query)).toEqual([]);
+});
+
+test("personal topic selection precedes pagination and breaks timestamp ties by ID", async () => {
+  const owner = await actor(),
+    peer = await actor();
+  const ids = Array.from({ length: 22 }, uuid).sort().reverse();
+  const row = {
+    authorId: owner.account.id,
+    cooperativeId: "campus",
+    topic: "Exchange",
+    message: "Used textbooks",
+    createdAt: new Date("2020-02-01T12:00:00Z"),
+  };
+  await database.campusPost.createMany({
+    data: [
+      ...ids.map((id) => ({ ...row, id })),
+      {
+        ...row,
+        id: uuid(),
+        authorId: peer.account.id,
+        createdAt: new Date("2020-02-02T12:00:00Z"),
+      },
+      { ...row, id: uuid(), topic: "Gigs", createdAt: new Date("2020-02-02T12:00:00Z") },
+    ],
+  });
+  const query = "?view=mine&topic=Exchange";
+  const first = (await owner.get(query).expect(200)).body;
+  expect(first.items.map((p) => p.id)).toEqual(ids.slice(0, 20));
+  expect(first.next).toBe(ids[19]);
   const last = (await owner.get(query + "&cursor=" + first.next).expect(200)).body;
   expect(last.items.map((p) => p.id)).toEqual(ids.slice(20));
   expect(last.next).toBeNull();
