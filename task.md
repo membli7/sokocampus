@@ -302,6 +302,8 @@ Use a repeatable local baseline of 10 concurrent buyers making 100 reservation r
 
 **29 December 2026 · Interrupted holds.** [Run 52496663799](https://github.com/membli7/sokocampus/actions/runs/52496663799) passed the previous populated recovery drill. Added [Linux worker interruption and retry coverage](docs/pickup.md#interrupted-expiry-drill) and shared the complete reservation check across checkout and release. Local checks passed 43 JavaScript tests, contract comparison, changed test formatting and lint, and the production web build. The lockfile audit reported no advisories. Use the matching Actions integration step for the Rust worker and MySQL results. Next run the 10-buyer baseline and test restoration on a separate disposable host.
 
+**29 December 2026 · Concurrent reservations.** [Run 52547798332](https://github.com/membli7/sokocampus/actions/runs/52547798332) passed the interrupted-worker and 41-table recovery checks. Added the [ten-buyer load test](docs/reservation-load.md) to the integration suite. Local checks passed 43 JavaScript unit tests, the production web build, contract comparison and changed test formatting and lint. The lockfile audit returned no advisories. Local Docker and Cargo were unavailable. For each commit, check the Actions integration log for `reservation-baseline` and the final test result. Still open are an independent-host restore and sustained load measurements.
+
 ### T09 — Reproducible handoff and BBIT evidence
 
 - [ ] After T08a and T08b, repeat setup from a clean checkout and update the README with tested commands, safe reset instructions, roles and a short A–E walkthrough. Prepare a concise project report and evaluation worksheet.
