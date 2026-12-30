@@ -17,7 +17,7 @@ pub(in crate::server) async fn list(
             ("course", s) if course.is_none() => course = Some(course_code(s)?),
             ("topic", s) if topic.is_none() && valid_topic(s) => topic = Some(s),
             ("review", "1") if view.is_none() => view = Some("review"),
-            ("view", name @ ("audit" | "blocked" | "decisions" | "saved" | "upcoming" | "eventUpdates" | "savedCards" | "reviewCards" | "replies" | "mine")) if view.is_none() => {
+            ("view", name @ ("audit" | "blocked" | "decisions" | "saved" | "upcoming" | "eventUpdates" | "savedCards" | "reviewCards" | "replies" | "unreadReplies" | "mine")) if view.is_none() => {
                 view = Some(name)
             }
             ("thread", s) if thread.is_none() && s.len() == 36 && Uuid::parse_str(s).is_ok() => {
@@ -39,7 +39,7 @@ pub(in crate::server) async fn list(
     let staff = actor.has("STAFF");
     let personal = matches!(
         view,
-        Some("decisions" | "blocked" | "saved" | "eventUpdates" | "savedCards" | "reviewCards" | "replies" | "mine")
+        Some("decisions" | "blocked" | "saved" | "eventUpdates" | "savedCards" | "reviewCards" | "replies" | "unreadReplies" | "mine")
     );
     if (matches!(view, Some("review" | "audit")) && !staff) || (personal && !actor.has("BUYER")) {
         return Err(err(403, "DENIED"));
@@ -126,7 +126,7 @@ async fn posts(
     let updates = view == Some("eventUpdates");
     let cards = matches!(view, Some("savedCards" | "reviewCards"));
     let saved = view == Some("saved") || updates || cards;
-    let replies = view == Some("replies");
+    let replies = matches!(view, Some("replies" | "unreadReplies"));
     let mine = view == Some("mine");
     let ordinary = mine || view.is_none() || saved || upcoming || replies;
     let detail = if cards {
@@ -157,7 +157,9 @@ async fn posts(
     if replies {
         // AUDIENCE verifies the original post and both memberships before any
         // preview is returned. Never use the private staff decision projection.
-        sql.push(",LEFT(root.message,120) AS root_preview ");
+        sql.push(",LEFT(root.message,120) AS root_preview,
+            (SELECT r.postId FROM CampusReplyRead r WHERE r.accountId=root.authorId
+             AND r.cooperativeId=p.cooperativeId AND r.postId=p.id) AS read_marker ");
     }
     sql.push(evidence)
         .push(",p.courseCode AS course_code,p.cardAnswer AS card_answer,DATE_FORMAT(p.eventAt,'%Y-%m-%dT%H:%i:%sZ') AS event_start,
@@ -194,6 +196,10 @@ async fn posts(
             }
         } else {
             sql.push(" AND root.authorId=? AND p.authorId<>root.authorId");
+            if view == Some("unreadReplies") {
+                sql.push(" AND NOT EXISTS (SELECT 1 FROM CampusReplyRead r
+                    WHERE r.accountId=root.authorId AND r.cooperativeId=p.cooperativeId AND r.postId=p.id)");
+            }
         }
         sql.push(" AND (? IS NULL OR (p.createdAt,p.id)<(SELECT createdAt,id FROM CampusPost
               WHERE cooperativeId='campus' AND id=?))
@@ -250,6 +256,7 @@ async fn posts(
         let parent: Option<String> = row.try_get(6)?;
         let mut item = json!({"parentId":parent,"id":s(0),"topic":s(1),"message":s(2),"author":s(3),"mine":s(4)==actor,"createdAt":s(5)});
         if replies {
+            item["replyRead"] = json!(row.try_get::<Option<String>, _>("read_marker")?.is_some());
             item["rootPreview"] = json!(row.try_get::<String, _>("root_preview")?);
         }
         if let Some(code) = row.try_get::<Option<String>, _>("course_code")? {

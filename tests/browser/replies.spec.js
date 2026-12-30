@@ -100,3 +100,67 @@ test("staff without a student role do not see a personal replies button", async 
   await expect(page.getByRole("button", { name: "Review reports" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Replies to my posts" })).toHaveCount(0);
 });
+
+test("private marks survive navigation, support keyboard undo and clear inaccessible replies", async ({
+  page,
+}, info) => {
+  let read = false,
+    denied = false;
+  const reply = {
+    id: "reply",
+    parentId: "root",
+    topic: "Gigs",
+    author: "classmate",
+    message: "Can I tutor on Friday?",
+    rootPreview: "Looking for a maths tutor",
+    createdAt: "2026-12-21T13:00:00Z",
+  };
+  const button = (name) => page.getByRole("button", { name, exact: true });
+  await page.route("**/api/v1/identity", (r) =>
+    r.fulfill({
+      json: { username: "learner", roles: ["BUYER"], csrf: "fixture", deviceScope: "b".repeat(64) },
+    }),
+  );
+  await page.route("**/api/v1/board*", (r) => {
+    const req = r.request();
+    if (req.method() === "POST") {
+      const body = req.postDataJSON();
+      expect(body).toEqual({
+        key: expect.any(String),
+        id: reply.id,
+        action: read ? "unreadReply" : "readReply",
+      });
+      expect(req.headers()["x-csrf"]).toBe("fixture");
+      if (denied) return r.fulfill({ status: 403, json: { code: "BOARD_VERIFICATION_REQUIRED" } });
+      read = !read;
+      return r.fulfill({ json: { id: reply.id } });
+    }
+    const q = new URL(req.url()).searchParams;
+    const view = q.get("view");
+    const show = view === "replies" || (view === "unreadReplies" && !read);
+    return r.fulfill({ json: { items: show ? [{ ...reply, replyRead: read }] : [], next: null } });
+  });
+  await page.goto("/campus#board");
+  await button("Replies to my posts").click();
+  const only = page.getByRole("checkbox", { name: "Unread only" });
+  await only.check();
+  await expect(page.getByText("Unread", { exact: true })).toBeVisible();
+  await expect(button("Mark as read")).toBeEnabled();
+  await page.screenshot({ path: info.outputPath("unread.png"), fullPage: true });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await button("View discussion").click();
+  await button("Back to replies").click();
+  await expect(only).toBeChecked();
+  await button("Mark as read").press("Enter");
+  await expect(page.getByText(/No unread replies/)).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Replies to my posts" })).toBeFocused();
+  await only.uncheck();
+  await button("Mark as unread").press("Enter");
+  await expect(button("Mark as read")).toBeFocused();
+  await expect(page.getByText("Reply marked as unread.")).toBeVisible();
+  denied = true;
+  await button("Mark as read").click();
+  await expect(page.getByText(/requires verified campus membership/)).toBeVisible();
+  await expect(page.getByText(reply.message)).toHaveCount(0);
+  await expect(only).toHaveCount(0);
+});

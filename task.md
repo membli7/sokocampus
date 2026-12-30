@@ -304,6 +304,8 @@ Use a repeatable local baseline of 10 concurrent buyers making 100 reservation r
 
 **29 December 2026 · Concurrent reservations.** [Run 52547798332](https://github.com/membli7/sokocampus/actions/runs/52547798332) passed the interrupted-worker and 41-table recovery checks. Added the [ten-buyer load test](docs/reservation-load.md) to the integration suite. Local checks passed 43 JavaScript unit tests, the production web build, contract comparison and changed test formatting and lint. The lockfile audit returned no advisories. Local Docker and Cargo were unavailable. For each commit, check the Actions integration log for `reservation-baseline` and the final test result. Still open are an independent-host restore and sustained load measurements.
 
+**30 December 2026 · Reply privacy and recovery.** Added [private read marks](docs/student-hub.md#private-unread-replies--30-december-2026) with access checks, an unread filter and a populated migration and restore test. Check the integration, recovery and two-student browser suites on this commit. Local Docker and Cargo remain unavailable. [Previous CI run](https://github.com/membli7/sokocampus/actions/runs/52600819549) measured 100 reservations by 10 concurrent buyers with zero errors and p95 of 226.67 ms. The 2,264 ms loopback workload does not establish sustained capacity. Independent-host recovery remains open.
+
 ### T09 — Reproducible handoff and BBIT evidence
 
 - [ ] After T08a and T08b, repeat setup from a clean checkout and update the README with tested commands, safe reset instructions, roles and a short A–E walkthrough. Prepare a concise project report and evaluation worksheet.

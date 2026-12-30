@@ -204,6 +204,8 @@ test("verified mode requires trusted campus verification, revokes sessions and f
     await unverified.get("?view=replies").expect(403);
     const mixed = await actor(["BUYER", "STAFF"], strict);
     await mixed.get("?view=replies").expect(403);
+    await mixed.get("?view=unreadReplies").expect(403);
+    await unverified.send({ action: "readReply", id: legacy }).expect(403);
     await unverified.get("?view=mine").expect(403);
     await mixed.get("?view=mine&topic=Gigs").expect(403);
     await unverified.get("?view=savedCards").expect(403);
@@ -980,6 +982,56 @@ test("replies to my posts follow the signed-in author, visibility and blocks acr
   expect(await items(other, query)).toEqual([]);
 });
 
+test("only the original author can manage private reply marks across sessions", async () => {
+  const owner = await actor(),
+    second = await session(owner.account),
+    peer = await actor(),
+    stranger = await actor(),
+    staff = await actor(["STAFF"]);
+  const root = await post(owner);
+  const reply = { action: "reply", parentId: root, message: "Tuesday?" };
+  const id = await post(peer, reply);
+  const self = await post(owner, reply);
+  const read = { action: "readReply", id, key: uuid() };
+  const unread = { action: "unreadReply", id };
+  const query = "?view=unreadReplies";
+  await staff.get(query).expect(403);
+  await staff.send(read).expect(403);
+  await owner.get(query + "&topic=Study").expect(400);
+  await owner.get(query + "&thread=" + root).expect(400);
+  await owner.send({ ...read, accountId: peer.account.id }).expect(400);
+  for (const target of [root, self]) await owner.send({ ...read, id: target }).expect(404);
+  for (const user of [peer, stranger]) await user.send(read).expect(404);
+  expect(await items(owner, query)).toEqual([expect.objectContaining({ id, replyRead: false })]);
+  await Promise.all([
+    owner.send(read).expect(200),
+    second.send({ ...read, key: uuid() }).expect(200),
+  ]);
+  expect(await items(second, query)).toEqual([]);
+  expect(await items(second, "?view=replies")).toEqual([
+    expect.objectContaining({ id, replyRead: true }),
+  ]);
+  await stranger.send(unread).expect(404);
+  for (const user of [peer, owner, stranger, staff]) {
+    const row = (await items(user, thread(root))).find((p) => p.id === id);
+    expect(row).not.toHaveProperty("replyRead");
+  }
+  await second.send(unread).expect(200);
+  await owner.send(read).expect(200); // A stale replay must not overwrite the later change.
+  expect(await items(owner, query)).toHaveLength(1);
+  const block = await post(peer, { action: "block", id: root });
+  expect(await items(owner, query)).toEqual([]);
+  await second.send({ action: "readReply", id }).expect(404);
+  await peer.send({ action: "unblock", id: block }).expect(200);
+  await owner.send(report(id)).expect(200);
+  await staff.send(decision("remove", id)).expect(200);
+  await owner.send({ action: "readReply", id }).expect(404);
+  const other = await post(peer, reply);
+  await owner.send({ action: "withdraw", id: root }).expect(200);
+  await second.send({ action: "readReply", id: other }).expect(404);
+  expect(await items(second, query)).toEqual([]);
+});
+
 test("replies page by stable descending time and ID, preserving closed listing context", async () => {
   const owner = await actor(),
     peer = await actor();
@@ -1008,6 +1060,14 @@ test("replies page by stable descending time and ID, preserving closed listing c
   const last = (await owner.get(query + "&cursor=" + first.next).expect(200)).body;
   expect(last.items.map((p) => p.id)).toEqual(ids.slice(20));
   expect(last.next).toBeNull();
+  await owner.send({ action: "readReply", id: ids[0] }).expect(200);
+  const unread = "?view=unreadReplies";
+  const page = (await owner.get(unread).expect(200)).body;
+  expect(page.items.map((p) => p.id)).toEqual(ids.slice(1, 21));
+  await owner.send({ action: "readReply", id: page.next }).expect(200);
+  expect((await items(owner, unread + "&cursor=" + page.next)).map((p) => p.id)).toEqual(
+    ids.slice(21),
+  );
 });
 
 test("personal posts use the session owner and retain only visible contributions", async () => {

@@ -101,6 +101,13 @@ test("two students publish, save and practise a moderated revision card", async 
   await button("Replies to my posts").click();
   await expect(post.locator("blockquote")).toContainText(question);
   await expect(post).toContainText(response);
+  const unread = page.getByRole("checkbox", { name: "Unread only" });
+  await unread.check();
+  await button("Mark as read", post).click();
+  await expect(page.getByText(/No unread replies/)).toBeVisible();
+  await unread.uncheck();
+  await button("Mark as unread", post).click();
+  await expect(button("Mark as read", post)).toBeEnabled();
   await button("View discussion", post).click();
   await expect(page.getByText(response, { exact: true })).toBeVisible();
   await expect(button("Back to replies")).toBeEnabled();

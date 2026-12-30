@@ -91,6 +91,10 @@ function verify(db, marked) {
   checkLedger(journal, funds[0]);
   assert.deepEqual(sql(db, "SELECT onHand,reserved FROM Batch"), [["10", "0"]]);
   assert.deepEqual(sql(db, "SELECT eventRevision FROM CampusPost WHERE id='event'"), [["3"]]);
+  assert.deepEqual(
+    sql(db, "SELECT accountId,cooperativeId,postId FROM CampusReplyRead"),
+    marked ? [["learner-b", "campus", "reply"]] : [],
+  );
   checkBookmarks(
     sql(
       db,
@@ -205,6 +209,8 @@ async function drill() {
       VALUES ('card','campus','learner-b','Study','Queue order?','FIFO','CSC101');
     INSERT INTO CampusPost(id,cooperativeId,authorId,topic,message,eventAt,eventRevision)
       VALUES ('event','campus','learner-b','Events','Revision group','2030-01-01 12:00:00',3);
+    INSERT INTO CampusPost(id,cooperativeId,authorId,topic,message,parentId)
+      VALUES ('reply','campus','learner-a','Events','Which room?','event');
     INSERT INTO CampusBookmark(accountId,cooperativeId,postId,seenEventRevision) VALUES
       ('learner-a','campus','card',0),('learner-b','campus','card',0),('learner-a','campus','event',2);
     INSERT INTO CampusReport(postId,reporterId,cooperativeId,category)
@@ -214,6 +220,7 @@ async function drill() {
     fingerprint(
       source,
       `--ignore-table=${source}.CampusBookmark`,
+      `--ignore-table=${source}.CampusReplyRead`,
       `--ignore-table=${source}._prisma_migrations`,
     );
   const before = stable();
@@ -224,7 +231,8 @@ async function drill() {
   console.log("Populated upgrade passed. Three bookmarks preserved with no review marks.");
   sql(
     source,
-    "UPDATE CampusBookmark SET needsReview=1 WHERE accountId='learner-a' AND postId='card'",
+    `UPDATE CampusBookmark SET needsReview=1 WHERE accountId='learner-a' AND postId='card';
+     INSERT INTO CampusReplyRead(accountId,cooperativeId,postId) VALUES ('learner-b','campus','reply');`,
   );
   verify(source, true);
 

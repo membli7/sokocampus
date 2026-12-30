@@ -111,7 +111,7 @@ pub(super) fn parse(b: &V) -> Result<shop::Parsed> {
             "BUYER"
         }
         "withdraw" | "block" | "unblock" | "save" | "unsave" | "closeListing"
-        | "markCard" | "unmarkCard" => {
+        | "markCard" | "unmarkCard" | "readReply" | "unreadReply" => {
             fields(b, &["action", "key", "id"])?;
             "BUYER"
         }
@@ -296,6 +296,30 @@ pub(super) async fn save(db: &mut Db, cmd: &shop::Command<'_>, b: &V, verified: 
             if result.rows_affected() != 1 {
                 return Err(conflict("EVENT_NOT_EDITABLE"));
             }
+        }
+        "readReply" | "unreadReply" => {
+            // Only the discussion starter can manage an incoming reply.
+            // Recheck the same audience as the inbox even for a stale open tab.
+            let mut sql = sqlx::QueryBuilder::new("SELECT p.id ");
+            sql.push(AUDIENCE).push(
+                " AND p.id=? AND root.authorId=? AND p.authorId<>root.authorId FOR UPDATE OF p",
+            );
+            sql.build()
+                .bind(verified)
+                .bind(actor)
+                .bind(actor)
+                .bind(post)
+                .bind(actor)
+                .fetch_optional(&mut *db)
+                .await?
+                .ok_or_else(|| err(404, "NOT_FOUND"))?;
+            let statement = if action == "readReply" {
+                "INSERT INTO CampusReplyRead(accountId,cooperativeId,postId)
+                 VALUES(?,'campus',?) ON DUPLICATE KEY UPDATE postId=postId"
+            } else {
+                "DELETE FROM CampusReplyRead WHERE accountId=? AND cooperativeId='campus' AND postId=?"
+            };
+            q(statement).bind(actor).bind(post).execute(db).await?;
         }
         "markCard" | "unmarkCard" => {
             // The account lock serialises this with unsave and clearSaved. Recheck
@@ -506,8 +530,8 @@ mod tests {
     }
 
     #[test]
-    fn review_commands_take_only_the_card_id_from_the_buyer() {
-        for action in ["markCard", "unmarkCard"] {
+    fn private_marks_take_only_the_post_id_from_the_buyer() {
+        for action in ["markCard", "unmarkCard", "readReply", "unreadReply"] {
             let mut b = json!({"action":action,"id":id()});
             assert!(matches!(parse(&b), Ok(("board", "BUYER", _))));
             b["accountId"] = json!(id());

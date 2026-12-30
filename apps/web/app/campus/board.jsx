@@ -10,6 +10,7 @@ const titles = {
   upcoming: "Upcoming events",
   saved: "Saved posts",
   replies: "Replies to my posts",
+  unreadReplies: "Replies to my posts",
   mine: "My posts",
   eventUpdates: "Event updates",
   review: "Reports and appeals",
@@ -55,7 +56,8 @@ export function Board({ user, onPlan, initialThread = null }) {
   const category = thread || view ? "" : browse;
   const course = category === "Study" ? studyCourse : view === "upcoming" ? upcomingCourse : "";
   const updates = view === "eventUpdates";
-  const replies = view === "replies";
+  const unread = view === "unreadReplies";
+  const replies = view === "replies" || unread;
   const mine = view === "mine";
   const feedTopic = mine ? ownTopic : category;
   const publicPosts =
@@ -169,7 +171,7 @@ export function Board({ user, onPlan, initialThread = null }) {
       const composing = action === "publish" || action === "reply";
       const token = composing ? key || crypto.randomUUID() : crypto.randomUUID();
       if (composing) setKey(token);
-      const { data, error } = await api.POST("/api/v1/board", {
+      const { data, error, response } = await api.POST("/api/v1/board", {
         params: { header: { "X-CSRF": user.csrf } },
         body: {
           action,
@@ -193,6 +195,12 @@ export function Board({ user, onPlan, initialThread = null }) {
         signal: AbortSignal.timeout(10000),
       });
       if (!data) {
+        if (replies && [401, 403, 404].includes(response.status)) {
+          setPosts([]);
+          setNext(null);
+          restrict(error?.code === "BOARD_VERIFICATION_REQUIRED");
+          heading.current?.focus();
+        }
         note(
           {
             DISCUSSION_UNAVAILABLE:
@@ -213,6 +221,17 @@ export function Board({ user, onPlan, initialThread = null }) {
             NOT_FOUND: "This item is unavailable. Refresh the board.",
           }[error?.code] || "Could not save. Check your sign-in and refresh.",
         );
+        return;
+      }
+      if (action === "readReply" || action === "unreadReply") {
+        const read = action === "readReply";
+        note(read ? "Reply marked as read." : "Reply marked as unread.");
+        if (unread) {
+          heading.current?.focus();
+          reload();
+        } else {
+          setPosts((old) => old.map((p) => (p.id === id ? { ...p, replyRead: read } : p)));
+        }
         return;
       }
       if (action === "readEvent") {
@@ -296,6 +315,7 @@ export function Board({ user, onPlan, initialThread = null }) {
     if (category) return "No active posts in " + category + ".";
     if (thread) return "This discussion is no longer available.";
     if (updates) return "No unread changes. Save a scheduled post to follow it here.";
+    if (unread) return "No unread replies. Untick Unread only to see all replies.";
     if (replies) return "No visible replies yet. Refresh to check again.";
     if (view === "upcoming")
       return "No upcoming activities. Choose Events on the board to organise one.";
@@ -619,10 +639,23 @@ export function Board({ user, onPlan, initialThread = null }) {
         </p>
       )}
       {replies && !restricted && (
-        <small className="topicHint">
-          Board replies from other students in discussions you started. Replies are public to the
-          board. Open a discussion to respond.
-        </small>
+        <>
+          <small className="topicHint">
+            Replies are public on the board. Only you can see which ones you mark as read. Opening a
+            discussion keeps your marks unchanged.
+          </small>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={unread}
+              disabled={busy}
+              onChange={(event) =>
+                navigate(null, event.target.checked ? "unreadReplies" : "replies")
+              }
+            />
+            Unread only
+          </label>
+        </>
       )}
       {view === "saved" && !restricted && (
         <>
@@ -670,7 +703,10 @@ export function Board({ user, onPlan, initialThread = null }) {
             (replies && matches.length ? "Replies shown · " + matches.length : "") ||
             (category && matches.length ? category + " · " + matches.length + " loaded" : "")}
       </output>
-      {!busy && !restricted && !matches.length && !status && <p>{emptyMessage()}</p>}
+      {!busy &&
+        !restricted &&
+        !matches.length &&
+        (!status || (unread && status === "Reply marked as read.")) && <p>{emptyMessage()}</p>}
       {matches.map((p) =>
         view === "audit" ? (
           <AuditEvent event={p} key={p.id} />
@@ -686,6 +722,7 @@ export function Board({ user, onPlan, initialThread = null }) {
         ) : (
           <article key={p.id}>
             <small>
+              {replies && p.replyRead === false && <strong className="courseTag">Unread</strong>}
               {p.courseCode && <strong className="courseTag">{p.courseCode}</strong>}
               {p.parentId ? "Reply · " : thread ? "Original post · " : ""}
               {p.topic} · @{p.author} ·{" "}
@@ -745,6 +782,15 @@ export function Board({ user, onPlan, initialThread = null }) {
                     Close listing
                   </button>
                 )}
+              {buyer && replies && typeof p.replyRead === "boolean" && (
+                <button
+                  type="button"
+                  aria-disabled={busy}
+                  onClick={() => send(p.replyRead ? "unreadReply" : "readReply", p.id)}
+                >
+                  {p.replyRead ? "Mark as unread" : "Mark as read"}
+                </button>
+              )}
               {buyer && updates && (
                 <Button
                   type="button"

@@ -36,7 +36,7 @@
           {
             "in": "query",
             "name": "view",
-            "description": "Incompatible with review. Only savedCards and reviewCards support thread. Audit is staff-only. Blocked accounts and decisions belong to the current buyer. The replies view lists other authors’ visible replies to the current buyer’s own visible original posts, newest first. Only cursor can accompany replies. The mine view returns the current buyer’s visible posts and replies, newest first, including closed listings and past or cancelled events. Only topic and cursor can accompany mine. Saved posts are private to the current buyer and recheck visibility. Upcoming lists visible future activities in start order. eventUpdates lists the latest unread schedule change or cancellation per visible saved post for this buyer, newest post first. savedCards returns one visible bookmarked Study question at a time, newest post first. reviewCards further limits practice to the current buyer’s marked cards. In either practice view, thread selects a single answer after a fresh access check.",
+            "description": "Incompatible with review. Only savedCards and reviewCards support thread. Audit is staff-only. Blocked accounts and decisions belong to the current buyer. The replies view lists other authors’ visible replies to the current buyer’s own visible original posts, newest first. unreadReplies filters that list to replies without a private read mark. Only cursor can accompany either replies view. The mine view returns the current buyer’s visible posts and replies, newest first, including closed listings and past or cancelled events. Only topic and cursor can accompany mine. Saved posts are private to the current buyer and recheck visibility. Upcoming lists visible future activities in start order. eventUpdates lists the latest unread schedule change or cancellation per visible saved post for this buyer, newest post first. savedCards returns one visible bookmarked Study question at a time, newest post first. reviewCards further limits practice to the current buyer’s marked cards. In either practice view, thread selects a single answer after a fresh access check.",
             "schema": {
               "type": "string",
               "enum": [
@@ -49,6 +49,7 @@
                 "savedCards",
                 "reviewCards",
                 "replies",
+                "unreadReplies",
                 "mine"
               ]
             }
@@ -133,10 +134,14 @@
                                 "format": "uuid",
                                 "nullable": true
                               },
+                              "replyRead": {
+                                "type": "boolean",
+                                "description": "Private read mark for the original author in replies and unreadReplies only."
+                              },
                               "rootPreview": {
                                 "type": "string",
                                 "maxLength": 120,
-                                "description": "First 120 characters of the viewer's visible original post, only in the replies view."
+                                "description": "First 120 characters of the viewer's visible original post, only in replies and unreadReplies."
                               },
                               "state": {
                                 "type": "string",
@@ -374,6 +379,8 @@
                           "block",
                           "unblock",
                           "unsave",
+                          "readReply",
+                          "unreadReply",
                           "markCard",
                           "unmarkCard",
                           "closeListing"
@@ -389,7 +396,7 @@
                       }
                     },
                     "additionalProperties": false,
-                    "description": "Block by visible post ID. Unblock by the ID from the caller’s blocked list. Unsave a post by ID for the current user. markCard and unmarkCard set or clear a private review marker on an already saved visible revision card. Unsaving deletes the marker. Authors can permanently close a visible Gigs, Exchange or Lost & found original post."
+                    "description": "Block by visible post ID. Unblock by the ID from the caller’s blocked list. Unsave a post by ID for the current user. readReply and unreadReply set or clear a private read mark on another student’s visible reply to your own original post. markCard and unmarkCard set or clear a private review marker on an already saved visible revision card. Unsaving deletes the marker. Authors can permanently close a visible Gigs, Exchange or Lost & found original post."
                   },
                   {
                     "type": "object",
