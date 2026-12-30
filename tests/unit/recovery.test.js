@@ -1,4 +1,4 @@
-import { checkLedger, checkBookmarks } from "../../scripts/recovery-checks.js";
+import { checkLedger, checkBookmarks, checkLearnerViews } from "../../scripts/recovery-checks.js";
 
 const journal = [
   ["capital", "cash", "memberCapital", "15000.00"],
@@ -41,4 +41,37 @@ test("a restore must preserve mark ownership and unread event state", () => {
   marks[2][3] = "0";
   marks[1][2] = "3";
   expect(() => checkBookmarks(marks, false)).toThrow();
+});
+
+test("recovered learner views reject swapped marks, missing updates and answer disclosure", () => {
+  const a = {
+    savedCards: [{ id: "card", needsReview: true }],
+    reviewCards: [{ id: "card", needsReview: true }],
+    eventUpdates: [{ id: "event", eventRevision: 3 }],
+    replies: [],
+    unreadReplies: [],
+  };
+  const b = {
+    savedCards: [{ id: "card", needsReview: false }],
+    reviewCards: [],
+    eventUpdates: [],
+    replies: [{ id: "reply", parentId: "event", replyRead: true }],
+    unreadReplies: [],
+  };
+  checkLearnerViews(a, "learner-a");
+  checkLearnerViews(b, "learner-b");
+  for (const change of [
+    b,
+    { reviewCards: [] },
+    { savedCards: b.savedCards },
+    { eventUpdates: [] },
+    { replies: b.replies },
+    { reviewCards: [{ ...a.reviewCards[0], cardAnswer: "private fixture" }] },
+    { eventUpdates: [{ ...a.eventUpdates[0], replyRead: false }] },
+  ])
+    expect(() => checkLearnerViews({ ...a, ...change }, "learner-a")).toThrow();
+  expect(() => checkLearnerViews({ ...b, unreadReplies: b.replies }, "learner-b")).toThrow();
+  expect(() =>
+    checkLearnerViews({ ...b, replies: [{ ...b.replies[0], replyRead: false }] }, "learner-b"),
+  ).toThrow();
 });

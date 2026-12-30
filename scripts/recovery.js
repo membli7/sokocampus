@@ -6,13 +6,15 @@ import { cpSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } 
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { hashPassword } from "@soko/db";
+import { config } from "./config.js";
+import { captureSession, checkRestoredApi } from "./recovery-api.js";
 import { checkBookmarks, checkLedger } from "./recovery-checks.js";
 
 const image = "mysql:8.4.11";
-const source = "soko_integration";
-const restored = "soko_restored";
+const databaseName = "soko_integration";
 const target = "202612290001_card_review";
-const password = randomBytes(24).toString("hex");
+
 const work = mkdtempSync(join(tmpdir(), "soko-drill-"));
 let container;
 
@@ -104,8 +106,8 @@ function verify(db, marked) {
   );
 }
 
-async function drill() {
-  console.log("Starting an isolated MySQL container for the recovery drill.");
+async function startServer() {
+  const password = randomBytes(24).toString("hex");
   const id = run(
     "docker",
     [
@@ -124,7 +126,7 @@ async function drill() {
       "-e",
       "MYSQL_USER=soko",
       "-e",
-      `MYSQL_DATABASE=${source}`,
+      `MYSQL_DATABASE=${databaseName}`,
       image,
       "--default-time-zone=+00:00",
     ],
@@ -146,13 +148,46 @@ async function drill() {
   for (let i = 0; i < 60; i++) {
     // The entrypoint's temporary bootstrap server does not listen on TCP.
     try {
-      inside(["mysql", "--protocol=tcp", "-h127.0.0.1", "-uroot", source, "-e", "SELECT 1"]);
+      inside(["mysql", "--protocol=tcp", "-h127.0.0.1", "-uroot", databaseName, "-e", "SELECT 1"]);
       break;
     } catch {
       if (i === 59) throw Error("Disposable MySQL did not become ready");
       await sleep(1000);
     }
   }
+  writeFileSync(
+    join(work, ".env"),
+    `MYSQL_PASSWORD=${password}\nMYSQL_PORT=${port}\nAPI_PORT=3101\nWEB_PORT=3100\n`,
+    { mode: 0o600 },
+  );
+  const [[serverId]] = sql(databaseName, "SELECT @@server_uuid");
+  assert.match(serverId, /^[a-f0-9-]{36}$/);
+  return {
+    serverId,
+    env: {
+      ...config("integration", {
+        MYSQL_PASSWORD: password,
+        MYSQL_PORT: port,
+        API_PORT: "3101",
+        WEB_PORT: "3100",
+      }),
+      SOKO_BOARD_ACCESS: "verified",
+      RECEIPT_KEY: randomBytes(32).toString("hex"),
+      CARGO_TARGET_DIR: process.env.CARGO_TARGET_DIR,
+    },
+  };
+}
+
+function stopServer() {
+  if (container) {
+    run("docker", ["rm", "--force", container]);
+    container = undefined;
+  }
+}
+
+async function drill() {
+  console.log("Starting an isolated MySQL container for the recovery drill.");
+  const original = await startServer();
   // Reuse the real migration runner and market fixture in their own working
   // directory. The repository's .env and actual integration DB stay untouched.
   for (const file of [
@@ -168,11 +203,6 @@ async function drill() {
     cpSync(file, join(work, file));
   }
   symlinkSync(resolve("node_modules"), join(work, "node_modules"), "dir");
-  writeFileSync(
-    join(work, ".env"),
-    `MYSQL_PASSWORD=${password}\nMYSQL_PORT=${port}\nAPI_PORT=3101\nWEB_PORT=3100\n`,
-    { mode: 0o600 },
-  );
   const migrations = readdirSync("prisma/migrations")
     .filter((name) => /^\d+_/.test(name))
     .sort();
@@ -186,7 +216,7 @@ async function drill() {
     node("scripts/database.js", "integration", "migrate");
   }
   stage(migrations.slice(0, boundary));
-  assert.deepEqual(sql(source, "SHOW COLUMNS FROM CampusBookmark LIKE 'needsReview'"), []);
+  assert.deepEqual(sql(databaseName, "SHOW COLUMNS FROM CampusBookmark LIKE 'needsReview'"), []);
   node(
     "--experimental-vm-modules",
     "node_modules/jest/bin/jest.js",
@@ -195,12 +225,16 @@ async function drill() {
     "tests/integration/workflows.test.js",
   );
   console.log("Seeding fictional board records before the upgrade.");
+  const learners = [randomBytes(24).toString("hex"), randomBytes(24).toString("hex")];
+  const first = await hashPassword(learners[0]);
+  const second = await hashPassword(learners[1]);
+  for (const hash of [first, second]) assert.ok(/^[a-f0-9]{32}:[a-f0-9]{128}$/.test(hash));
   sql(
-    source,
+    databaseName,
     `
     INSERT INTO Cooperative(id) VALUES ('campus');
     INSERT INTO Account(id,username,passwordHash) VALUES
-      ('learner-a','learner-a','disabled'),('learner-b','learner-b','disabled');
+      ('learner-a','learner-a','${first}'),('learner-b','learner-b','${second}');
     INSERT INTO Membership(accountId,cooperativeId,boardVerified) VALUES
       ('learner-a','campus',1),('learner-b','campus',1);
     INSERT INTO RoleGrant(accountId,cooperativeId,role) VALUES
@@ -218,42 +252,63 @@ async function drill() {
   );
   const stable = () =>
     fingerprint(
-      source,
-      `--ignore-table=${source}.CampusBookmark`,
-      `--ignore-table=${source}.CampusReplyRead`,
-      `--ignore-table=${source}._prisma_migrations`,
+      databaseName,
+      `--ignore-table=${databaseName}.CampusBookmark`,
+      `--ignore-table=${databaseName}.CampusReplyRead`,
+      `--ignore-table=${databaseName}._prisma_migrations`,
     );
   const before = stable();
   stage(migrations.slice(boundary));
   node("scripts/database.js", "integration", "check");
   assert.equal(stable(), before, "Existing non-bookmark records changed on upgrade");
-  verify(source, false);
+  verify(databaseName, false);
   console.log("Populated upgrade passed. Three bookmarks preserved with no review marks.");
   sql(
-    source,
+    databaseName,
     `UPDATE CampusBookmark SET needsReview=1 WHERE accountId='learner-a' AND postId='card';
      INSERT INTO CampusReplyRead(accountId,cooperativeId,postId) VALUES ('learner-b','campus','reply');`,
   );
-  verify(source, true);
+  verify(databaseName, true);
 
-  // This small fixture is quiescent. Keep the dump in memory, never in CI artifacts.
-  console.log("Testing logical backup and separate-schema restore.");
-  const backup = dump(source);
-  sql(source, `CREATE DATABASE ${restored}`);
-  sql(restored, backup);
-  const tables = sql(source, "SHOW TABLES").flat();
-  assert.deepEqual(sql(restored, "SHOW TABLES").flat(), tables);
+  // Prove the cookie works before backup. Never write it to disk or to logs.
+  const prior = await captureSession(original.env, learners[0]);
+  sql(
+    databaseName,
+    "INSERT INTO WorkerHeartbeat(name,lastSeenAt) VALUES ('worker',UTC_TIMESTAMP(3))",
+  );
+  const tables = sql(databaseName, "SHOW TABLES").flat();
   const counts = tables
     .map((name) => {
       assert.match(name, /^[A-Za-z0-9_]+$/);
       return `SELECT COUNT(*) FROM \`${name}\``;
     })
     .join(";\n");
-  const expected = sql(source, counts);
+  const expected = sql(databaseName, counts);
   assert.equal(expected.length, tables.length);
-  assert.deepEqual(sql(restored, counts), expected);
-  assert.equal(fingerprint(restored), fingerprint(source), "Restored data differs");
-  verify(restored, true);
+  const digest = fingerprint(databaseName);
+  const backup = dump(databaseName);
+  stopServer();
+
+  console.log("Source removed. Restoring on a fresh disposable MySQL server.");
+  const replacement = await startServer();
+  assert.notEqual(original.serverId, replacement.serverId);
+  assert.deepEqual(sql(databaseName, "SHOW TABLES"), []);
+  sql(databaseName, backup);
+  backup.fill(0);
+  assert.deepEqual(sql(databaseName, "SHOW TABLES").flat(), tables);
+  assert.deepEqual(sql(databaseName, counts), expected);
+  assert.equal(fingerprint(databaseName), digest, "Restored data differs");
+  verify(databaseName, true);
+  node("scripts/database.js", "integration", "check");
+
+  // After comparing the entire private snapshot, discard transient state
+  // before starting any process that can serve application requests.
+  const transient = "SELECT (SELECT COUNT(*) FROM Session),(SELECT COUNT(*) FROM WorkerHeartbeat)";
+  assert.deepEqual(sql(databaseName, transient), [["1", "1"]]);
+  sql(databaseName, "START TRANSACTION; DELETE FROM Session; DELETE FROM WorkerHeartbeat; COMMIT;");
+  assert.deepEqual(sql(databaseName, transient), [["0", "0"]]);
+  await checkRestoredApi(replacement.env, learners, prior);
+  verify(databaseName, true);
   console.log(
     `Restored ${tables.length} tables. Row counts, data, private marks and A–E ledger checks passed.`,
   );
@@ -262,7 +317,7 @@ try {
   await drill();
 } finally {
   try {
-    if (container) run("docker", ["rm", "--force", container]);
+    stopServer();
   } finally {
     rmSync(work, { recursive: true, force: true });
   }

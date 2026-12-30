@@ -49,3 +49,37 @@ export function checkBookmarks(rows, marked) {
     ["learner-b", "card", "0", "0"],
   ]);
 }
+
+// Compare only the expected fictional identifiers and flags. Never include
+// response bodies, credentials or student content in a failed comparison.
+export function checkLearnerViews(views, learner) {
+  assert.ok(["learner-a", "learner-b"].includes(learner));
+  const first = learner === "learner-a";
+  const expected = {
+    savedCards: ["card"],
+    reviewCards: first ? ["card"] : [],
+    eventUpdates: first ? ["event"] : [],
+    replies: first ? [] : ["reply"],
+    unreadReplies: [],
+  };
+  for (const [name, ids] of Object.entries(expected)) {
+    const items = views[name];
+    assert.ok(
+      Array.isArray(items) && items.length === ids.length && items.every((p, i) => p.id === ids[i]),
+      `Unexpected restored records in ${name}`,
+    );
+    for (const item of items) {
+      if (item.id === "card") {
+        assert.ok(
+          item.needsReview === first && !("cardAnswer" in item),
+          "Incorrect private practice state",
+        );
+      } else {
+        assert.ok(!("needsReview" in item));
+      }
+      if (name === "replies") assert.ok(item.replyRead === true && item.parentId === "event");
+      else assert.ok(!("replyRead" in item));
+      if (name === "eventUpdates") assert.ok(item.eventRevision === 3);
+    }
+  }
+}
