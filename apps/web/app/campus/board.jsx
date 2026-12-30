@@ -6,6 +6,11 @@ import { SafetyActions, AuditEvent } from "./moderation";
 import { eventUTC, eventEAT } from "./tools";
 import { CourseField, CourseFilter, canonicalCourse } from "./course";
 import { EventControls } from "./event-controls";
+const gigViews = {
+  savedGigs: "All saved gigs",
+  openGigs: "Open · not applied",
+  appliedGigs: "Applied",
+};
 const titles = {
   upcoming: "Upcoming events",
   saved: "Saved posts",
@@ -58,10 +63,11 @@ export function Board({ user, onPlan, initialThread = null }) {
   const updates = view === "eventUpdates";
   const unread = view === "unreadReplies";
   const replies = view === "replies" || unread;
+  const gigs = Object.hasOwn(gigViews, view);
   const mine = view === "mine";
   const feedTopic = mine ? ownTopic : category;
   const publicPosts =
-    mine || replies || !view || view === "saved" || view === "upcoming" || updates;
+    mine || gigs || replies || !view || view === "saved" || view === "upcoming" || updates;
   useEffect(() => {
     if (!buyer && !staff) return;
     const { cursor } = request;
@@ -128,7 +134,7 @@ export function Board({ user, onPlan, initialThread = null }) {
   function navigate(root, destination = "") {
     if (hasDraft && !confirm("Discard your current draft?")) return;
     clearDraft();
-    setReturnView(root && (replies || mine) ? view : "");
+    setReturnView(root && (replies || mine || gigs) ? view : "");
     if (destination === "mine" && !thread) setOwnTopic("");
     setThread(root);
     setPosts([]);
@@ -147,10 +153,17 @@ export function Board({ user, onPlan, initialThread = null }) {
       )
     )
       return;
+    const gig = posts.some((p) => p.id === id && p.topic === "Gigs" && !p.parentId && !p.mine);
+    if (
+      action === "unsave" &&
+      gig &&
+      !confirm("Remove this saved gig and any private application mark?")
+    )
+      return;
     if (
       action === "clearSaved" &&
       !confirm(
-        "Remove all your saved posts, including any that are currently hidden? The original posts stay on the board.",
+        "Remove all your saved posts, including hidden posts and private application marks? The original posts stay on the board.",
       )
     )
       return;
@@ -195,7 +208,7 @@ export function Board({ user, onPlan, initialThread = null }) {
         signal: AbortSignal.timeout(10000),
       });
       if (!data) {
-        if (replies && [401, 403, 404].includes(response.status)) {
+        if ((replies || gigs) && [401, 403, 404].includes(response.status)) {
           setPosts([]);
           setNext(null);
           restrict(error?.code === "BOARD_VERIFICATION_REQUIRED");
@@ -223,6 +236,17 @@ export function Board({ user, onPlan, initialThread = null }) {
         );
         return;
       }
+      if (action === "markApplied" || action === "unmarkApplied") {
+        const applied = action === "markApplied";
+        note(applied ? "Marked as applied. Nothing was sent." : "Application mark removed.");
+        if (view === "savedGigs") {
+          setPosts((old) => old.map((p) => (p.id === id ? { ...p, gigApplied: applied } : p)));
+        } else {
+          heading.current?.focus();
+          reload();
+        }
+        return;
+      }
       if (action === "readReply" || action === "unreadReply") {
         const read = action === "readReply";
         note(read ? "Reply marked as read." : "Reply marked as unread.");
@@ -242,7 +266,7 @@ export function Board({ user, onPlan, initialThread = null }) {
       }
       if (action === "save" || action === "unsave") {
         const saving = action === "save";
-        if (view === "saved") {
+        if (view === "saved" || gigs) {
           setPosts((old) => old.filter((p) => p.id !== id));
           heading.current?.focus();
         } else {
@@ -250,11 +274,13 @@ export function Board({ user, onPlan, initialThread = null }) {
         }
         note(
           saving
-            ? posts.some((p) => p.id === id && p.cardAnswer)
-              ? "Saved. Practise this card in Study room."
-              : extra.eventRevision !== undefined
-                ? "Saved. Check Event updates for changes."
-                : "Saved to your account."
+            ? gig
+              ? "Saved. Follow this listing in Gig tracker."
+              : posts.some((p) => p.id === id && p.cardAnswer)
+                ? "Saved. Practise this card in Study room."
+                : extra.eventRevision !== undefined
+                  ? "Saved. Check Event updates for changes."
+                  : "Saved to your account."
             : "Removed from saved posts.",
         );
         return;
@@ -307,6 +333,9 @@ export function Board({ user, onPlan, initialThread = null }) {
     );
   function emptyMessage() {
     if (search.trim()) return "No matching posts.";
+    if (view === "openGigs") return "No open gigs left to apply for in your saved posts.";
+    if (view === "appliedGigs") return "No visible gigs marked as applied.";
+    if (gigs) return "Save a gig posted by another student to track it here.";
     if (mine)
       return ownTopic
         ? "No visible posts or replies in " + ownTopic + "."
@@ -343,11 +372,15 @@ export function Board({ user, onPlan, initialThread = null }) {
     <section>
       <div className={view || thread ? "hubRow" : "boardMenu"}>
         <h2 tabIndex={-1} ref={heading}>
-          {titles[view] || (thread ? "Discussion" : "Campus board")}
+          {gigs ? "Gig tracker" : titles[view] || (thread ? "Discussion" : "Campus board")}
         </h2>
         {thread && returnView && !restricted && (
           <button type="button" disabled={busy} onClick={() => navigate(null, returnView)}>
-            {returnView === "mine" ? "Back to my posts" : "Back to replies"}
+            {Object.hasOwn(gigViews, returnView)
+              ? "Back to gig tracker"
+              : returnView === "mine"
+                ? "Back to my posts"
+                : "Back to replies"}
           </button>
         )}
         {(thread || view) && (
@@ -361,9 +394,14 @@ export function Board({ user, onPlan, initialThread = null }) {
           </button>
         )}
         {buyer && !restricted && !thread && (!view || view === "saved") && (
-          <button type="button" disabled={busy} onClick={() => navigate(null, "eventUpdates")}>
-            Event updates
-          </button>
+          <>
+            <button type="button" disabled={busy} onClick={() => navigate(null, "savedGigs")}>
+              Gig tracker
+            </button>
+            <button type="button" disabled={busy} onClick={() => navigate(null, "eventUpdates")}>
+              Event updates
+            </button>
+          </>
         )}
         {!thread && !view && (
           <>
@@ -638,6 +676,24 @@ export function Board({ user, onPlan, initialThread = null }) {
           read clears it across your devices. Check your planner separately to update a copy.
         </p>
       )}
+      {gigs && !restricted && (
+        <div className="hubRow topicBar">
+          <label>
+            Filter saved gigs
+            <select value={view} disabled={busy} onChange={(e) => navigate(null, e.target.value)}>
+              {Object.entries(gigViews).map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <small className="topicHint">
+            Only you see these marks. Marking a gig does not send an application. Removing a saved
+            gig clears its mark.
+          </small>
+        </div>
+      )}
       {replies && !restricted && (
         <>
           <small className="topicHint">
@@ -706,7 +762,14 @@ export function Board({ user, onPlan, initialThread = null }) {
       {!busy &&
         !restricted &&
         !matches.length &&
-        (!status || (unread && status === "Reply marked as read.")) && <p>{emptyMessage()}</p>}
+        (!status ||
+          (gigs &&
+            [
+              "Application mark removed.",
+              "Marked as applied. Nothing was sent.",
+              "Removed from saved posts.",
+            ].includes(status)) ||
+          (unread && status === "Reply marked as read.")) && <p>{emptyMessage()}</p>}
       {matches.map((p) =>
         view === "audit" ? (
           <AuditEvent event={p} key={p.id} />
@@ -722,6 +785,7 @@ export function Board({ user, onPlan, initialThread = null }) {
         ) : (
           <article key={p.id}>
             <small>
+              {gigs && p.gigApplied && <strong className="courseTag">Applied</strong>}
               {replies && p.replyRead === false && <strong className="courseTag">Unread</strong>}
               {p.courseCode && <strong className="courseTag">{p.courseCode}</strong>}
               {p.parentId ? "Reply · " : thread ? "Original post · " : ""}
@@ -782,6 +846,15 @@ export function Board({ user, onPlan, initialThread = null }) {
                     Close listing
                   </button>
                 )}
+              {buyer && gigs && typeof p.gigApplied === "boolean" && (
+                <button
+                  type="button"
+                  aria-disabled={busy}
+                  onClick={() => send(p.gigApplied ? "unmarkApplied" : "markApplied", p.id)}
+                >
+                  {p.gigApplied ? "Undo applied mark" : "Mark as applied"}
+                </button>
+              )}
               {buyer && replies && typeof p.replyRead === "boolean" && (
                 <button
                   type="button"

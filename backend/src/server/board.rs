@@ -111,6 +111,7 @@ pub(super) fn parse(b: &V) -> Result<shop::Parsed> {
             "BUYER"
         }
         "withdraw" | "block" | "unblock" | "save" | "unsave" | "closeListing"
+        | "markApplied" | "unmarkApplied"
         | "markCard" | "unmarkCard" | "readReply" | "unreadReply" => {
             fields(b, &["action", "key", "id"])?;
             "BUYER"
@@ -320,6 +321,27 @@ pub(super) async fn save(db: &mut Db, cmd: &shop::Command<'_>, b: &V, verified: 
                 "DELETE FROM CampusReplyRead WHERE accountId=? AND cooperativeId='campus' AND postId=?"
             };
             q(statement).bind(actor).bind(post).execute(db).await?;
+        }
+        "markApplied" | "unmarkApplied" => {
+            // Closed listings remain in the student's private history. The account
+            // lock serialises writes with unsave, including clearSaved.
+            visible(db, actor, post, verified, false).await?;
+            q("SELECT 1 FROM CampusBookmark b JOIN CampusPost p
+                  ON p.id=b.postId AND p.cooperativeId=b.cooperativeId
+                WHERE b.accountId=? AND b.cooperativeId='campus' AND b.postId=?
+                  AND p.topic='Gigs' AND p.parentId IS NULL AND p.authorId<>b.accountId FOR UPDATE OF b")
+                .bind(actor)
+                .bind(post)
+                .fetch_optional(&mut *db)
+                .await?
+                .ok_or_else(|| err(404, "NOT_FOUND"))?;
+            q("UPDATE CampusBookmark SET gigApplied=?
+                WHERE accountId=? AND cooperativeId='campus' AND postId=?")
+                .bind(action == "markApplied")
+                .bind(actor)
+                .bind(post)
+                .execute(db)
+                .await?;
         }
         "markCard" | "unmarkCard" => {
             // The account lock serialises this with unsave and clearSaved. Recheck
@@ -531,7 +553,7 @@ mod tests {
 
     #[test]
     fn private_marks_take_only_the_post_id_from_the_buyer() {
-        for action in ["markCard", "unmarkCard", "readReply", "unreadReply"] {
+        for action in ["markApplied", "unmarkApplied", "markCard", "unmarkCard", "readReply", "unreadReply"] {
             let mut b = json!({"action":action,"id":id()});
             assert!(matches!(parse(&b), Ok(("board", "BUYER", _))));
             b["accountId"] = json!(id());

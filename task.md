@@ -308,6 +308,8 @@ Use a repeatable local baseline of 10 concurrent buyers making 100 reservation r
 
 **30 December 2026 · Fresh-server recovery.** [Previous CI run](https://github.com/membli7/sokocampus/actions/runs/52649772377) passed 238 unique tests and restored 42 tables on one server. The [updated drill](docs/recovery.md) replaces that server, checks session invalidation and worker readiness, then verifies two learners’ private lists through the API. Local checks passed 44 JavaScript unit tests, the web build and client contract verification. Upgraded the minimatch override from 11.0.10 to 11.0.25 after a moderate advisory in the test dependency chain. Frozen lockfile validation and the revised audit passed with zero advisories. Docker and Cargo were unavailable locally. Check the matching Actions recovery log for the two-instance result. Off-host restore and sustained traffic remain open.
 
+**30 December 2026 · Campus opportunities.** [Run 52690381981](https://github.com/membli7/sokocampus/actions/runs/52690381981) passed 239 unique tests and fresh-server restore for the previous revision. Added a [private gig tracker](docs/student-hub.md#private-gig-tracker--30-december-2026), verified-mode access checks, pagination tests and applied gig recovery evidence. Check the new commit's workflow and exercise the tracker on installed phones before sign-off.
+
 ### T09 — Reproducible handoff and BBIT evidence
 
 - [ ] After T08a and T08b, repeat setup from a clean checkout and update the README with tested commands, safe reset instructions, roles and a short A–E walkthrough. Prepare a concise project report and evaluation worksheet.

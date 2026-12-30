@@ -141,6 +141,7 @@ test("private saves support keyboard access, planning and clearing with confirma
   await expect(page.getByPlaceholder("e.g. Submit database assignment")).toHaveValue(item.message);
   await page.getByText("Campus board", { exact: true }).click();
   await button("Saved posts").click();
+  page.once("dialog", (d) => d.accept());
   await button("Remove from saved").click();
   await expect(page.locator("article")).toHaveCount(0);
   await button("Back to board").click();

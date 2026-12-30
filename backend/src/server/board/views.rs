@@ -17,7 +17,7 @@ pub(in crate::server) async fn list(
             ("course", s) if course.is_none() => course = Some(course_code(s)?),
             ("topic", s) if topic.is_none() && valid_topic(s) => topic = Some(s),
             ("review", "1") if view.is_none() => view = Some("review"),
-            ("view", name @ ("audit" | "blocked" | "decisions" | "saved" | "upcoming" | "eventUpdates" | "savedCards" | "reviewCards" | "replies" | "unreadReplies" | "mine")) if view.is_none() => {
+            ("view", name @ ("audit" | "blocked" | "decisions" | "saved" | "upcoming" | "eventUpdates" | "savedCards" | "reviewCards" | "replies" | "unreadReplies" | "mine" | "savedGigs" | "appliedGigs" | "openGigs")) if view.is_none() => {
                 view = Some(name)
             }
             ("thread", s) if thread.is_none() && s.len() == 36 && Uuid::parse_str(s).is_ok() => {
@@ -39,7 +39,7 @@ pub(in crate::server) async fn list(
     let staff = actor.has("STAFF");
     let personal = matches!(
         view,
-        Some("decisions" | "blocked" | "saved" | "eventUpdates" | "savedCards" | "reviewCards" | "replies" | "unreadReplies" | "mine")
+        Some("decisions" | "blocked" | "saved" | "eventUpdates" | "savedCards" | "reviewCards" | "replies" | "unreadReplies" | "mine" | "savedGigs" | "appliedGigs" | "openGigs")
     );
     if (matches!(view, Some("review" | "audit")) && !staff) || (personal && !actor.has("BUYER")) {
         return Err(err(403, "DENIED"));
@@ -125,13 +125,18 @@ async fn posts(
     let upcoming = view == Some("upcoming");
     let updates = view == Some("eventUpdates");
     let cards = matches!(view, Some("savedCards" | "reviewCards"));
-    let saved = view == Some("saved") || updates || cards;
+    let gigs = matches!(view, Some("savedGigs" | "appliedGigs" | "openGigs"));
+    let saved = view == Some("saved") || updates || cards || gigs;
     let replies = matches!(view, Some("replies" | "unreadReplies"));
     let mine = view == Some("mine");
     let ordinary = mine || view.is_none() || saved || upcoming || replies;
     let detail = if cards {
         ", (SELECT bm.needsReview FROM CampusBookmark bm
            WHERE bm.accountId=? AND bm.cooperativeId=p.cooperativeId AND bm.postId=p.id) AS needs_review"
+    } else if gigs {
+        ", (SELECT bm.gigApplied FROM CampusBookmark bm
+           WHERE bm.accountId=? AND bm.cooperativeId=p.cooperativeId AND bm.postId=p.id) AS gig_applied,
+           DATE_FORMAT(p.listingClosedAt,'%Y-%m-%dT%H:%i:%sZ') AS listing_closed"
     } else if ordinary {
         ", (SELECT bm.postId FROM CampusBookmark bm
            WHERE bm.accountId=? AND bm.cooperativeId=p.cooperativeId AND bm.postId=p.id),
@@ -169,6 +174,14 @@ async fn posts(
     if saved {
         sql.push(" AND EXISTS (SELECT 1 FROM CampusBookmark b WHERE b.accountId=?
                   AND b.cooperativeId=p.cooperativeId AND b.postId=p.id");
+        if gigs {
+            sql.push(" AND p.topic='Gigs' AND p.parentId IS NULL AND p.authorId<>b.accountId");
+            if view == Some("appliedGigs") {
+                sql.push(" AND b.gigApplied=1");
+            } else if view == Some("openGigs") {
+                sql.push(" AND b.gigApplied=0 AND p.listingClosedAt IS NULL");
+            }
+        }
         if view == Some("reviewCards") {
             sql.push(" AND b.needsReview=1");
         }
@@ -282,7 +295,12 @@ async fn posts(
             if let Some(at) = row.try_get::<Option<String>, _>("listing_closed")? {
                 item["listingClosedAt"] = json!(at);
             }
-            item["saved"] = json!(row.try_get::<Option<String>, _>(8)?.is_some());
+            if gigs {
+                item["saved"] = json!(true);
+                item["gigApplied"] = json!(row.try_get::<bool, _>("gig_applied")?);
+            } else {
+                item["saved"] = json!(row.try_get::<Option<String>, _>(8)?.is_some());
+            }
         } else {
             item["state"] = json!(s(7));
             item["reason"] = json!(row.try_get::<Option<String>, _>(8)?);

@@ -28,23 +28,27 @@ test("recovery rejects wrong accounts or offsetting errors even with the right c
 });
 test("a restore must preserve mark ownership and unread event state", () => {
   const marks = [
-    ["learner-a", "card", "0", "1"],
-    ["learner-a", "event", "2", "0"],
-    ["learner-b", "card", "0", "0"],
+    ["learner-a", "card", "0", "1", "0"],
+    ["learner-a", "event", "2", "0", "0"],
+    ["learner-a", "gig", "0", "0", "1"],
+    ["learner-b", "card", "0", "0", "0"],
   ];
   checkBookmarks(marks, true);
   expect(() => checkBookmarks(marks, false)).toThrow();
+  marks[2][4] = "0";
+  expect(() => checkBookmarks(marks, true)).toThrow();
   marks[0][3] = "0";
   checkBookmarks(marks, false);
-  marks[2][3] = "1";
+  marks[3][3] = "1";
   expect(() => checkBookmarks(marks, true)).toThrow();
-  marks[2][3] = "0";
+  marks[3][3] = "0";
   marks[1][2] = "3";
   expect(() => checkBookmarks(marks, false)).toThrow();
 });
 
 test("recovered learner views reject swapped marks, missing updates and answer disclosure", () => {
   const a = {
+    appliedGigs: [{ id: "gig", gigApplied: true, saved: true }],
     savedCards: [{ id: "card", needsReview: true }],
     reviewCards: [{ id: "card", needsReview: true }],
     eventUpdates: [{ id: "event", eventRevision: 3 }],
@@ -52,6 +56,7 @@ test("recovered learner views reject swapped marks, missing updates and answer d
     unreadReplies: [],
   };
   const b = {
+    appliedGigs: [],
     savedCards: [{ id: "card", needsReview: false }],
     reviewCards: [],
     eventUpdates: [],
@@ -60,8 +65,11 @@ test("recovered learner views reject swapped marks, missing updates and answer d
   };
   checkLearnerViews(a, "learner-a");
   checkLearnerViews(b, "learner-b");
+  expect(() => checkLearnerViews({ ...b, appliedGigs: a.appliedGigs }, "learner-b")).toThrow();
   for (const change of [
     b,
+    { appliedGigs: [] },
+    { appliedGigs: [{ ...a.appliedGigs[0], gigApplied: false }] },
     { reviewCards: [] },
     { savedCards: b.savedCards },
     { eventUpdates: [] },

@@ -762,6 +762,7 @@ model CampusReplyRead {
 }
 
 model CampusBookmark {
+  gigApplied Boolean @default(false)
   needsReview Boolean @default(false)
   seenEventRevision Int @default(0)
   accountId     String     @db.Char(36)

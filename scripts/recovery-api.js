@@ -25,7 +25,14 @@ async function login(server, username, password) {
 
 async function views(server, cookie) {
   const result = {};
-  for (const name of ["savedCards", "reviewCards", "eventUpdates", "replies", "unreadReplies"]) {
+  for (const name of [
+    "appliedGigs",
+    "savedCards",
+    "reviewCards",
+    "eventUpdates",
+    "replies",
+    "unreadReplies",
+  ]) {
     const { body } = await request(server)
       .get(`${board}?view=${name}`)
       .set("Cookie", cookie)

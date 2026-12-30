@@ -201,10 +201,13 @@ test("verified mode requires trusted campus verification, revokes sessions and f
     const legacy = await post(owner);
     await unverified.get().expect(403);
     await unverified.get("?view=saved").expect(403);
+    await unverified.get("?view=openGigs").expect(403);
+    await unverified.send({ action: "markApplied", id: legacy }).expect(403);
     await unverified.get("?view=replies").expect(403);
     const mixed = await actor(["BUYER", "STAFF"], strict);
     await mixed.get("?view=replies").expect(403);
     await mixed.get("?view=unreadReplies").expect(403);
+    await mixed.get("?view=appliedGigs").expect(403);
     await unverified.send({ action: "readReply", id: legacy }).expect(403);
     await unverified.get("?view=mine").expect(403);
     await mixed.get("?view=mine&topic=Gigs").expect(403);
@@ -380,7 +383,19 @@ test("saved posts page without duplicates and clearing one account leaves anothe
   const last = await items(reader, query + "&cursor=" + first.next);
   expect(last).toHaveLength(2);
   expect(new Set([...first.items, ...last].map((p) => p.id))).toEqual(new Set(ids));
+  const open = "?view=openGigs";
+  const gigs = (await reader.get(open).expect(200)).body;
+  expect(gigs.next).toBe(first.next);
+  expect((await items(reader, open + "&cursor=" + gigs.next)).map((p) => p.id)).toEqual(
+    last.map((p) => p.id),
+  );
+  await reader.send({ action: "markApplied", id: last[1].id }).expect(200);
+  expect(await items(reader, "?view=appliedGigs")).toEqual([
+    expect.objectContaining({ id: last[1].id }),
+  ]);
+  expect(await items(reader, open + "&cursor=" + gigs.next)).toHaveLength(1);
   await reader.send({ action: "clearSaved" }).expect(200);
+  expect(await items(reader, "?view=appliedGigs")).toEqual([]);
   expect(await items(reader, query)).toEqual([]);
   expect(await items(peer, query)).toHaveLength(1);
   await peer.send({ action: "unsave", id: ids[0] }).expect(200);
@@ -1253,4 +1268,75 @@ test("review practice filters by course and marker before paging and rechecks on
   expect([first.next, last.items[0].id].sort()).toEqual([ids[0], ids[2]].sort());
   await learner.send({ action: "clearSaved" }).expect(200);
   expect(await items(learner, "?view=reviewCards")).toEqual([]);
+});
+
+test("gig marks are private to a buyer and follow bookmark and moderation rules", async () => {
+  const owner = await actor(),
+    reader = await actor(),
+    second = await session(reader.account),
+    peer = await actor(),
+    staff = await actor(["STAFF"]);
+  const id = await post(owner, { ...publish("Weekend tutor"), topic: "Gigs" });
+  const reply = await post(peer, { action: "reply", parentId: id, message: "How many hours?" });
+  const study = await post(owner);
+  const mark = { action: "markApplied", id },
+    undo = { action: "unmarkApplied", id },
+    save = { action: "save", id };
+  const all = "?view=savedGigs",
+    applied = "?view=appliedGigs",
+    open = "?view=openGigs";
+  for (const view of [all, applied, open]) {
+    await staff.get(view).expect(403);
+    for (const extra of ["&topic=Gigs", "&course=CSC101", "&thread=" + id, "&view=saved"])
+      await reader.get(view + extra).expect(400);
+  }
+  await staff.send(mark).expect(403);
+  await reader.send({ ...mark, accountId: peer.account.id }).expect(400);
+  await reader.send(mark).expect(404);
+  await owner.send(save).expect(200);
+  await owner.send(mark).expect(404);
+  expect(await items(owner, all)).toEqual([]);
+  for (const target of [reply, study]) {
+    await reader.send({ ...save, id: target }).expect(200);
+    await reader.send({ ...mark, id: target }).expect(404);
+  }
+  expect(await items(reader, all)).toEqual([]);
+  await peer.send(save).expect(200);
+  await reader.send(save).expect(200);
+  const command = { ...mark, key: uuid() };
+  expect(await outcomes(reader.send(command), second.send(command))).toEqual([200, 200]);
+  await reader.send(save).expect(200);
+  expect(await items(second, applied)).toEqual([
+    expect.objectContaining({ id, saved: true, gigApplied: true }),
+  ]);
+  expect(await items(reader, open)).toEqual([]);
+  expect(await items(peer, open)).toEqual([expect.objectContaining({ id, gigApplied: false })]);
+  for (const user of [reader, owner, peer, staff]) {
+    expect((await items(user, thread(id))).find((p) => p.id === id)).not.toHaveProperty(
+      "gigApplied",
+    );
+  }
+  expect((await items(reader, "?view=saved")).find((p) => p.id === id)).not.toHaveProperty(
+    "gigApplied",
+  );
+  await second.send(undo).expect(200);
+  await reader.send(command).expect(200);
+  expect(await items(reader, open)).toHaveLength(1);
+  await owner.send({ action: "closeListing", id }).expect(200);
+  expect(await items(reader, open)).toEqual([]);
+  await reader.send(mark).expect(200);
+  expect((await items(second, applied))[0].listingClosedAt).toBeTruthy();
+  await reader.send({ action: "unsave", id }).expect(200);
+  await second.send(save).expect(200);
+  expect((await items(reader, all))[0].gigApplied).toBe(false);
+  await reader.send(mark).expect(200);
+  const block = await post(reader, { action: "block", id });
+  expect(await items(second, applied)).toEqual([]);
+  await second.send(undo).expect(404);
+  await reader.send({ action: "unblock", id: block }).expect(200);
+  expect(await items(second, applied)).toHaveLength(1);
+  await peer.send(report(id)).expect(200);
+  await staff.send(decision("remove", id)).expect(200);
+  expect(await items(reader, all)).toEqual([]);
+  await reader.send(mark).expect(404);
 });

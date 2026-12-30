@@ -44,9 +44,10 @@ export function checkLedger(rows, fund) {
 export function checkBookmarks(rows, marked) {
   // Include an unread event and two learners saving the same study card.
   assert.deepEqual(rows, [
-    ["learner-a", "card", "0", marked ? "1" : "0"],
-    ["learner-a", "event", "2", "0"],
-    ["learner-b", "card", "0", "0"],
+    ["learner-a", "card", "0", marked ? "1" : "0", "0"],
+    ["learner-a", "event", "2", "0", "0"],
+    ["learner-a", "gig", "0", "0", marked ? "1" : "0"],
+    ["learner-b", "card", "0", "0", "0"],
   ]);
 }
 
@@ -56,6 +57,7 @@ export function checkLearnerViews(views, learner) {
   assert.ok(["learner-a", "learner-b"].includes(learner));
   const first = learner === "learner-a";
   const expected = {
+    appliedGigs: first ? ["gig"] : [],
     savedCards: ["card"],
     reviewCards: first ? ["card"] : [],
     eventUpdates: first ? ["event"] : [],
@@ -77,6 +79,8 @@ export function checkLearnerViews(views, learner) {
       } else {
         assert.ok(!("needsReview" in item));
       }
+      if (name === "appliedGigs") assert.ok(item.gigApplied === true && item.saved === true);
+      else assert.ok(!("gigApplied" in item));
       if (name === "replies") assert.ok(item.replyRead === true && item.parentId === "event");
       else assert.ok(!("replyRead" in item));
       if (name === "eventUpdates") assert.ok(item.eventRevision === 3);
