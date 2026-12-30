@@ -26,6 +26,8 @@ async function login(server, username, password) {
 async function views(server, cookie) {
   const result = {};
   for (const name of [
+    "mentions",
+    "unreadMentions",
     "appliedGigs",
     "savedCards",
     "reviewCards",

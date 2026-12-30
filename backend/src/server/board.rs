@@ -111,7 +111,7 @@ pub(super) fn parse(b: &V) -> Result<shop::Parsed> {
             "BUYER"
         }
         "withdraw" | "block" | "unblock" | "save" | "unsave" | "closeListing"
-        | "markApplied" | "unmarkApplied"
+        | "markApplied" | "unmarkApplied" | "readMention" | "unreadMention"
         | "markCard" | "unmarkCard" | "readReply" | "unreadReply" => {
             fields(b, &["action", "key", "id"])?;
             "BUYER"
@@ -228,11 +228,12 @@ pub(super) async fn save(db: &mut Db, cmd: &shop::Command<'_>, b: &V, verified: 
             .bind(b["courseCode"].as_str())
             .bind(start.as_deref())
             .bind(start.as_deref())
-            .execute(db)
+            .execute(&mut *db)
             .await?;
         if inserted.rows_affected() != 1 {
             return Err(err(400, "INVALID_EVENT_TIME"));
         }
+        mentions::index(db, &post, text(b, "message")?, verified).await?;
         return Ok(json!({"id":post}));
     }
     if action == "clearSaved" {
@@ -297,6 +298,9 @@ pub(super) async fn save(db: &mut Db, cmd: &shop::Command<'_>, b: &V, verified: 
             if result.rows_affected() != 1 {
                 return Err(conflict("EVENT_NOT_EDITABLE"));
             }
+        }
+        "readMention" | "unreadMention" => {
+            mentions::mark(db, actor, post, verified, action == "readMention").await?;
         }
         "readReply" | "unreadReply" => {
             // Only the discussion starter can manage an incoming reply.
@@ -513,6 +517,12 @@ async fn decide(db: &mut Db, actor: &str, post: &str, action: &str, b: &V) -> Re
         q("UPDATE CampusReport SET closedAt=UTC_TIMESTAMP(3) WHERE postId=? AND cooperativeId='campus' AND closedAt IS NULL")
             .bind(post).execute(&mut *db).await?;
     }
+    if outcome == "REMOVED" {
+        q("DELETE FROM CampusMention WHERE postId=? AND cooperativeId='campus'")
+            .bind(post)
+            .execute(&mut *db)
+            .await?;
+    }
     let reason = if action == "withdraw" {
         "Withdrawn by author"
     } else {
@@ -534,6 +544,7 @@ async fn decide(db: &mut Db, actor: &str, post: &str, action: &str, b: &V) -> Re
     Ok(())
 }
 
+mod mentions;
 mod views;
 pub(super) use views::list;
 #[cfg(test)]
@@ -553,7 +564,7 @@ mod tests {
 
     #[test]
     fn private_marks_take_only_the_post_id_from_the_buyer() {
-        for action in ["markApplied", "unmarkApplied", "markCard", "unmarkCard", "readReply", "unreadReply"] {
+        for action in ["readMention", "unreadMention", "markApplied", "unmarkApplied", "markCard", "unmarkCard", "readReply", "unreadReply"] {
             let mut b = json!({"action":action,"id":id()});
             assert!(matches!(parse(&b), Ok(("board", "BUYER", _))));
             b["accountId"] = json!(id());

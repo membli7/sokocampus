@@ -57,6 +57,8 @@ export function checkLearnerViews(views, learner) {
   assert.ok(["learner-a", "learner-b"].includes(learner));
   const first = learner === "learner-a";
   const expected = {
+    mentions: first ? ["gig"] : ["reply"],
+    unreadMentions: first ? [] : ["reply"],
     appliedGigs: first ? ["gig"] : [],
     savedCards: ["card"],
     reviewCards: first ? ["card"] : [],
@@ -79,6 +81,8 @@ export function checkLearnerViews(views, learner) {
       } else {
         assert.ok(!("needsReview" in item));
       }
+      if (name === "mentions" || name === "unreadMentions") assert.ok(item.mentionRead === first);
+      else assert.ok(!("mentionRead" in item));
       if (name === "appliedGigs") assert.ok(item.gigApplied === true && item.saved === true);
       else assert.ok(!("gigApplied" in item));
       if (name === "replies") assert.ok(item.replyRead === true && item.parentId === "event");

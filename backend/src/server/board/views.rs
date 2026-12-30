@@ -17,7 +17,7 @@ pub(in crate::server) async fn list(
             ("course", s) if course.is_none() => course = Some(course_code(s)?),
             ("topic", s) if topic.is_none() && valid_topic(s) => topic = Some(s),
             ("review", "1") if view.is_none() => view = Some("review"),
-            ("view", name @ ("audit" | "blocked" | "decisions" | "saved" | "savedUpcoming" | "upcoming" | "eventUpdates" | "savedCards" | "reviewCards" | "replies" | "unreadReplies" | "mine" | "savedGigs" | "appliedGigs" | "openGigs")) if view.is_none() => {
+            ("view", name @ ("audit" | "blocked" | "decisions" | "saved" | "savedUpcoming" | "upcoming" | "eventUpdates" | "savedCards" | "reviewCards" | "replies" | "unreadReplies" | "mentions" | "unreadMentions" | "mine" | "savedGigs" | "appliedGigs" | "openGigs")) if view.is_none() => {
                 view = Some(name)
             }
             ("thread", s) if thread.is_none() && s.len() == 36 && Uuid::parse_str(s).is_ok() => {
@@ -39,7 +39,7 @@ pub(in crate::server) async fn list(
     let staff = actor.has("STAFF");
     let personal = matches!(
         view,
-        Some("decisions" | "blocked" | "saved" | "savedUpcoming" | "eventUpdates" | "savedCards" | "reviewCards" | "replies" | "unreadReplies" | "mine" | "savedGigs" | "appliedGigs" | "openGigs")
+        Some("decisions" | "blocked" | "saved" | "savedUpcoming" | "eventUpdates" | "savedCards" | "reviewCards" | "replies" | "unreadReplies" | "mentions" | "unreadMentions" | "mine" | "savedGigs" | "appliedGigs" | "openGigs")
     );
     if (matches!(view, Some("review" | "audit")) && !staff) || (personal && !actor.has("BUYER")) {
         return Err(err(403, "DENIED"));
@@ -128,8 +128,9 @@ async fn posts(
     let gigs = matches!(view, Some("savedGigs" | "appliedGigs" | "openGigs"));
     let saved = matches!(view, Some("saved" | "savedUpcoming")) || updates || cards || gigs;
     let replies = matches!(view, Some("replies" | "unreadReplies"));
+    let mentions = matches!(view, Some("mentions" | "unreadMentions"));
     let mine = view == Some("mine");
-    let ordinary = mine || view.is_none() || saved || upcoming || replies;
+    let ordinary = mentions || mine || view.is_none() || saved || upcoming || replies;
     let detail = if cards {
         ", (SELECT bm.needsReview FROM CampusBookmark bm
            WHERE bm.accountId=? AND bm.cooperativeId=p.cooperativeId AND bm.postId=p.id) AS needs_review"
@@ -159,6 +160,10 @@ async fn posts(
     let mut sql=sqlx::QueryBuilder::new("SELECT p.id,p.topic,p.message,(SELECT username FROM Account WHERE id=p.authorId),p.authorId,
         DATE_FORMAT(p.createdAt,'%Y-%m-%dT%H:%i:%sZ'),p.parentId,p.state ");
     sql.push(detail);
+    if mentions {
+        sql.push(", (SELECT n.isRead FROM CampusMention n
+            WHERE n.accountId=? AND n.cooperativeId=p.cooperativeId AND n.postId=p.id) AS mention_read");
+    }
     if replies {
         // AUDIENCE verifies the original post and both memberships before any
         // preview is returned. Never use the private staff decision projection.
@@ -200,8 +205,15 @@ async fn posts(
             AND (? IS NULL OR (p.createdAt,p.id)<(SELECT createdAt,id FROM CampusPost
               WHERE cooperativeId='campus' AND id=?))
             ORDER BY p.createdAt DESC,p.id DESC LIMIT 2");
-    } else if mine || replies {
-        if mine {
+    } else if mine || replies || mentions {
+        if mentions {
+            sql.push(" AND EXISTS (SELECT 1 FROM CampusMention n
+                WHERE n.accountId=? AND n.cooperativeId=p.cooperativeId AND n.postId=p.id");
+            if view == Some("unreadMentions") {
+                sql.push(" AND n.isRead=0");
+            }
+            sql.push(")");
+        } else if mine {
             // Include visible replies and closed listings so authors can still withdraw them.
             sql.push(" AND p.authorId=?");
             if topic.is_some() {
@@ -238,7 +250,9 @@ async fn posts(
         Some("review") => sql.build(),
         Some("decisions") => sql.build().bind(actor),
         _ => {
-            let feed = sql.build().bind(actor).bind(verified).bind(actor).bind(actor);
+            let feed = sql.build().bind(actor);
+            let feed = if mentions { feed.bind(actor) } else { feed };
+            let feed = feed.bind(verified).bind(actor).bind(actor);
             if saved { feed.bind(actor) } else { feed }
         }
     };
@@ -246,7 +260,7 @@ async fn posts(
     let query = if mine { query.bind(actor) } else { query };
     let query = if cards {
         query.bind(thread).bind(thread).bind(cursor).bind(cursor)
-    } else if replies {
+    } else if replies || mentions {
         query.bind(actor).bind(cursor).bind(cursor)
     } else if let Some(name) = topic {
         query.bind(name).bind(cursor).bind(cursor)
@@ -268,6 +282,9 @@ async fn posts(
         let s = |i: usize| row.get::<String, _>(i);
         let parent: Option<String> = row.try_get(6)?;
         let mut item = json!({"parentId":parent,"id":s(0),"topic":s(1),"message":s(2),"author":s(3),"mine":s(4)==actor,"createdAt":s(5)});
+        if mentions {
+            item["mentionRead"] = json!(row.try_get::<bool, _>("mention_read")?);
+        }
         if replies {
             item["replyRead"] = json!(row.try_get::<Option<String>, _>("read_marker")?.is_some());
             item["rootPreview"] = json!(row.try_get::<String, _>("root_preview")?);

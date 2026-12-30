@@ -207,6 +207,9 @@ test("verified mode requires trusted campus verification, revokes sessions and f
     const mixed = await actor(["BUYER", "STAFF"], strict);
     await mixed.get("?view=replies").expect(403);
     await mixed.get("?view=unreadReplies").expect(403);
+    await mixed.get("?view=mentions").expect(403);
+    await unverified.get("?view=unreadMentions").expect(403);
+    await unverified.send({ action: "readMention", id: legacy }).expect(403);
     await mixed.get("?view=appliedGigs").expect(403);
     await mixed.get("?view=savedUpcoming").expect(403);
     await unverified.get("?view=savedUpcoming").expect(403);
@@ -232,9 +235,16 @@ test("verified mode requires trusted campus verification, revokes sessions and f
     await student.send(report(legacy)).expect(404);
     await student.send({ action: "save", id: legacy }).expect(404);
     await student.send({ action: "reply", parentId: legacy, message: "Hi" }).expect(404);
-    const id = await post(student);
+    const id = await post(student, publish("@" + owner.account.username + " study group"));
+    expect(await database.campusMention.count({ where: { postId: id } })).toBe(0);
     expect(await items(student, thread(id))).toHaveLength(1);
-    await post(owner, { action: "reply", parentId: id, message: "Unverified response" });
+    const hidden = await post(owner, {
+      action: "reply",
+      parentId: id,
+      message: "@" + student.account.username + " Unverified response",
+    });
+    expect(await items(student, "?view=mentions")).toEqual([]);
+    await student.send({ action: "readMention", id: hidden }).expect(404);
     expect(await items(student, "?view=replies")).toEqual([]);
     await manage("registrar", "unverify-board", student.account.username);
     await student.get().expect(401);
@@ -1416,4 +1426,130 @@ test("saved schedule follows the buyer across sessions without clearing event ch
     data: { eventAt: new Date("2020-01-01T08:00:00Z") },
   });
   expect(await ids(peer)).toEqual([]);
+});
+
+test("mentions resolve once, keep independent private marks and respect blocks and moderation", async () => {
+  const owner = await actor(),
+    phone = await session(owner.account),
+    author = await actor(),
+    peer = await actor(),
+    other = await actor(),
+    staff = await actor(["STAFF"]);
+  const tag = "@" + owner.account.username;
+  const all = "?view=mentions",
+    unread = "?view=unreadMentions";
+  const ids = async (who, view = all) => (await items(who, view)).map((p) => p.id);
+  const root = await post(owner, publish("Seminar " + tag));
+  const message =
+    "Thanks (" +
+    tag.toUpperCase() +
+    "), " +
+    tag +
+    " @" +
+    peer.account.username +
+    " @" +
+    staff.account.username;
+  const body = { action: "reply", parentId: root, message, key: uuid() };
+  const id = await post(author, body);
+  expect((await author.send(body).expect(200)).body).toEqual({ id });
+  await post(author, publish("mail" + tag + " " + tag + "-long " + tag + ".edu"));
+  await post(author, { ...publish("Revision question"), cardAnswer: tag });
+  expect(await database.campusMention.count({ where: { postId: id } })).toBe(2);
+  const mark = { action: "readMention", id, key: uuid() },
+    undo = { action: "unreadMention", id };
+  await staff.get(all).expect(403);
+  await staff.send(mark).expect(403);
+  for (const arg of [
+    "accountId=" + peer.account.id,
+    "topic=Study",
+    "course=CSC101",
+    "thread=" + root,
+    "view=mine",
+  ]) {
+    await owner.get(unread + "&" + arg).expect(400);
+  }
+  await owner.send({ ...mark, accountId: peer.account.id }).expect(400);
+  await other.send(mark).expect(404);
+  await author.send(mark).expect(404);
+  expect(await ids(author)).toEqual([]);
+  expect(await ids(owner, unread)).toEqual([id]);
+  expect(await outcomes(owner.send(mark), phone.send(mark))).toEqual([200, 200]);
+  await phone.send({ ...mark, key: uuid() }).expect(200);
+  expect(await ids(phone, unread)).toEqual([]);
+  expect(await items(phone, all)).toEqual([expect.objectContaining({ id, mentionRead: true })]);
+  expect(await ids(peer, unread)).toEqual([id]);
+  expect(await ids(owner, "?view=unreadReplies")).toEqual([id]);
+  for (const user of [owner, peer, author, staff]) {
+    const row = (await items(user, thread(root))).find((p) => p.id === id);
+    expect(row).not.toHaveProperty("mentionRead");
+  }
+  await owner.send(undo).expect(200);
+  await phone.send(mark).expect(200);
+  expect(await ids(phone, unread)).toEqual([id]);
+  const block = await post(owner, { action: "block", id });
+  expect(await ids(phone)).toEqual([]);
+  await phone.send({ ...mark, key: uuid() }).expect(404);
+  await post(author, publish(tag + " while blocked"));
+  await owner.send({ action: "unblock", id: block }).expect(200);
+  expect(await ids(owner)).toEqual([id]);
+  const rootBlock = await post(peer, { action: "block", id: root });
+  expect(await ids(peer)).toEqual([]);
+  await peer.send(undo).expect(404);
+  await peer.send({ action: "unblock", id: rootBlock }).expect(200);
+  await other.send(report(id)).expect(200);
+  await staff.send(decision("remove", id)).expect(200);
+  expect(await ids(phone)).toEqual([]);
+  await peer.send(undo).expect(404);
+  await author.send({ action: "withdraw", id }).expect(200);
+  expect(await database.campusMention.count({ where: { postId: id } })).toBe(0);
+});
+
+test("mention pagination keeps exact recipients and filters unread before the page limit", async () => {
+  const reader = await actor(),
+    author = await actor(),
+    peer = await actor();
+  const ids = Array.from({ length: 23 }, uuid).sort().reverse();
+  await database.campusPost.createMany({
+    data: ids.map((id, i) => ({
+      id,
+      authorId: author.account.id,
+      cooperativeId: "campus",
+      message: "@" + (i ? reader : peer).account.username,
+      topic: "Study",
+      createdAt: new Date("2026-12-01T08:00:00Z"),
+    })),
+  });
+  await database.campusMention.createMany({
+    data: ids.map((postId, i) => ({
+      postId,
+      accountId: (i ? reader : peer).account.id,
+      cooperativeId: "campus",
+      isRead: i <= 21,
+    })),
+  });
+  const page = (await reader.get("?view=mentions").expect(200)).body;
+  expect(page.items.map((p) => p.id)).toEqual(ids.slice(1, 21));
+  expect(page.next).toBe(ids[20]);
+  expect((await items(reader, "?view=mentions&cursor=" + page.next)).map((p) => p.id)).toEqual(
+    ids.slice(21),
+  );
+  expect(await items(reader, "?view=unreadMentions")).toEqual([
+    expect.objectContaining({ id: ids[22], mentionRead: false }),
+  ]);
+});
+
+test("a new owner of an old username does not inherit earlier mentions", async () => {
+  const original = await actor(),
+    author = await actor(),
+    other = await actor();
+  const name = original.account.username;
+  const id = await post(author, publish("@" + name + " study group"));
+  expect(await items(original, "?view=mentions")).toEqual([expect.objectContaining({ id })]);
+  await database.account.update({
+    where: { id: original.account.id },
+    data: { username: "changed-" + token().slice(0, 12) },
+  });
+  await database.account.update({ where: { id: other.account.id }, data: { username: name } });
+  expect(await items(other, "?view=mentions")).toEqual([]);
+  await other.send({ action: "readMention", id }).expect(404);
 });

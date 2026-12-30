@@ -48,6 +48,8 @@ test("a restore must preserve mark ownership and unread event state", () => {
 
 test("recovered learner views reject swapped marks, missing updates and answer disclosure", () => {
   const a = {
+    mentions: [{ id: "gig", mentionRead: true }],
+    unreadMentions: [],
     appliedGigs: [{ id: "gig", gigApplied: true, saved: true }],
     savedCards: [{ id: "card", needsReview: true }],
     reviewCards: [{ id: "card", needsReview: true }],
@@ -56,6 +58,8 @@ test("recovered learner views reject swapped marks, missing updates and answer d
     unreadReplies: [],
   };
   const b = {
+    mentions: [{ id: "reply", mentionRead: false }],
+    unreadMentions: [{ id: "reply", mentionRead: false }],
     appliedGigs: [],
     savedCards: [{ id: "card", needsReview: false }],
     reviewCards: [],
@@ -68,6 +72,10 @@ test("recovered learner views reject swapped marks, missing updates and answer d
   expect(() => checkLearnerViews({ ...b, appliedGigs: a.appliedGigs }, "learner-b")).toThrow();
   for (const change of [
     b,
+    { mentions: b.mentions },
+    { mentions: [{ id: "gig", mentionRead: false }] },
+    { unreadMentions: a.mentions },
+    { appliedGigs: [{ ...a.appliedGigs[0], mentionRead: true }] },
     { appliedGigs: [] },
     { appliedGigs: [{ ...a.appliedGigs[0], gigApplied: false }] },
     { reviewCards: [] },
@@ -78,6 +86,7 @@ test("recovered learner views reject swapped marks, missing updates and answer d
     { eventUpdates: [{ ...a.eventUpdates[0], replyRead: false }] },
   ])
     expect(() => checkLearnerViews({ ...a, ...change }, "learner-a")).toThrow();
+  expect(() => checkLearnerViews({ ...b, unreadMentions: [] }, "learner-b")).toThrow();
   expect(() => checkLearnerViews({ ...b, unreadReplies: b.replies }, "learner-b")).toThrow();
   expect(() =>
     checkLearnerViews({ ...b, replies: [{ ...b.replies[0], replyRead: false }] }, "learner-b"),

@@ -11,7 +11,25 @@ const gigViews = {
   openGigs: "Open · not applied",
   appliedGigs: "Applied",
 };
+const replyInbox = {
+  all: "replies",
+  unread: "unreadReplies",
+  label: "Reply",
+  field: "replyRead",
+  mark: "readReply",
+  undo: "unreadReply",
+};
+const mentionInbox = {
+  all: "mentions",
+  unread: "unreadMentions",
+  label: "Mention",
+  field: "mentionRead",
+  mark: "readMention",
+  undo: "unreadMention",
+};
 const titles = {
+  mentions: "My mentions",
+  unreadMentions: "My mentions",
   upcoming: "Upcoming events",
   savedUpcoming: "Upcoming events",
   saved: "Saved posts",
@@ -64,12 +82,14 @@ export function Board({ user, onPlan, tasks, initialThread = null }) {
   const upcoming = view === "upcoming" || savedSchedule;
   const course = category === "Study" ? studyCourse : upcoming ? upcomingCourse : "";
   const updates = view === "eventUpdates";
-  const unread = view === "unreadReplies";
-  const replies = view === "replies" || unread;
+  const mentions = view === "mentions" || view === "unreadMentions";
+  const replies = view === "replies" || view === "unreadReplies";
+  const inbox = mentions ? mentionInbox : replies ? replyInbox : null;
+  const unread = view === inbox?.unread;
   const gigs = Object.hasOwn(gigViews, view);
   const mine = view === "mine";
   const feedTopic = mine ? ownTopic : category;
-  const publicPosts = mine || gigs || replies || !view || view === "saved" || upcoming || updates;
+  const publicPosts = mine || gigs || inbox || !view || view === "saved" || upcoming || updates;
   useEffect(() => {
     if (!buyer && !staff) return;
     const { cursor } = request;
@@ -136,7 +156,7 @@ export function Board({ user, onPlan, tasks, initialThread = null }) {
   function navigate(root, destination = "") {
     if (hasDraft && !confirm("Discard your current draft?")) return;
     clearDraft();
-    setReturnView(root && (replies || mine || gigs || upcoming) ? view : "");
+    setReturnView(root && (inbox || mine || gigs || upcoming) ? view : "");
     if (destination === "savedUpcoming" && view === "saved") setUpcomingCourse("");
     if (destination === "mine" && !thread) setOwnTopic("");
     setThread(root);
@@ -211,7 +231,7 @@ export function Board({ user, onPlan, tasks, initialThread = null }) {
         signal: AbortSignal.timeout(10000),
       });
       if (!data) {
-        if ((replies || gigs || savedSchedule) && [401, 403, 404].includes(response.status)) {
+        if ((inbox || gigs || savedSchedule) && [401, 403, 404].includes(response.status)) {
           setPosts([]);
           setNext(null);
           restrict(error?.code === "BOARD_VERIFICATION_REQUIRED");
@@ -250,14 +270,14 @@ export function Board({ user, onPlan, tasks, initialThread = null }) {
         }
         return;
       }
-      if (action === "readReply" || action === "unreadReply") {
-        const read = action === "readReply";
-        note(read ? "Reply marked as read." : "Reply marked as unread.");
+      if (inbox && (action === inbox.mark || action === inbox.undo)) {
+        const read = action === inbox.mark;
+        note(inbox.label + (read ? " marked as read." : " marked as unread."));
         if (unread) {
           heading.current?.focus();
           reload();
         } else {
-          setPosts((old) => old.map((p) => (p.id === id ? { ...p, replyRead: read } : p)));
+          setPosts((old) => old.map((p) => (p.id === id ? { ...p, [inbox.field]: read } : p)));
         }
         return;
       }
@@ -347,6 +367,10 @@ export function Board({ user, onPlan, tasks, initialThread = null }) {
     if (category) return "No active posts in " + category + ".";
     if (thread) return "This discussion is no longer available.";
     if (updates) return "No unread changes. Save a scheduled post to follow it here.";
+    if (mentions)
+      return unread
+        ? "No unread mentions. Untick Unread only to see all mentions."
+        : "No visible mentions yet. Refresh to check again.";
     if (unread) return "No unread replies. Untick Unread only to see all replies.";
     if (replies) return "No visible replies yet. Refresh to check again.";
     if (savedSchedule)
@@ -392,7 +416,9 @@ export function Board({ user, onPlan, tasks, initialThread = null }) {
                 ? "Back to gig tracker"
                 : returnView === "mine"
                   ? "Back to my posts"
-                  : "Back to replies"}
+                  : returnView === "mentions" || returnView === "unreadMentions"
+                    ? "Back to mentions"
+                    : "Back to replies"}
           </button>
         )}
         {(thread || view) && (
@@ -424,6 +450,9 @@ export function Board({ user, onPlan, tasks, initialThread = null }) {
                 </button>
                 <button type="button" disabled={busy} onClick={() => navigate(null, "replies")}>
                   Replies to my posts
+                </button>
+                <button type="button" disabled={busy} onClick={() => navigate(null, "mentions")}>
+                  My mentions
                 </button>
                 <button type="button" disabled={busy} onClick={() => navigate(null, "saved")}>
                   Saved posts
@@ -722,20 +751,21 @@ export function Board({ user, onPlan, tasks, initialThread = null }) {
           </small>
         </div>
       )}
-      {replies && !restricted && (
+      {inbox && !restricted && (
         <>
           <small className="topicHint">
-            Replies are public on the board. Only you can see which ones you mark as read. Opening a
-            discussion keeps your marks unchanged.
+            {mentions
+              ? "New public posts and replies that tag @" +
+                user.username +
+                ". Only you see your read marks. For older posts, search the board."
+              : "Replies are public on the board. Only you can see which ones you mark as read. Opening a discussion keeps your marks unchanged."}
           </small>
           <label className="check">
             <input
               type="checkbox"
               checked={unread}
               disabled={busy}
-              onChange={(event) =>
-                navigate(null, event.target.checked ? "unreadReplies" : "replies")
-              }
+              onChange={(event) => navigate(null, event.target.checked ? inbox.unread : inbox.all)}
             />
             Unread only
           </label>
@@ -774,20 +804,13 @@ export function Board({ user, onPlan, tasks, initialThread = null }) {
           Refresh
         </button>
       </div>
-      {buyer && !view && !category && !restricted && (
-        <button
-          type="button"
-          onClick={() => filter(search === "@" + user.username ? "" : "@" + user.username)}
-        >
-          {search === "@" + user.username ? "Show all loaded posts" : "My mentions in loaded posts"}
-        </button>
-      )}
       <output>
         {busy
           ? "Updating…"
           : status ||
             (upcoming && matches.length ? "Events shown · " + matches.length : "") ||
             (mine && matches.length ? "Your posts and replies · " + matches.length : "") ||
+            (mentions && matches.length ? "Mentions shown · " + matches.length : "") ||
             (replies && matches.length ? "Replies shown · " + matches.length : "") ||
             (category && matches.length ? category + " · " + matches.length + " loaded" : "")}
       </output>
@@ -802,7 +825,7 @@ export function Board({ user, onPlan, tasks, initialThread = null }) {
               "Marked as applied. Nothing was sent.",
               "Removed from saved posts.",
             ].includes(status)) ||
-          (unread && status === "Reply marked as read.")) && <p>{emptyMessage()}</p>}
+          (unread && status === inbox.label + " marked as read.")) && <p>{emptyMessage()}</p>}
       {matches.map((p) =>
         view === "audit" ? (
           <AuditEvent event={p} key={p.id} />
@@ -819,7 +842,7 @@ export function Board({ user, onPlan, tasks, initialThread = null }) {
           <article key={p.id}>
             <small>
               {gigs && p.gigApplied && <strong className="courseTag">Applied</strong>}
-              {replies && p.replyRead === false && <strong className="courseTag">Unread</strong>}
+              {inbox && p[inbox.field] === false && <strong className="courseTag">Unread</strong>}
               {p.courseCode && <strong className="courseTag">{p.courseCode}</strong>}
               {p.parentId ? "Reply · " : thread ? "Original post · " : ""}
               {p.topic} · @{p.author}
@@ -901,13 +924,13 @@ export function Board({ user, onPlan, tasks, initialThread = null }) {
                   {p.gigApplied ? "Undo applied mark" : "Mark as applied"}
                 </button>
               )}
-              {buyer && replies && typeof p.replyRead === "boolean" && (
+              {buyer && inbox && typeof p[inbox.field] === "boolean" && (
                 <button
                   type="button"
                   aria-disabled={busy}
-                  onClick={() => send(p.replyRead ? "unreadReply" : "readReply", p.id)}
+                  onClick={() => send(p[inbox.field] ? inbox.undo : inbox.mark, p.id)}
                 >
-                  {p.replyRead ? "Mark as unread" : "Mark as read"}
+                  {p[inbox.field] ? "Mark as unread" : "Mark as read"}
                 </button>
               )}
               {buyer && updates && (
