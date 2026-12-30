@@ -187,7 +187,7 @@ export default function Hub() {
       approve([next], original) && save({ tasks: tasks.map((t) => (t === original ? next : t)) })
     );
   }
-  const upcoming = agenda(tasks).find((t) => !t.done);
+  const upcoming = tab === "planner" && agenda(tasks).find((t) => !t.done);
   return (
     <SessionBoundary user={user}>
       <Header
@@ -236,6 +236,7 @@ export default function Hub() {
               <Board
                 key={user?.username}
                 initialThread={discussion}
+                tasks={tasks}
                 user={user}
                 onPlan={(v, time, id) => {
                   setSource(id ? { id, time } : null);

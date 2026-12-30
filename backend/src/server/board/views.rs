@@ -17,7 +17,7 @@ pub(in crate::server) async fn list(
             ("course", s) if course.is_none() => course = Some(course_code(s)?),
             ("topic", s) if topic.is_none() && valid_topic(s) => topic = Some(s),
             ("review", "1") if view.is_none() => view = Some("review"),
-            ("view", name @ ("audit" | "blocked" | "decisions" | "saved" | "upcoming" | "eventUpdates" | "savedCards" | "reviewCards" | "replies" | "unreadReplies" | "mine" | "savedGigs" | "appliedGigs" | "openGigs")) if view.is_none() => {
+            ("view", name @ ("audit" | "blocked" | "decisions" | "saved" | "savedUpcoming" | "upcoming" | "eventUpdates" | "savedCards" | "reviewCards" | "replies" | "unreadReplies" | "mine" | "savedGigs" | "appliedGigs" | "openGigs")) if view.is_none() => {
                 view = Some(name)
             }
             ("thread", s) if thread.is_none() && s.len() == 36 && Uuid::parse_str(s).is_ok() => {
@@ -33,13 +33,13 @@ pub(in crate::server) async fn list(
         return Err(invalid());
     }
     let study = view.is_none() && topic == Some("Study");
-    if course.is_some() && !study && !cards && view != Some("upcoming") {
+    if course.is_some() && !study && !cards && !matches!(view, Some("upcoming" | "savedUpcoming")) {
         return Err(invalid());
     }
     let staff = actor.has("STAFF");
     let personal = matches!(
         view,
-        Some("decisions" | "blocked" | "saved" | "eventUpdates" | "savedCards" | "reviewCards" | "replies" | "unreadReplies" | "mine" | "savedGigs" | "appliedGigs" | "openGigs")
+        Some("decisions" | "blocked" | "saved" | "savedUpcoming" | "eventUpdates" | "savedCards" | "reviewCards" | "replies" | "unreadReplies" | "mine" | "savedGigs" | "appliedGigs" | "openGigs")
     );
     if (matches!(view, Some("review" | "audit")) && !staff) || (personal && !actor.has("BUYER")) {
         return Err(err(403, "DENIED"));
@@ -122,11 +122,11 @@ async fn posts(
         }
         _ => AUDIENCE,
     };
-    let upcoming = view == Some("upcoming");
+    let upcoming = matches!(view, Some("upcoming" | "savedUpcoming"));
     let updates = view == Some("eventUpdates");
     let cards = matches!(view, Some("savedCards" | "reviewCards"));
     let gigs = matches!(view, Some("savedGigs" | "appliedGigs" | "openGigs"));
-    let saved = view == Some("saved") || updates || cards || gigs;
+    let saved = matches!(view, Some("saved" | "savedUpcoming")) || updates || cards || gigs;
     let replies = matches!(view, Some("replies" | "unreadReplies"));
     let mine = view == Some("mine");
     let ordinary = mine || view.is_none() || saved || upcoming || replies;

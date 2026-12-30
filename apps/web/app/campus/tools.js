@@ -89,6 +89,26 @@ export function plannerConflict(tasks, entries, original) {
   });
 }
 
+// Only compare the advertised start. Board events have no published duration.
+// Return flags only, so the board never needs to render personal task details.
+export function eventPlan(tasks, event) {
+  const when = eventEAT(event.eventAt);
+  const start = span({ when });
+  let linked = false,
+    changed = false,
+    conflict = false;
+  for (const task of tasks) {
+    if (task.done) continue;
+    if (task.eventId === event.id) {
+      linked = true;
+      if (task.when !== when) changed = true;
+    } else if (overlaps(span(task), start)) {
+      conflict = true;
+    }
+  }
+  return { linked, changed, conflict };
+}
+
 export function pickupConflicts(tasks, pickup) {
   const window = { start: Date.parse(pickup.startsAt), end: Date.parse(pickup.endsAt) };
   if (!(window.start < window.end)) return [];

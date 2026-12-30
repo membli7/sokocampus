@@ -228,6 +228,7 @@
     background-size: 158px auto;
   }
 }
+.hub .scheduleHint,
 .hub article small {
   background: transparent;
 }
@@ -329,12 +330,14 @@
 .hub .plannerPickups output:empty {
   margin-top: -8px;
 }
+.hub .plannerLink,
 .hub .plannerPickups a {
   text-decoration: underline;
   display: inline-flex;
   align-items: center;
   min-height: 44px;
 }
+.hub .eventConflict,
 .hub .pickupOverlap {
   padding: 10px 14px;
   border-radius: 10px;

@@ -1,4 +1,5 @@
 import {
+  eventPlan,
   pickupConflicts,
   plannerTime,
   plannerConflict,
@@ -100,4 +101,25 @@ test("old entries and invalid durations do not create an hour-long booking", () 
     expect(plannerConflict([entry], [{ when: "2027-01-04T10:01" }])).toBeUndefined();
   }
   expect(plannerTime({ when: "2027-01-04T10:00", minutes: 1440 })).toContain("2027-01-05 · 10:00");
+});
+
+test("board starts compare privately across midnight, excluding completed work and class ends", () => {
+  const event = { id: "event", eventAt: "2030-01-03T21:30:00Z" };
+  const task = { when: "2030-01-03T23:30", title: "Private", minutes: 60 };
+  const clear = { linked: false, changed: false, conflict: false };
+  expect(eventPlan([task, { ...task, minutes: 90, done: true }], event)).toEqual(clear);
+  expect(eventPlan([{ ...task, minutes: 61 }], event)).toEqual({ ...clear, conflict: true });
+  expect(eventPlan([{ when: "2030-01-04T00:30" }], event)).toEqual({ ...clear, conflict: true });
+});
+test("linked sessions never clash with themselves and a move still checks unrelated work", () => {
+  const event = { id: "event", eventAt: "2030-01-03T08:00:00Z" };
+  const copy = { eventId: event.id, when: "2030-01-03T11:00", minutes: 90 };
+  expect(eventPlan([copy], event)).toEqual({ linked: true, changed: false, conflict: false });
+  const moved = { ...event, eventAt: "2030-01-03T08:30:00Z" };
+  expect(eventPlan([copy], moved)).toEqual({ linked: true, changed: true, conflict: false });
+  expect(eventPlan([copy, { ...copy, eventId: "other" }], moved)).toEqual({
+    linked: true,
+    changed: true,
+    conflict: true,
+  });
 });

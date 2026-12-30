@@ -310,6 +310,8 @@ Use a repeatable local baseline of 10 concurrent buyers making 100 reservation r
 
 **30 December 2026 · Campus opportunities.** [Run 52690381981](https://github.com/membli7/sokocampus/actions/runs/52690381981) passed 239 unique tests and fresh-server restore for the previous revision. Added a [private gig tracker](docs/student-hub.md#private-gig-tracker--30-december-2026), verified-mode access checks, pagination tests and applied gig recovery evidence. Check the new commit's workflow and exercise the tracker on installed phones before sign-off.
 
+**30 December 2026 · Saved event schedule.** [Run 52735449798](https://github.com/membli7/sokocampus/actions/runs/52735449798) passed 242 unique tests and restored 42 tables with the gig tracker. Added a [private upcoming schedule and local planner checks](docs/student-hub.md#saved-event-schedule--30-december-2026). Verify account switching, filtered pagination, reschedules and hidden events in the new workflow. Repeat on installed mobile browsers with a screen reader before sign-off.
+
 ### T09 — Reproducible handoff and BBIT evidence
 
 - [ ] After T08a and T08b, repeat setup from a clean checkout and update the README with tested commands, safe reset instructions, roles and a short A–E walkthrough. Prepare a concise project report and evaluation worksheet.

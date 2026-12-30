@@ -208,6 +208,8 @@ test("verified mode requires trusted campus verification, revokes sessions and f
     await mixed.get("?view=replies").expect(403);
     await mixed.get("?view=unreadReplies").expect(403);
     await mixed.get("?view=appliedGigs").expect(403);
+    await mixed.get("?view=savedUpcoming").expect(403);
+    await unverified.get("?view=savedUpcoming").expect(403);
     await unverified.send({ action: "readReply", id: legacy }).expect(403);
     await unverified.get("?view=mine").expect(403);
     await mixed.get("?view=mine&topic=Gigs").expect(403);
@@ -472,6 +474,19 @@ test("activities with equal start times paginate exactly once in stable order", 
     const second = await items(reader, query + "&cursor=" + first.next);
     expect([...first.items, ...second].map((p) => p.id).filter((id) => ids.includes(id))).toEqual(
       ids,
+    );
+    // Skip the first event to prove bookmark selection happens before LIMIT.
+    await database.campusBookmark.createMany({
+      data: ids
+        .slice(1)
+        .map((postId) => ({ accountId: reader.account.id, cooperativeId: "campus", postId })),
+    });
+    const schedule = "?view=savedUpcoming";
+    const page = (await reader.get(schedule).expect(200)).body;
+    expect(page.items.map((p) => p.id)).toEqual(ids.slice(1, 21));
+    expect(page.next).toBe(ids[20]);
+    expect((await items(reader, schedule + "&cursor=" + page.next)).map((p) => p.id)).toEqual(
+      ids.slice(21),
     );
   } finally {
     await database.campusPost.deleteMany({
@@ -1339,4 +1354,66 @@ test("gig marks are private to a buyer and follow bookmark and moderation rules"
   await staff.send(decision("remove", id)).expect(200);
   expect(await items(reader, all)).toEqual([]);
   await reader.send(mark).expect(404);
+});
+
+test("saved schedule follows the buyer across sessions without clearing event changes", async () => {
+  const host = await actor(),
+    reader = await actor(),
+    phone = await session(reader.account),
+    peer = await actor(),
+    staff = await actor(["STAFF"]);
+  const start = (m) =>
+    new Date((Math.floor(Date.now() / 60000) + m) * 60000).toISOString().replace(".000Z", "Z");
+  const early = await post(host, {
+    ...publish("Workshop"),
+    courseCode: "MAT201",
+    eventAt: start(60),
+  });
+  const late = await post(host, {
+    ...publish("Career fair"),
+    topic: "Events",
+    eventAt: start(120),
+  });
+  const plain = await post(host),
+    unsaved = await post(host, { ...publish("Club"), eventAt: start(45) });
+  const schedule = "?view=savedUpcoming",
+    changes = "?view=eventUpdates";
+  const ids = async (who = phone, query = schedule) => (await items(who, query)).map((p) => p.id);
+  await staff.get(schedule).expect(403);
+  for (const arg of [
+    "topic=Study",
+    "thread=" + early,
+    "view=saved",
+    "accountId=" + peer.account.id,
+  ]) {
+    await reader.get(schedule + "&" + arg).expect(400);
+  }
+  for (const id of [early, late, plain]) await reader.send({ action: "save", id }).expect(200);
+  await peer.send({ action: "save", id: unsaved }).expect(200);
+  expect(await ids(peer)).toEqual([unsaved]);
+  expect(await ids(host)).toEqual([]);
+  expect(await ids()).toEqual([early, late]);
+  expect(await items(reader, schedule + "&course=mat-201")).toEqual([
+    expect.objectContaining({ id: early, saved: true }),
+  ]);
+  await host
+    .send({ action: "reschedule", id: late, eventRevision: 0, eventAt: start(30) })
+    .expect(200);
+  expect(await ids()).toEqual([late, early]);
+  expect(await ids(reader, changes)).toEqual([late]);
+  await host.send({ action: "cancelEvent", id: late, eventRevision: 1 }).expect(200);
+  expect(await ids()).toEqual([early]);
+  expect(await ids(reader, changes)).toEqual([late]);
+  const block = await post(reader, { action: "block", id: early });
+  expect(await ids()).toEqual([]);
+  await reader.send({ action: "unblock", id: block }).expect(200);
+  expect(await ids()).toEqual([early]);
+  await peer.send(report(early)).expect(200);
+  await staff.send(decision("remove", early)).expect(200);
+  expect(await ids()).toEqual([]);
+  await database.campusPost.update({
+    where: { id: unsaved },
+    data: { eventAt: new Date("2020-01-01T08:00:00Z") },
+  });
+  expect(await ids(peer)).toEqual([]);
 });

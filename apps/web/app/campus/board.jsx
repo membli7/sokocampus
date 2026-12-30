@@ -3,7 +3,7 @@ import { useRef, useState, useEffect } from "react";
 import { api } from "@soko/client";
 import { Button } from "@soko/ui";
 import { SafetyActions, AuditEvent } from "./moderation";
-import { eventUTC, eventEAT } from "./tools";
+import { eventPlan, eventUTC, eventEAT } from "./tools";
 import { CourseField, CourseFilter, canonicalCourse } from "./course";
 import { EventControls } from "./event-controls";
 const gigViews = {
@@ -13,6 +13,7 @@ const gigViews = {
 };
 const titles = {
   upcoming: "Upcoming events",
+  savedUpcoming: "Upcoming events",
   saved: "Saved posts",
   replies: "Replies to my posts",
   unreadReplies: "Replies to my posts",
@@ -24,7 +25,7 @@ const titles = {
   decisions: "My decisions",
 };
 const topics = ["Study", "Events", "Gigs", "Exchange", "Lost & found"];
-export function Board({ user, onPlan, initialThread = null }) {
+export function Board({ user, onPlan, tasks, initialThread = null }) {
   const composer = useRef(null);
   const focusDraft = useRef(false);
   const heading = useRef(null);
@@ -59,15 +60,16 @@ export function Board({ user, onPlan, initialThread = null }) {
   const buyer = user?.roles?.includes("BUYER"),
     staff = user?.roles?.includes("STAFF");
   const category = thread || view ? "" : browse;
-  const course = category === "Study" ? studyCourse : view === "upcoming" ? upcomingCourse : "";
+  const savedSchedule = view === "savedUpcoming";
+  const upcoming = view === "upcoming" || savedSchedule;
+  const course = category === "Study" ? studyCourse : upcoming ? upcomingCourse : "";
   const updates = view === "eventUpdates";
   const unread = view === "unreadReplies";
   const replies = view === "replies" || unread;
   const gigs = Object.hasOwn(gigViews, view);
   const mine = view === "mine";
   const feedTopic = mine ? ownTopic : category;
-  const publicPosts =
-    mine || gigs || replies || !view || view === "saved" || view === "upcoming" || updates;
+  const publicPosts = mine || gigs || replies || !view || view === "saved" || upcoming || updates;
   useEffect(() => {
     if (!buyer && !staff) return;
     const { cursor } = request;
@@ -134,7 +136,8 @@ export function Board({ user, onPlan, initialThread = null }) {
   function navigate(root, destination = "") {
     if (hasDraft && !confirm("Discard your current draft?")) return;
     clearDraft();
-    setReturnView(root && (replies || mine || gigs) ? view : "");
+    setReturnView(root && (replies || mine || gigs || upcoming) ? view : "");
+    if (destination === "savedUpcoming" && view === "saved") setUpcomingCourse("");
     if (destination === "mine" && !thread) setOwnTopic("");
     setThread(root);
     setPosts([]);
@@ -208,7 +211,7 @@ export function Board({ user, onPlan, initialThread = null }) {
         signal: AbortSignal.timeout(10000),
       });
       if (!data) {
-        if ((replies || gigs) && [401, 403, 404].includes(response.status)) {
+        if ((replies || gigs || savedSchedule) && [401, 403, 404].includes(response.status)) {
           setPosts([]);
           setNext(null);
           restrict(error?.code === "BOARD_VERIFICATION_REQUIRED");
@@ -266,7 +269,7 @@ export function Board({ user, onPlan, initialThread = null }) {
       }
       if (action === "save" || action === "unsave") {
         const saving = action === "save";
-        if (view === "saved" || gigs) {
+        if (view === "saved" || gigs || savedSchedule) {
           setPosts((old) => old.filter((p) => p.id !== id));
           heading.current?.focus();
         } else {
@@ -346,8 +349,9 @@ export function Board({ user, onPlan, initialThread = null }) {
     if (updates) return "No unread changes. Save a scheduled post to follow it here.";
     if (unread) return "No unread replies. Untick Unread only to see all replies.";
     if (replies) return "No visible replies yet. Refresh to check again.";
-    if (view === "upcoming")
-      return "No upcoming activities. Choose Events on the board to organise one.";
+    if (savedSchedule)
+      return "No upcoming events saved. Untick Saved events only to find a session.";
+    if (upcoming) return "No upcoming activities. Choose Events on the board to organise one.";
     return view ? "No entries here yet." : "No posts here yet.";
   }
   const matches = posts.filter((p) =>
@@ -368,6 +372,12 @@ export function Board({ user, onPlan, initialThread = null }) {
       .toLowerCase()
       .includes(search.trim().toLowerCase()),
   );
+  const plans = new Map();
+  if (upcoming) {
+    for (const post of matches) {
+      if (post.eventAt) plans.set(post.id, eventPlan(tasks, post));
+    }
+  }
   return (
     <section>
       <div className={view || thread ? "hubRow" : "boardMenu"}>
@@ -376,11 +386,13 @@ export function Board({ user, onPlan, initialThread = null }) {
         </h2>
         {thread && returnView && !restricted && (
           <button type="button" disabled={busy} onClick={() => navigate(null, returnView)}>
-            {Object.hasOwn(gigViews, returnView)
-              ? "Back to gig tracker"
-              : returnView === "mine"
-                ? "Back to my posts"
-                : "Back to replies"}
+            {returnView === "upcoming" || returnView === "savedUpcoming"
+              ? "Back to upcoming events"
+              : Object.hasOwn(gigViews, returnView)
+                ? "Back to gig tracker"
+                : returnView === "mine"
+                  ? "Back to my posts"
+                  : "Back to replies"}
           </button>
         )}
         {(thread || view) && (
@@ -494,13 +506,29 @@ export function Board({ user, onPlan, initialThread = null }) {
           )}
         </div>
       )}
-      {(category === "Study" || view === "upcoming") && !restricted && (
+      {upcoming && buyer && !restricted && (
+        <div>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={savedSchedule}
+              disabled={busy}
+              onChange={(e) => navigate(null, e.target.checked ? "savedUpcoming" : "upcoming")}
+            />
+            Saved events only
+          </label>
+          <small className="scheduleHint">
+            We check start times against unfinished plans on this device.
+          </small>
+        </div>
+      )}
+      {(category === "Study" || upcoming) && !restricted && (
         <CourseFilter
           key={view || category}
           course={course}
           busy={busy}
           apply={(code) => {
-            if (view === "upcoming") setUpcomingCourse(code);
+            if (upcoming) setUpcomingCourse(code);
             else setStudyCourse(code);
             setPosts([]);
             setNext(null);
@@ -719,6 +747,9 @@ export function Board({ user, onPlan, initialThread = null }) {
             Only you can see this list. Posts appear in publication order and disappear when you
             lose access.
           </p>
+          <button type="button" disabled={busy} onClick={() => navigate(null, "savedUpcoming")}>
+            Saved upcoming events
+          </button>
           <button type="button" disabled={busy} onClick={() => send("clearSaved")}>
             Clear saved posts
           </button>
@@ -755,6 +786,7 @@ export function Board({ user, onPlan, initialThread = null }) {
         {busy
           ? "Updating…"
           : status ||
+            (upcoming && matches.length ? "Events shown · " + matches.length : "") ||
             (mine && matches.length ? "Your posts and replies · " + matches.length : "") ||
             (replies && matches.length ? "Replies shown · " + matches.length : "") ||
             (category && matches.length ? category + " · " + matches.length + " loaded" : "")}
@@ -763,6 +795,7 @@ export function Board({ user, onPlan, initialThread = null }) {
         !restricted &&
         !matches.length &&
         (!status ||
+          (savedSchedule && status === "Removed from saved posts.") ||
           (gigs &&
             [
               "Application mark removed.",
@@ -789,8 +822,11 @@ export function Board({ user, onPlan, initialThread = null }) {
               {replies && p.replyRead === false && <strong className="courseTag">Unread</strong>}
               {p.courseCode && <strong className="courseTag">{p.courseCode}</strong>}
               {p.parentId ? "Reply · " : thread ? "Original post · " : ""}
-              {p.topic} · @{p.author} ·{" "}
-              {new Date(p.createdAt).toLocaleString("en-KE", { timeZone: "Africa/Nairobi" })} EAT
+              {p.topic} · @{p.author}
+              {!upcoming &&
+                " · " +
+                  new Date(p.createdAt).toLocaleString("en-KE", { timeZone: "Africa/Nairobi" }) +
+                  " EAT"}
             </small>
             {replies && p.rootPreview && (
               <blockquote className="replyContext">
@@ -810,6 +846,16 @@ export function Board({ user, onPlan, initialThread = null }) {
                   EAT
                 </time>
               </h3>
+            )}
+            {plans.get(p.id)?.conflict && (
+              <p className="eventConflict">Starts during a planner item or at a deadline.</p>
+            )}
+            {plans.get(p.id)?.linked && (
+              <p className="topicHint">
+                {plans.get(p.id).changed
+                  ? "Planner time differs. Use Check event in My planner."
+                  : "Already in your planner."}
+              </p>
             )}
             {p.listingClosedAt && <h3>Listing closed · Read-only discussion</h3>}
             {p.cardAnswer ? (
@@ -913,19 +959,27 @@ export function Board({ user, onPlan, initialThread = null }) {
                   Reply publicly
                 </button>
               )}
-              {!p.listingClosedAt && !p.cancelledAt && publicPosts && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    onPlan(
-                      (p.courseCode ? p.courseCode + " · " + p.message : p.message).slice(0, 100),
-                      p.eventAt ? eventEAT(p.eventAt) : "",
-                      p.eventAt ? p.id : null,
-                    )
-                  }
-                >
-                  Add to planner
-                </button>
+              {plans.get(p.id)?.linked ? (
+                <a className="plannerLink" href="#planner">
+                  Open my planner
+                </a>
+              ) : (
+                !p.listingClosedAt &&
+                !p.cancelledAt &&
+                publicPosts && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onPlan(
+                        (p.courseCode ? p.courseCode + " · " + p.message : p.message).slice(0, 100),
+                        p.eventAt ? eventEAT(p.eventAt) : "",
+                        p.eventAt ? p.id : null,
+                      )
+                    }
+                  >
+                    Add to planner
+                  </button>
+                )
               )}
             </div>
             {(view === "review" || buyer) && (

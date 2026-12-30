@@ -36,7 +36,7 @@
           {
             "in": "query",
             "name": "view",
-            "description": "Incompatible with review. Only savedCards and reviewCards support thread. Audit is staff-only. Blocked accounts and decisions belong to the current buyer. The replies view lists other authors’ visible replies to the current buyer’s own visible original posts, newest first. unreadReplies filters that list to replies without a private read mark. Only cursor can accompany either replies view. savedGigs lists other authors’ visible saved original Gigs including closed listings. appliedGigs restricts that list to privately marked applications. openGigs shows open unmarked listings. Only cursor can accompany these three buyer views. The mine view returns the current buyer’s visible posts and replies, newest first, including closed listings and past or cancelled events. Only topic and cursor can accompany mine. Saved posts are private to the current buyer and recheck visibility. Upcoming lists visible future activities in start order. eventUpdates lists the latest unread schedule change or cancellation per visible saved post for this buyer, newest post first. savedCards returns one visible bookmarked Study question at a time, newest post first. reviewCards further limits practice to the current buyer’s marked cards. In either practice view, thread selects a single answer after a fresh access check.",
+            "description": "Incompatible with review. Only savedCards and reviewCards support thread. Audit is staff-only. Blocked accounts and decisions belong to the current buyer. The replies view lists other authors’ visible replies to the current buyer’s own visible original posts, newest first. unreadReplies filters that list to replies without a private read mark. Only cursor can accompany either replies view. savedGigs lists other authors’ visible saved original Gigs including closed listings. appliedGigs restricts that list to privately marked applications. openGigs shows open unmarked listings. Only cursor can accompany these three buyer views. The mine view returns the current buyer’s visible posts and replies, newest first, including closed listings and past or cancelled events. Only topic and cursor can accompany mine. Saved posts are private to the current buyer and recheck visibility. Upcoming lists visible future activities in start order. savedUpcoming restricts that schedule to the current buyer’s bookmarks. Both exclude cancellations, accept only course and cursor, and leave unread changes untouched. eventUpdates lists the latest unread schedule change or cancellation per visible saved post for this buyer, newest post first. savedCards returns one visible bookmarked Study question at a time, newest post first. reviewCards further limits practice to the current buyer’s marked cards. In either practice view, thread selects a single answer after a fresh access check.",
             "schema": {
               "type": "string",
               "enum": [
@@ -45,6 +45,7 @@
                 "audit",
                 "saved",
                 "upcoming",
+                "savedUpcoming",
                 "eventUpdates",
                 "savedCards",
                 "reviewCards",
@@ -75,7 +76,7 @@
           {
             "name": "course",
             "in": "query",
-            "description": "Exact course filter for topic Study, view upcoming or views savedCards and reviewCards including answer lookup. Ignores case and a single separator.",
+            "description": "Exact course filter for topic Study, views upcoming, savedUpcoming, savedCards and reviewCards including answer lookup. Ignores case and a single separator.",
             "schema": {
               "type": "string",
               "pattern": "^[A-Za-z]{2,8}[ -]?[0-9]{1,4}[A-Za-z]?$",
