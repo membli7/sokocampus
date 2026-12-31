@@ -50,6 +50,7 @@ test("recovered learner views reject swapped marks, missing updates and answer d
   const a = {
     mentions: [{ id: "gig", mentionRead: true }],
     unreadMentions: [],
+    activity: [{ id: "event", pendingMention: false, pendingReply: false, pendingEvent: true }],
     appliedGigs: [{ id: "gig", gigApplied: true, saved: true }],
     savedCards: [{ id: "card", needsReview: true }],
     reviewCards: [{ id: "card", needsReview: true }],
@@ -60,6 +61,7 @@ test("recovered learner views reject swapped marks, missing updates and answer d
   const b = {
     mentions: [{ id: "reply", mentionRead: false }],
     unreadMentions: [{ id: "reply", mentionRead: false }],
+    activity: [{ id: "reply", pendingMention: true, pendingReply: false, pendingEvent: false }],
     appliedGigs: [],
     savedCards: [{ id: "card", needsReview: false }],
     reviewCards: [],
@@ -72,6 +74,9 @@ test("recovered learner views reject swapped marks, missing updates and answer d
   expect(() => checkLearnerViews({ ...b, appliedGigs: a.appliedGigs }, "learner-b")).toThrow();
   for (const change of [
     b,
+    { activity: b.activity },
+    { activity: [{ ...a.activity[0], pendingReply: true }] },
+    { mentions: [{ ...a.mentions[0], pendingMention: true }] },
     { mentions: b.mentions },
     { mentions: [{ id: "gig", mentionRead: false }] },
     { unreadMentions: a.mentions },

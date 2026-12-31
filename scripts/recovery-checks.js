@@ -59,6 +59,7 @@ export function checkLearnerViews(views, learner) {
   const expected = {
     mentions: first ? ["gig"] : ["reply"],
     unreadMentions: first ? [] : ["reply"],
+    activity: first ? ["event"] : ["reply"],
     appliedGigs: first ? ["gig"] : [],
     savedCards: ["card"],
     reviewCards: first ? ["card"] : [],
@@ -83,6 +84,16 @@ export function checkLearnerViews(views, learner) {
       }
       if (name === "mentions" || name === "unreadMentions") assert.ok(item.mentionRead === first);
       else assert.ok(!("mentionRead" in item));
+      if (name === "activity") {
+        assert.ok(
+          item.pendingMention === !first &&
+            item.pendingReply === false &&
+            item.pendingEvent === first,
+          "Incorrect unread activity after restore",
+        );
+      } else {
+        assert.ok(!("pendingMention" in item || "pendingReply" in item || "pendingEvent" in item));
+      }
       if (name === "appliedGigs") assert.ok(item.gigApplied === true && item.saved === true);
       else assert.ok(!("gigApplied" in item));
       if (name === "replies") assert.ok(item.replyRead === true && item.parentId === "event");

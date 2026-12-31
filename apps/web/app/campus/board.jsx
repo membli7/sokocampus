@@ -28,6 +28,7 @@ const mentionInbox = {
   undo: "unreadMention",
 };
 const titles = {
+  activity: "Unread activity",
   mentions: "My mentions",
   unreadMentions: "My mentions",
   upcoming: "Upcoming events",
@@ -81,6 +82,7 @@ export function Board({ user, onPlan, tasks, initialThread = null }) {
   const savedSchedule = view === "savedUpcoming";
   const upcoming = view === "upcoming" || savedSchedule;
   const course = category === "Study" ? studyCourse : upcoming ? upcomingCourse : "";
+  const activity = view === "activity";
   const updates = view === "eventUpdates";
   const mentions = view === "mentions" || view === "unreadMentions";
   const replies = view === "replies" || view === "unreadReplies";
@@ -89,7 +91,8 @@ export function Board({ user, onPlan, tasks, initialThread = null }) {
   const gigs = Object.hasOwn(gigViews, view);
   const mine = view === "mine";
   const feedTopic = mine ? ownTopic : category;
-  const publicPosts = mine || gigs || inbox || !view || view === "saved" || upcoming || updates;
+  const publicPosts =
+    activity || mine || gigs || inbox || !view || view === "saved" || upcoming || updates;
   useEffect(() => {
     if (!buyer && !staff) return;
     const { cursor } = request;
@@ -156,7 +159,7 @@ export function Board({ user, onPlan, tasks, initialThread = null }) {
   function navigate(root, destination = "") {
     if (hasDraft && !confirm("Discard your current draft?")) return;
     clearDraft();
-    setReturnView(root && (inbox || mine || gigs || upcoming) ? view : "");
+    setReturnView(root && (activity || inbox || mine || gigs || upcoming) ? view : "");
     if (destination === "savedUpcoming" && view === "saved") setUpcomingCourse("");
     if (destination === "mine" && !thread) setOwnTopic("");
     setThread(root);
@@ -231,7 +234,11 @@ export function Board({ user, onPlan, tasks, initialThread = null }) {
         signal: AbortSignal.timeout(10000),
       });
       if (!data) {
-        if ((inbox || gigs || savedSchedule) && [401, 403, 404].includes(response.status)) {
+        if (
+          ((activity || inbox || gigs || savedSchedule) &&
+            [401, 403, 404].includes(response.status)) ||
+          (activity && response.status === 409)
+        ) {
           setPosts([]);
           setNext(null);
           restrict(error?.code === "BOARD_VERIFICATION_REQUIRED");
@@ -257,6 +264,12 @@ export function Board({ user, onPlan, tasks, initialThread = null }) {
             NOT_FOUND: "This item is unavailable. Refresh the board.",
           }[error?.code] || "Could not save. Check your sign-in and refresh.",
         );
+        return;
+      }
+      if (activity && ["readMention", "readReply", "readEvent"].includes(action)) {
+        note("Marked as read.");
+        heading.current?.focus();
+        reload();
         return;
       }
       if (action === "markApplied" || action === "unmarkApplied") {
@@ -289,7 +302,11 @@ export function Board({ user, onPlan, tasks, initialThread = null }) {
       }
       if (action === "save" || action === "unsave") {
         const saving = action === "save";
-        if (view === "saved" || gigs || savedSchedule) {
+        if (activity && !saving) {
+          // Removing a bookmark drops its update but may leave a mention.
+          heading.current?.focus();
+          reload();
+        } else if (view === "saved" || gigs || savedSchedule) {
           setPosts((old) => old.filter((p) => p.id !== id));
           heading.current?.focus();
         } else {
@@ -366,6 +383,7 @@ export function Board({ user, onPlan, tasks, initialThread = null }) {
     if (course) return "No active results for " + course + ". Try clearing the course filter.";
     if (category) return "No active posts in " + category + ".";
     if (thread) return "This discussion is no longer available.";
+    if (activity) return "You’re caught up. No unread activity.";
     if (updates) return "No unread changes. Save a scheduled post to follow it here.";
     if (mentions)
       return unread
@@ -410,15 +428,17 @@ export function Board({ user, onPlan, tasks, initialThread = null }) {
         </h2>
         {thread && returnView && !restricted && (
           <button type="button" disabled={busy} onClick={() => navigate(null, returnView)}>
-            {returnView === "upcoming" || returnView === "savedUpcoming"
-              ? "Back to upcoming events"
-              : Object.hasOwn(gigViews, returnView)
-                ? "Back to gig tracker"
-                : returnView === "mine"
-                  ? "Back to my posts"
-                  : returnView === "mentions" || returnView === "unreadMentions"
-                    ? "Back to mentions"
-                    : "Back to replies"}
+            {returnView === "activity"
+              ? "Back to activity"
+              : returnView === "upcoming" || returnView === "savedUpcoming"
+                ? "Back to upcoming events"
+                : Object.hasOwn(gigViews, returnView)
+                  ? "Back to gig tracker"
+                  : returnView === "mine"
+                    ? "Back to my posts"
+                    : returnView === "mentions" || returnView === "unreadMentions"
+                      ? "Back to mentions"
+                      : "Back to replies"}
           </button>
         )}
         {(thread || view) && (
@@ -445,6 +465,9 @@ export function Board({ user, onPlan, tasks, initialThread = null }) {
           <>
             {buyer && !restricted && (
               <>
+                <button type="button" disabled={busy} onClick={() => navigate(null, "activity")}>
+                  Unread activity
+                </button>
                 <button type="button" disabled={busy} onClick={() => navigate(null, "mine")}>
                   My posts
                 </button>
@@ -727,6 +750,12 @@ export function Board({ user, onPlan, tasks, initialThread = null }) {
           </Button>
         </form>
       )}
+      {activity && !restricted && (
+        <p>
+          Your mentions, replies and saved event changes, newest post first. Opening a discussion
+          keeps each alert unread. Mark them separately below.
+        </p>
+      )}
       {updates && !restricted && (
         <p>
           Latest changes to your saved events and study sessions, in post order. Marking a change as
@@ -810,6 +839,7 @@ export function Board({ user, onPlan, tasks, initialThread = null }) {
           : status ||
             (upcoming && matches.length ? "Events shown · " + matches.length : "") ||
             (mine && matches.length ? "Your posts and replies · " + matches.length : "") ||
+            (activity && matches.length ? "Unread posts shown · " + matches.length : "") ||
             (mentions && matches.length ? "Mentions shown · " + matches.length : "") ||
             (replies && matches.length ? "Replies shown · " + matches.length : "") ||
             (category && matches.length ? category + " · " + matches.length + " loaded" : "")}
@@ -818,6 +848,7 @@ export function Board({ user, onPlan, tasks, initialThread = null }) {
         !restricted &&
         !matches.length &&
         (!status ||
+          (activity && ["Marked as read.", "Removed from saved posts."].includes(status)) ||
           (savedSchedule && status === "Removed from saved posts.") ||
           (gigs &&
             [
@@ -933,13 +964,23 @@ export function Board({ user, onPlan, tasks, initialThread = null }) {
                   {p[inbox.field] ? "Mark as unread" : "Mark as read"}
                 </button>
               )}
-              {buyer && updates && (
+              {buyer && activity && p.pendingMention && (
+                <button type="button" disabled={busy} onClick={() => send("readMention", p.id)}>
+                  Mark mention as read
+                </button>
+              )}
+              {buyer && activity && p.pendingReply && (
+                <button type="button" disabled={busy} onClick={() => send("readReply", p.id)}>
+                  Mark reply as read
+                </button>
+              )}
+              {buyer && (updates || (activity && p.pendingEvent)) && (
                 <Button
                   type="button"
                   disabled={busy}
                   onClick={() => send("readEvent", p.id, { eventRevision: p.eventRevision })}
                 >
-                  Mark as read
+                  {activity ? "Mark update as read" : "Mark as read"}
                 </Button>
               )}
               {buyer && !restricted && publicPosts && !updates && (

@@ -17,7 +17,7 @@ pub(in crate::server) async fn list(
             ("course", s) if course.is_none() => course = Some(course_code(s)?),
             ("topic", s) if topic.is_none() && valid_topic(s) => topic = Some(s),
             ("review", "1") if view.is_none() => view = Some("review"),
-            ("view", name @ ("audit" | "blocked" | "decisions" | "saved" | "savedUpcoming" | "upcoming" | "eventUpdates" | "savedCards" | "reviewCards" | "replies" | "unreadReplies" | "mentions" | "unreadMentions" | "mine" | "savedGigs" | "appliedGigs" | "openGigs")) if view.is_none() => {
+            ("view", name @ ("audit" | "blocked" | "decisions" | "saved" | "savedUpcoming" | "upcoming" | "eventUpdates" | "savedCards" | "reviewCards" | "replies" | "unreadReplies" | "mentions" | "unreadMentions" | "activity" | "mine" | "savedGigs" | "appliedGigs" | "openGigs")) if view.is_none() => {
                 view = Some(name)
             }
             ("thread", s) if thread.is_none() && s.len() == 36 && Uuid::parse_str(s).is_ok() => {
@@ -39,7 +39,7 @@ pub(in crate::server) async fn list(
     let staff = actor.has("STAFF");
     let personal = matches!(
         view,
-        Some("decisions" | "blocked" | "saved" | "savedUpcoming" | "eventUpdates" | "savedCards" | "reviewCards" | "replies" | "unreadReplies" | "mentions" | "unreadMentions" | "mine" | "savedGigs" | "appliedGigs" | "openGigs")
+        Some("decisions" | "blocked" | "saved" | "savedUpcoming" | "eventUpdates" | "savedCards" | "reviewCards" | "replies" | "unreadReplies" | "mentions" | "unreadMentions" | "activity" | "mine" | "savedGigs" | "appliedGigs" | "openGigs")
     );
     if (matches!(view, Some("review" | "audit")) && !staff) || (personal && !actor.has("BUYER")) {
         return Err(err(403, "DENIED"));
@@ -130,7 +130,8 @@ async fn posts(
     let replies = matches!(view, Some("replies" | "unreadReplies"));
     let mentions = matches!(view, Some("mentions" | "unreadMentions"));
     let mine = view == Some("mine");
-    let ordinary = mentions || mine || view.is_none() || saved || upcoming || replies;
+    let activity = view == Some("activity");
+    let ordinary = activity || mentions || mine || view.is_none() || saved || upcoming || replies;
     let detail = if cards {
         ", (SELECT bm.needsReview FROM CampusBookmark bm
            WHERE bm.accountId=? AND bm.cooperativeId=p.cooperativeId AND bm.postId=p.id) AS needs_review"
@@ -157,9 +158,34 @@ async fn posts(
     } else {
         ""
     };
-    let mut sql=sqlx::QueryBuilder::new("SELECT p.id,p.topic,p.message,(SELECT username FROM Account WHERE id=p.authorId),p.authorId,
+    // Resolve the three personal indexes before pagination. One post can carry
+    // several independent unread reasons. AUDIENCE still gates the final rows.
+    let mut sql = sqlx::QueryBuilder::new("");
+    if activity {
+        sql.push("WITH pending AS (
+            SELECT postId,1 AS kind FROM CampusMention
+            WHERE accountId=? AND cooperativeId='campus' AND isRead=0
+            UNION ALL
+            SELECT child.id,2 FROM CampusPost original
+            JOIN CampusPost child ON child.parentId=original.id AND child.cooperativeId=original.cooperativeId
+            WHERE original.authorId=? AND original.cooperativeId='campus' AND child.authorId<>original.authorId
+            AND NOT EXISTS (SELECT 1 FROM CampusReplyRead r WHERE r.accountId=original.authorId
+                AND r.cooperativeId=child.cooperativeId AND r.postId=child.id)
+            UNION ALL
+            SELECT b.postId,4 FROM CampusBookmark b
+            JOIN CampusPost event_post ON event_post.id=b.postId AND event_post.cooperativeId=b.cooperativeId
+            WHERE b.accountId=? AND b.cooperativeId='campus' AND event_post.eventAt IS NOT NULL
+            AND b.seenEventRevision<event_post.eventRevision
+        ), unread_posts AS (
+            SELECT postId,CAST(BIT_OR(kind) AS SIGNED) AS reasons FROM pending GROUP BY postId
+        ) ");
+    }
+    sql.push("SELECT p.id,p.topic,p.message,(SELECT username FROM Account WHERE id=p.authorId),p.authorId,
         DATE_FORMAT(p.createdAt,'%Y-%m-%dT%H:%i:%sZ'),p.parentId,p.state ");
     sql.push(detail);
+    if activity {
+        sql.push(", (SELECT u.reasons FROM unread_posts u WHERE u.postId=p.id) AS reasons");
+    }
     if mentions {
         sql.push(", (SELECT n.isRead FROM CampusMention n
             WHERE n.accountId=? AND n.cooperativeId=p.cooperativeId AND n.postId=p.id) AS mention_read");
@@ -176,6 +202,9 @@ async fn posts(
                p.eventRevision AS event_revision,
                DATE_FORMAT(p.cancelledAt,'%Y-%m-%dT%H:%i:%sZ') AS cancelled_at ")
         .push(scope);
+    if activity {
+        sql.push(" AND p.id IN (SELECT postId FROM unread_posts)");
+    }
     if saved {
         sql.push(" AND EXISTS (SELECT 1 FROM CampusBookmark b WHERE b.accountId=?
                   AND b.cooperativeId=p.cooperativeId AND b.postId=p.id");
@@ -205,7 +234,7 @@ async fn posts(
             AND (? IS NULL OR (p.createdAt,p.id)<(SELECT createdAt,id FROM CampusPost
               WHERE cooperativeId='campus' AND id=?))
             ORDER BY p.createdAt DESC,p.id DESC LIMIT 2");
-    } else if mine || replies || mentions {
+    } else if mine || replies || mentions || activity {
         if mentions {
             sql.push(" AND EXISTS (SELECT 1 FROM CampusMention n
                 WHERE n.accountId=? AND n.cooperativeId=p.cooperativeId AND n.postId=p.id");
@@ -219,7 +248,7 @@ async fn posts(
             if topic.is_some() {
                 sql.push(" AND p.topic=?");
             }
-        } else {
+        } else if replies {
             sql.push(" AND root.authorId=? AND p.authorId<>root.authorId");
             if view == Some("unreadReplies") {
                 sql.push(" AND NOT EXISTS (SELECT 1 FROM CampusReplyRead r
@@ -250,7 +279,9 @@ async fn posts(
         Some("review") => sql.build(),
         Some("decisions") => sql.build().bind(actor),
         _ => {
-            let feed = sql.build().bind(actor);
+            let feed = sql.build();
+            let feed = if activity { feed.bind(actor).bind(actor).bind(actor) } else { feed };
+            let feed = feed.bind(actor);
             let feed = if mentions { feed.bind(actor) } else { feed };
             let feed = feed.bind(verified).bind(actor).bind(actor);
             if saved { feed.bind(actor) } else { feed }
@@ -264,7 +295,7 @@ async fn posts(
         query.bind(actor).bind(cursor).bind(cursor)
     } else if let Some(name) = topic {
         query.bind(name).bind(cursor).bind(cursor)
-    } else if upcoming || mine {
+    } else if upcoming || mine || activity {
         query.bind(cursor).bind(cursor)
     } else {
         query
@@ -282,6 +313,12 @@ async fn posts(
         let s = |i: usize| row.get::<String, _>(i);
         let parent: Option<String> = row.try_get(6)?;
         let mut item = json!({"parentId":parent,"id":s(0),"topic":s(1),"message":s(2),"author":s(3),"mine":s(4)==actor,"createdAt":s(5)});
+        if activity {
+            let reasons = row.try_get::<i64, _>("reasons")?;
+            item["pendingMention"] = json!(reasons & 1 != 0);
+            item["pendingReply"] = json!(reasons & 2 != 0);
+            item["pendingEvent"] = json!(reasons & 4 != 0);
+        }
         if mentions {
             item["mentionRead"] = json!(row.try_get::<bool, _>("mention_read")?);
         }

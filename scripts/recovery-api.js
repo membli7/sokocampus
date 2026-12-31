@@ -28,6 +28,7 @@ async function views(server, cookie) {
   for (const name of [
     "mentions",
     "unreadMentions",
+    "activity",
     "appliedGigs",
     "savedCards",
     "reviewCards",

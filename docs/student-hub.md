@@ -270,3 +270,15 @@ The uncached buyer views `mentions` and `unreadMentions` accept only an optional
 On disposable databases, run `pnpm db:test` for migration `202612300003_board_mentions` before starting the updated API and client. Roll back the web client first, then the API, retaining the table. Posts published by an older API will not populate it. The [recovery drill](recovery.md) verifies an empty migration and separate learner marks after restore.
 
 Local verification passed Prisma validation and generation, API contract comparison, changed JS formatting and lint, 46 JS unit tests, the production web build and 92 browser checks including eight focused on replies and mentions. Inspected the synthetic inbox at 360 and 1440 pixels. The lockfile audit reported zero advisories. Check the matching branch CI for Rust, MySQL, recovery and authenticated browser evidence. Before release, validate with installed phones and assistive technology and measure high-volume mention traffic on disposable data.
+
+## Unread activity · 31 December 2026
+
+On **Campus board → Unread activity**, a student can review public mentions, replies to their own posts and changes to saved events. Each visible post appears once, newest publication first. An older event that changed today can be further down. Use **Event updates** to see just schedule changes. Use **Load more** before searching older posts.
+
+1. Sign in as a student on two test devices. Ask a second synthetic account to reply with the first account’s handle. Open the discussion and return with **Back to activity**. Both alerts should remain.
+2. Mark only the mention as read. Refresh on the second device and check that the reply remains. After marking the reply, undo in **Replies to my posts**. Mentions have their own undo in **My mentions**.
+3. Save a scheduled event and change or cancel it as its author. Mark the update as read and verify the bookmark remains. A stale revision must require a refresh. Report and block controls remain available.
+
+The uncached buyer view `activity` accepts only an optional cursor. It groups the caller’s unread reasons by post before the 20-post page limit and applies the board’s current audience checks. Only this response includes `pendingMention`, `pendingReply` and `pendingEvent`. The existing read commands keep their own authorization and idempotency checks. No combined read mark, new data store or background notification service is involved.
+
+Use the existing mentions migration on isolated databases. Update the API before the client and roll the client back first if necessary. No new migration is needed. Verify the [recovery drill](recovery.md) against the matching server version. Before sign-off, measure query latency with large synthetic histories and check focus, read confirmation and account switching on installed phones with screen readers.

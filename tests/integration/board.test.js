@@ -208,6 +208,7 @@ test("verified mode requires trusted campus verification, revokes sessions and f
     await mixed.get("?view=replies").expect(403);
     await mixed.get("?view=unreadReplies").expect(403);
     await mixed.get("?view=mentions").expect(403);
+    await mixed.get("?view=activity").expect(403);
     await unverified.get("?view=unreadMentions").expect(403);
     await unverified.send({ action: "readMention", id: legacy }).expect(403);
     await mixed.get("?view=appliedGigs").expect(403);
@@ -1104,7 +1105,13 @@ test("replies page by stable descending time and ID, preserving closed listing c
   const unread = "?view=unreadReplies";
   const page = (await owner.get(unread).expect(200)).body;
   expect(page.items.map((p) => p.id)).toEqual(ids.slice(1, 21));
+  const activity = (await owner.get("?view=activity").expect(200)).body;
+  expect(activity.items.map((p) => p.id)).toEqual(ids.slice(1, 21));
+  expect(activity.next).toBe(page.next);
   await owner.send({ action: "readReply", id: page.next }).expect(200);
+  expect((await items(owner, "?view=activity&cursor=" + activity.next)).map((p) => p.id)).toEqual(
+    ids.slice(21),
+  );
   expect((await items(owner, unread + "&cursor=" + page.next)).map((p) => p.id)).toEqual(
     ids.slice(21),
   );
@@ -1494,11 +1501,13 @@ test("mentions resolve once, keep independent private marks and respect blocks a
   expect(await ids(owner)).toEqual([id]);
   const rootBlock = await post(peer, { action: "block", id: root });
   expect(await ids(peer)).toEqual([]);
+  expect(await items(peer, "?view=activity")).toEqual([]);
   await peer.send(undo).expect(404);
   await peer.send({ action: "unblock", id: rootBlock }).expect(200);
   await other.send(report(id)).expect(200);
   await staff.send(decision("remove", id)).expect(200);
   expect(await ids(phone)).toEqual([]);
+  expect(await items(phone, "?view=activity")).toEqual([]);
   await peer.send(undo).expect(404);
   await author.send({ action: "withdraw", id }).expect(200);
   expect(await database.campusMention.count({ where: { postId: id } })).toBe(0);
@@ -1552,4 +1561,63 @@ test("a new owner of an old username does not inherit earlier mentions", async (
   await database.account.update({ where: { id: other.account.id }, data: { username: name } });
   expect(await items(other, "?view=mentions")).toEqual([]);
   await other.send({ action: "readMention", id }).expect(404);
+});
+
+test("activity groups unread reasons by post and keeps marks private across devices", async () => {
+  const owner = await actor(),
+    phone = await session(owner.account),
+    author = await actor(),
+    peer = await actor(),
+    staff = await actor(["STAFF"]);
+  const view = "?view=activity";
+  const root = await post(owner);
+  const eventAt = new Date((Math.floor(Date.now() / 60000) + 60) * 60000)
+    .toISOString()
+    .replace(".000Z", "Z");
+  const event = await post(author, { ...publish("Workshop @" + owner.account.username), eventAt });
+  await owner.send({ action: "save", id: event, eventRevision: 0 }).expect(200);
+  const reply = await post(author, {
+    action: "reply",
+    parentId: root,
+    message: "Join us @" + owner.account.username + " @" + peer.account.username,
+  });
+  await author.send({ action: "cancelEvent", id: event, eventRevision: 0 }).expect(200);
+  await staff.get(view).expect(403);
+  for (const arg of [
+    "accountId=" + peer.account.id,
+    "thread=" + root,
+    "topic=Study",
+    "course=CSC101",
+    "view=mine",
+  ]) {
+    await owner.get(view + "&" + arg).expect(400);
+  }
+  const expected = (id, pendingMention, pendingReply, pendingEvent) =>
+    expect.objectContaining({ id, pendingMention, pendingReply, pendingEvent });
+  expect(await items(author, view)).toEqual([]);
+  expect(await items(peer, view)).toEqual([expected(reply, true, false, false)]);
+  expect(await items(phone, view)).toEqual([
+    expected(reply, true, true, false),
+    expected(event, true, false, true),
+  ]);
+  for (const p of await items(owner, thread(root))) {
+    for (const key of ["pendingMention", "pendingReply", "pendingEvent"])
+      expect(p).not.toHaveProperty(key);
+  }
+  await owner.send({ action: "readMention", id: reply }).expect(200);
+  await phone.send({ action: "readEvent", id: event, eventRevision: 0 }).expect(409);
+  expect(await items(phone, view)).toEqual([
+    expected(reply, false, true, false),
+    expected(event, true, false, true),
+  ]);
+  await phone.send({ action: "readReply", id: reply }).expect(200);
+  await owner.send({ action: "readEvent", id: event, eventRevision: 1 }).expect(200);
+  expect(await items(phone, view)).toEqual([expected(event, true, false, false)]);
+  await phone.send({ action: "readMention", id: event }).expect(200);
+  expect(await items(owner, view)).toEqual([]);
+  expect(await items(peer, view)).toEqual([expected(reply, true, false, false)]);
+  await owner.send({ action: "unreadReply", id: reply }).expect(200);
+  expect(await items(phone, view)).toEqual([expected(reply, false, true, false)]);
+  await author.send({ action: "block", id: root }).expect(200);
+  expect(await items(phone, view)).toEqual([]);
 });

@@ -130,10 +130,17 @@ test("real buyer sessions publish public tags with private read state", async ({
   await button("Publish post").click();
   await expect(page.getByText("Published", { exact: true })).toBeVisible();
   await visit(reader);
+  await button("Unread activity").click();
+  await expect(button("Mark mention as read")).toBeEnabled();
+  await expect(page.getByText(message, { exact: true })).toBeVisible();
+  await button("Back to board").click();
   await button("My mentions").click();
   await expect(page.getByText(message, { exact: true })).toBeVisible();
   await button("Mark as read").click();
   await expect(button("Mark as unread")).toBeEnabled();
+  await button("Back to board").click();
+  await button("Unread activity").click();
+  await expect(page.getByText(/No unread activity/)).toBeVisible();
   await visit(author);
   await button("My mentions").click();
   await expect(page.getByText(/No visible mentions/)).toBeVisible();

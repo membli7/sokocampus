@@ -314,6 +314,8 @@ Use a repeatable local baseline of 10 concurrent buyers making 100 reservation r
 
 **30 December 2026 · Board mentions.** [Run 52786749440](https://github.com/membli7/sokocampus/actions/runs/52786749440) passed 249 unique checks and the 42-table recovery drill for the saved schedule. Added [public mentions and private read marks](docs/student-hub.md#public-mentions-and-private-read-marks--30-december-2026). Check the updated migration, restore and real-account tests on this commit. Physical-device and sustained-load verification remain open.
 
+**31 December 2026 · Unread activity.** [Run 52838266757](https://github.com/membli7/sokocampus/actions/runs/52838266757) passed 257 unique tests and the 43-table restore for mentions. Added a [combined inbox](docs/student-hub.md#unread-activity--31-december-2026) and checks for independent read marks, audience changes, paging and restored privacy. Local checks passed the contract, edited JS format and lint, 46 JS unit tests, production web build and 94 browser checks with synthetic data. Inspected 360 and 1440 pixel layouts. Pinned Jest’s transitive glob to 15.0.5 and refreshed the lockfile. The frozen lockfile check passed and pnpm audit went from three moderate findings to zero. Verify the frozen install, Rust, authenticated MySQL tests and fresh-server restore in this commit’s workflow. Physical devices, screen readers and sustained load remain open.
+
 ### T09 — Reproducible handoff and BBIT evidence
 
 - [ ] After T08a and T08b, repeat setup from a clean checkout and update the README with tested commands, safe reset instructions, roles and a short A–E walkthrough. Prepare a concise project report and evaluation worksheet.
