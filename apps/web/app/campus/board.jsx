@@ -53,6 +53,7 @@ export function Board({ user, onPlan, tasks, initialThread = null }) {
   const [upcomingCourse, setUpcomingCourse] = useState("");
   const [browse, setBrowse] = useState("");
   const [returnView, setReturnView] = useState("");
+  const [activityTopic, setActivityTopic] = useState("");
   const [ownTopic, setOwnTopic] = useState("");
   const [thread, setThread] = useState(initialThread);
   const [reply, setReply] = useState(null);
@@ -90,7 +91,7 @@ export function Board({ user, onPlan, tasks, initialThread = null }) {
   const unread = view === inbox?.unread;
   const gigs = Object.hasOwn(gigViews, view);
   const mine = view === "mine";
-  const feedTopic = mine ? ownTopic : category;
+  const feedTopic = activity ? activityTopic : mine ? ownTopic : category;
   const publicPosts =
     activity || mine || gigs || inbox || !view || view === "saved" || upcoming || updates;
   useEffect(() => {
@@ -161,6 +162,7 @@ export function Board({ user, onPlan, tasks, initialThread = null }) {
     clearDraft();
     setReturnView(root && (activity || inbox || mine || gigs || upcoming) ? view : "");
     if (destination === "savedUpcoming" && view === "saved") setUpcomingCourse("");
+    if (destination === "activity" && !thread) setActivityTopic("");
     if (destination === "mine" && !thread) setOwnTopic("");
     setThread(root);
     setPosts([]);
@@ -383,7 +385,10 @@ export function Board({ user, onPlan, tasks, initialThread = null }) {
     if (course) return "No active results for " + course + ". Try clearing the course filter.";
     if (category) return "No active posts in " + category + ".";
     if (thread) return "This discussion is no longer available.";
-    if (activity) return "You’re caught up. No unread activity.";
+    if (activity)
+      return activityTopic
+        ? "No unread activity in " + activityTopic + ". Choose All topics to check the rest."
+        : "You’re caught up. No unread activity.";
     if (updates) return "No unread changes. Save a scheduled post to follow it here.";
     if (mentions)
       return unread
@@ -513,15 +518,20 @@ export function Board({ user, onPlan, tasks, initialThread = null }) {
           Check My decisions for posts removed by staff.
         </small>
       )}
-      {!thread && (!view || mine) && !restricted && (
+      {!thread && (!view || mine || activity) && !restricted && (
         <div className="hubRow topicBar">
           <label>
-            {mine ? "Filter my posts by topic" : "Browse board"}
+            {activity
+              ? "Filter unread activity by topic"
+              : mine
+                ? "Filter my posts by topic"
+                : "Browse board"}
             <select
               value={feedTopic}
-              disabled={busy || Boolean(reply)}
+              disabled={activity ? sending : busy || Boolean(reply)}
               onChange={(e) => {
-                if (mine) setOwnTopic(e.target.value);
+                if (activity) setActivityTopic(e.target.value);
+                else if (mine) setOwnTopic(e.target.value);
                 else setBrowse(e.target.value);
                 setPosts([]);
                 setNext(null);
@@ -530,7 +540,7 @@ export function Board({ user, onPlan, tasks, initialThread = null }) {
                 reload();
               }}
             >
-              <option value="">All posts and replies</option>
+              <option value="">{activity ? "All topics" : "All posts and replies"}</option>
               {topics.map((name) => (
                 <option key={name}>{name}</option>
               ))}
@@ -752,8 +762,8 @@ export function Board({ user, onPlan, tasks, initialThread = null }) {
       )}
       {activity && !restricted && (
         <p>
-          Your mentions, replies and saved event changes, newest post first. Opening a discussion
-          keeps each alert unread. Mark them separately below.
+          Filter all unread mentions, replies and saved event changes by topic. Newest posts appear
+          first. Opening a discussion keeps each alert unread.
         </p>
       )}
       {updates && !restricted && (
@@ -839,7 +849,11 @@ export function Board({ user, onPlan, tasks, initialThread = null }) {
           : status ||
             (upcoming && matches.length ? "Events shown · " + matches.length : "") ||
             (mine && matches.length ? "Your posts and replies · " + matches.length : "") ||
-            (activity && matches.length ? "Unread posts shown · " + matches.length : "") ||
+            (activity && !restricted
+              ? matches.length
+                ? "Unread posts shown · " + matches.length
+                : emptyMessage()
+              : "") ||
             (mentions && matches.length ? "Mentions shown · " + matches.length : "") ||
             (replies && matches.length ? "Replies shown · " + matches.length : "") ||
             (category && matches.length ? category + " · " + matches.length + " loaded" : "")}
@@ -847,7 +861,7 @@ export function Board({ user, onPlan, tasks, initialThread = null }) {
       {!busy &&
         !restricted &&
         !matches.length &&
-        (!status ||
+        ((!activity && !status) ||
           (activity && ["Marked as read.", "Removed from saved posts."].includes(status)) ||
           (savedSchedule && status === "Removed from saved posts.") ||
           (gigs &&

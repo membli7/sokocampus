@@ -132,6 +132,11 @@ test("real buyer sessions publish public tags with private read state", async ({
   await visit(reader);
   await button("Unread activity").click();
   await expect(button("Mark mention as read")).toBeEnabled();
+  const topics = page.getByLabel("Filter unread activity by topic");
+  await topics.selectOption("Gigs");
+  await expect(page.getByText(/No unread activity in Gigs/)).toBeVisible();
+  await expect(page.getByText(message, { exact: true })).toHaveCount(0);
+  await topics.selectOption("Study");
   await expect(page.getByText(message, { exact: true })).toBeVisible();
   await button("Back to board").click();
   await button("My mentions").click();

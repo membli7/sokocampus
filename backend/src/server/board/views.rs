@@ -27,8 +27,9 @@ pub(in crate::server) async fn list(
         }
     }
     let cards = matches!(view, Some("savedCards" | "reviewCards"));
+    let accepts_topic = thread.is_none() && matches!(view, None | Some("mine" | "activity"));
     if (view.is_some() && thread.is_some() && (!cards || cursor.is_some()))
-        || (topic.is_some() && (thread.is_some() || (view.is_some() && view != Some("mine"))))
+        || (topic.is_some() && !accepts_topic)
     {
         return Err(invalid());
     }
@@ -245,15 +246,15 @@ async fn posts(
         } else if mine {
             // Include visible replies and closed listings so authors can still withdraw them.
             sql.push(" AND p.authorId=?");
-            if topic.is_some() {
-                sql.push(" AND p.topic=?");
-            }
         } else if replies {
             sql.push(" AND root.authorId=? AND p.authorId<>root.authorId");
             if view == Some("unreadReplies") {
                 sql.push(" AND NOT EXISTS (SELECT 1 FROM CampusReplyRead r
                     WHERE r.accountId=root.authorId AND r.cooperativeId=p.cooperativeId AND r.postId=p.id)");
             }
+        }
+        if topic.is_some() {
+            sql.push(" AND p.topic=?");
         }
         sql.push(" AND (? IS NULL OR (p.createdAt,p.id)<(SELECT createdAt,id FROM CampusPost
               WHERE cooperativeId='campus' AND id=?))

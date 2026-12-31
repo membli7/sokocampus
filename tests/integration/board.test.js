@@ -209,6 +209,7 @@ test("verified mode requires trusted campus verification, revokes sessions and f
     await mixed.get("?view=unreadReplies").expect(403);
     await mixed.get("?view=mentions").expect(403);
     await mixed.get("?view=activity").expect(403);
+    await mixed.get("?view=activity&topic=Study").expect(403);
     await unverified.get("?view=unreadMentions").expect(403);
     await unverified.send({ action: "readMention", id: legacy }).expect(403);
     await mixed.get("?view=appliedGigs").expect(403);
@@ -1574,7 +1575,11 @@ test("activity groups unread reasons by post and keeps marks private across devi
   const eventAt = new Date((Math.floor(Date.now() / 60000) + 60) * 60000)
     .toISOString()
     .replace(".000Z", "Z");
-  const event = await post(author, { ...publish("Workshop @" + owner.account.username), eventAt });
+  const event = await post(author, {
+    ...publish("Workshop @" + owner.account.username),
+    topic: "Events",
+    eventAt,
+  });
   await owner.send({ action: "save", id: event, eventRevision: 0 }).expect(200);
   const reply = await post(author, {
     action: "reply",
@@ -1586,7 +1591,9 @@ test("activity groups unread reasons by post and keeps marks private across devi
   for (const arg of [
     "accountId=" + peer.account.id,
     "thread=" + root,
-    "topic=Study",
+    "topic=Study&topic=Events",
+    "topic=Study&course=CSC101",
+    "topic=Unknown",
     "course=CSC101",
     "view=mine",
   ]) {
@@ -1600,6 +1607,10 @@ test("activity groups unread reasons by post and keeps marks private across devi
     expected(reply, true, true, false),
     expected(event, true, false, true),
   ]);
+  expect(await items(phone, view + "&topic=Study")).toEqual([expected(reply, true, true, false)]);
+  expect(await items(phone, view + "&topic=Events")).toEqual([expected(event, true, false, true)]);
+  expect(await items(peer, view + "&topic=Events")).toEqual([]);
+  expect(await items(phone, view + "&topic=Gigs")).toEqual([]);
   for (const p of await items(owner, thread(root))) {
     for (const key of ["pendingMention", "pendingReply", "pendingEvent"])
       expect(p).not.toHaveProperty(key);
@@ -1619,5 +1630,115 @@ test("activity groups unread reasons by post and keeps marks private across devi
   await owner.send({ action: "unreadReply", id: reply }).expect(200);
   expect(await items(phone, view)).toEqual([expected(reply, false, true, false)]);
   await author.send({ action: "block", id: root }).expect(200);
+  expect(await items(phone, view + "&topic=Study")).toEqual([]);
   expect(await items(phone, view)).toEqual([]);
 });
+
+// Exercise the listening server and disposable MySQL with overlapping inboxes.
+// Seed history directly so this measures reads independently of publishing quotas.
+test("concurrent activity pages isolate private marks across 1,000 posts and topic filters", async () => {
+  const url = new URL(process.env.DATABASE_URL);
+  expect([url.hostname, url.pathname]).toEqual(["127.0.0.1", "/soko_integration"]);
+  const author = await actor();
+  const readers = [];
+  for (let i = 0; i < 8; i++) readers.push(await actor());
+  const message = readers.map((r) => "@" + r.account.username).join(" ");
+  const topics = ["Study", "Events", "Exchange", "Gigs", "Lost & found"];
+  const cooperativeId = "campus";
+  const ids = Array.from({ length: 1000 }, uuid).sort().reverse();
+  // Equal publication times force the ID tie-breaker on every single page.
+  const rows = ids.map((id, i) => ({
+    id,
+    cooperativeId,
+    authorId: author.account.id,
+    message,
+    topic: topics[i % topics.length],
+    createdAt: new Date("2026-12-01T09:00:00Z"),
+    ...(topics[i % topics.length] === "Events"
+      ? { eventAt: new Date("2027-01-01T09:00:00Z"), eventRevision: 1 }
+      : {}),
+  }));
+  const histories = [];
+  try {
+    await database.campusPost.createMany({ data: rows });
+    for (const [index, reader] of readers.entries()) {
+      const accountId = reader.account.id;
+      const mentions = [],
+        bookmarks = [],
+        expected = [];
+      for (const [i, { id, topic }] of rows.entries()) {
+        const pendingMention = (i + index) % 4 !== 0;
+        const saved = topic === "Events";
+        const pendingEvent = saved && (i + index) % 3 !== 0;
+        mentions.push({ cooperativeId, accountId, postId: id, isRead: !pendingMention });
+        if (saved)
+          bookmarks.push({
+            cooperativeId,
+            accountId,
+            postId: id,
+            seenEventRevision: pendingEvent ? 0 : 1,
+          });
+        if (pendingMention || pendingEvent)
+          expected.push({ id, topic, pendingMention, pendingEvent, pendingReply: false, saved });
+      }
+      await database.campusMention.createMany({ data: mentions });
+      await database.campusBookmark.createMany({ data: bookmarks });
+      histories.push(expected);
+    }
+    for (const filtered of [false, true]) {
+      const samples = [];
+      const start = performance.now();
+      const results = await Promise.allSettled(
+        readers.map(async (reader, index) => {
+          for (const topic of filtered ? topics : [""]) {
+            const expected = histories[index].filter((p) => !topic || p.topic === topic);
+            const query = "?view=activity" + (topic ? "&topic=" + encodeURIComponent(topic) : "");
+            let cursor = "";
+            for (let offset = 0; offset < expected.length; offset += 20) {
+              const began = performance.now();
+              const response = await reader.get(query + cursor);
+              samples.push(performance.now() - began);
+              expect(response.status).toBe(200);
+              expect(response.headers["cache-control"]).toBe("no-store");
+              const page = expected.slice(offset, offset + 20);
+              const actual = response.body.items.map(
+                ({ id, topic, pendingMention, pendingEvent, pendingReply, saved }) => ({
+                  id,
+                  topic,
+                  pendingMention,
+                  pendingEvent,
+                  pendingReply,
+                  saved,
+                }),
+              );
+              expect(actual).toEqual(page);
+              const next = offset + 20 < expected.length ? page.at(-1).id : null;
+              expect(response.body.next).toBe(next);
+              cursor = "&cursor=" + next;
+            }
+          }
+        }),
+      );
+      const failure = results.find((r) => r.status === "rejected");
+      if (failure) throw failure.reason;
+      const durationMs = Math.round(performance.now() - start);
+      samples.sort((a, b) => a - b);
+      console.log(
+        JSON.stringify({
+          operation: "activity-baseline",
+          filtered,
+          readers: readers.length,
+          posts: rows.length,
+          requests: samples.length,
+          durationMs,
+          p95Ms: Number(samples[Math.ceil(samples.length * 0.95) - 1].toFixed(2)),
+        }),
+      );
+    }
+  } finally {
+    // Post foreign keys cascade to only these fixtures' marks and bookmarks.
+    await database.campusPost.deleteMany({
+      where: { cooperativeId, authorId: author.account.id, id: { in: ids } },
+    });
+  }
+}, 120000);

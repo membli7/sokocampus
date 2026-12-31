@@ -279,6 +279,26 @@ On **Campus board → Unread activity**, a student can review public mentions, r
 2. Mark only the mention as read. Refresh on the second device and check that the reply remains. After marking the reply, undo in **Replies to my posts**. Mentions have their own undo in **My mentions**.
 3. Save a scheduled event and change or cancel it as its author. Mark the update as read and verify the bookmark remains. A stale revision must require a refresh. Report and block controls remain available.
 
-The uncached buyer view `activity` accepts only an optional cursor. It groups the caller’s unread reasons by post before the 20-post page limit and applies the board’s current audience checks. Only this response includes `pendingMention`, `pendingReply` and `pendingEvent`. The existing read commands keep their own authorization and idempotency checks. No combined read mark, new data store or background notification service is involved.
+The uncached buyer view `activity` accepts an optional topic and cursor. It groups the caller’s unread reasons by post before the 20-post page limit and applies the board’s current audience checks. Only this response includes `pendingMention`, `pendingReply` and `pendingEvent`. The existing read commands keep their own authorization and idempotency checks. No combined read mark, new data store or background notification service is involved.
 
 Use the existing mentions migration on isolated databases. Update the API before the client and roll the client back first if necessary. No new migration is needed. Verify the [recovery drill](recovery.md) against the matching server version. Before sign-off, measure query latency with large synthetic histories and check focus, read confirmation and account switching on installed phones with screen readers.
+
+### Filter unread activity by topic
+
+Open **Campus board → Unread activity** and choose **Study**, **Events**, **Gigs**, **Exchange** or **Lost & found**. The server filters your entire unread list before taking a page. Study sessions stay under Study even when their times change. Cancelled events and closed discussions stay visible while you have access and an unread alert. **Search loaded posts** narrows just the pages already on screen.
+
+**Back to activity** rechecks the first page of the selected topic. Switching topics clears the search and starts a new page without marking anything read. Opening the inbox from the board starts at **All topics** and leaves the public board filter intact. A topic with no results says which topic is empty.
+
+The optional `topic` on `GET /api/v1/board?view=activity` uses the existing board vocabulary. Keep the same topic with each returned cursor. Use the API update before the web client and revert the client first if needed. No schema changes or new storage.
+
+### Reproduce the inbox load check
+
+In a disposable checkout, follow the [integration setup](reservation-load.md#reproduce) through `pnpm compile`. Run the following from the repository root with no other process writing to the test database.
+
+```sh
+node --experimental-vm-modules node_modules/jest/bin/jest.js --runInBand --runTestsByPath tests/integration/board.test.js -t 'concurrent activity pages'
+```
+
+The test creates eight independent student sessions and one author on loopback MySQL. All 1,000 fictional posts share one timestamp, forcing the ID tie-breaker on every page. The test seeds 8,000 mentions and 1,600 event bookmarks with differing read states. Each student pages through the whole inbox, then through each of the five topics. Every page must match the expected ordered IDs, topic, saved status, individual unread flags, cursor and no-store policy.
+
+The two `activity-baseline` records give request counts, elapsed milliseconds and nearest-rank p95 round-trip time. Timing excludes fixture setup and includes local HTTP and response parsing. The phases differ in page counts and run in fixed order. Use them to track repeated runs of the same workload. This short read test cannot establish sustained capacity or mobile network performance. The test deletes its posts and dependent marks. Fictional accounts and sessions remain in the disposable database.
