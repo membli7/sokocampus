@@ -312,7 +312,7 @@ test("planner checks a linked event on demand and keeps local choices through ca
     await dialog.dismiss();
   });
   await button("Use board time").click();
-  expect(prompts).toEqual([expect.stringContaining("Return books")]);
+  await expect.poll(() => prompts).toEqual([expect.stringContaining("Return books")]);
   await expect(plan).toContainText("12:00–13:15 EAT");
   page.once("dialog", (dialog) => dialog.accept());
   await button("Use board time").click();
@@ -693,4 +693,121 @@ test("course practice retains the code when revealing and switching cards", asyn
       ...extra,
     })),
   );
+});
+
+test("the planner checks the revision again before applying a move and preserves concurrent edits", async ({
+  page,
+}) => {
+  const { root, button, writes, checks } = await scheduledPost(page, false);
+  await button("Add to planner").click();
+  await button("Add to planner").click();
+  const entry = page.locator("article").filter({ hasText: root.message });
+  root.eventAt = "2030-01-04T11:00:00Z";
+  root.eventRevision++;
+  await button("Check event").click();
+  await expect(entry).toContainText("at 14:00 EAT");
+  root.eventAt = "2030-01-04T12:00:00Z";
+  root.eventRevision++;
+  await button("Use board time").click();
+  await expect(entry).toContainText("changed again");
+  await expect(entry).toContainText("at 15:00 EAT");
+  await expect(entry).toContainText("· 12:00 EAT");
+  root.eventRevision += 2;
+  await button("Use board time").click();
+  await expect.poll(() => checks.length).toBe(3);
+  await expect(button("Use board time")).toBeEnabled();
+  await expect(entry).toContainText("· 12:00 EAT");
+  // Keep a second task added while the board revalidation is in flight.
+  let release;
+  const pending = new Promise((resolve) => {
+    release = resolve;
+  });
+  let started = false;
+  await page.route(
+    "**/api/v1/board?thread=*",
+    async (route) => {
+      started = true;
+      await pending;
+      await route.fallback();
+    },
+    { times: 1 },
+  );
+  await button("Use board time").click();
+  await expect.poll(() => started).toBe(true);
+  await expect(button("Check event")).toBeFocused();
+  const title = page.getByLabel("Class, event or deadline");
+  await title.fill("Private reading");
+  await page.locator("input[name=when]").fill("2030-01-05T10:00");
+  await button("Add to planner").click();
+  await title.focus();
+  release();
+  await expect(entry).toContainText("Planner updated");
+  await expect(entry).toContainText("· 15:00 EAT");
+  await expect(page.getByRole("checkbox", { name: "Private reading" })).toBeVisible();
+  // A late result must not steal focus from a new draft.
+  await expect(title).toBeFocused();
+  expect(writes).toEqual([]);
+});
+
+test("a cancellation or loss of access during confirmation leaves the planner untouched", async ({
+  page,
+}) => {
+  const { root, button, writes } = await scheduledPost(page, false);
+  await button("Add to planner").click();
+  await button("Add to planner").click();
+  const entry = page.locator("article").filter({ hasText: root.message });
+  root.eventAt = "2030-01-04T11:00:00Z";
+  root.eventRevision++;
+  await button("Check event").click();
+  await expect(entry).toContainText("at 14:00 EAT");
+  root.hidden = true;
+  await button("Use board time").click();
+  await expect(entry).toContainText("Event unavailable");
+  await expect(button("Use board time")).toHaveCount(0);
+  root.hidden = false;
+  await button("Check event").click();
+  await expect(button("Use board time")).toBeEnabled();
+  root.cancelledAt = "2029-11-10T10:00:00Z";
+  root.eventRevision++;
+  await button("Use board time").click();
+  await expect(entry).toContainText("organiser cancelled");
+  await expect(button("Use board time")).toHaveCount(0);
+  await expect(entry).toContainText("· 12:00 EAT");
+  expect(writes).toEqual([]);
+});
+
+test("planner review from event updates keeps private titles and read marks separate", async ({
+  page,
+}, info) => {
+  const { root, button, writes, checks } = await scheduledPost(page, false);
+  await button("Add to planner").click();
+  await page.getByLabel("Class, event or deadline").fill("My private title");
+  await button("Add to planner").click();
+  await expect(button("Check event")).toBeVisible();
+  root.saved = true;
+  root.eventAt = "2030-01-04T13:00:00Z";
+  root.eventRevision++;
+  await page.getByText("Campus board", { exact: true }).click();
+  await button("Event updates").click();
+  await expect(page.getByText(/Planner time differs/)).toBeVisible();
+  await expect(page.locator("body")).not.toContainText("My private title");
+  await expect(button("Add to planner")).toHaveCount(0);
+  const row = page.locator("article").filter({ hasText: root.message });
+  await row.screenshot({ path: info.outputPath("changed.png") });
+  await button("Open my planner").press("Enter");
+  await expect(button("Check event")).toBeFocused();
+  await expect(page).toHaveURL(/\/campus#planner$/);
+  expect(checks).toEqual([]);
+  root.cancelledAt = "2029-12-01T10:00:00Z";
+  await page.getByText("Campus board", { exact: true }).click();
+  await button("Event updates").click();
+  await expect(row).toContainText("still in your planner");
+  await expect(row).not.toContainText("Planner time differs");
+  await button("Open my planner").click();
+  await expect(button("Check event")).toBeFocused();
+  await button("Check event").press("Enter");
+  await expect(page.getByText(/organiser cancelled/)).toBeVisible();
+  await expect(page.getByRole("checkbox", { name: "My private title" })).toBeVisible();
+  expect(writes).toEqual([]);
+  expect(checks).toEqual([root.id]);
 });

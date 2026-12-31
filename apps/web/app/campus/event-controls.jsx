@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api } from "@soko/client";
 import { Button } from "@soko/ui";
 import { eventEAT, eventUTC } from "./tools";
@@ -61,19 +61,42 @@ export function EventControls({ post, busy, send }) {
 
 // The local planner can be used on a shared device. Only contact the board
 // on explicit request and rely on the current session for visibility.
-export function EventCheck({ task, apply }) {
+export function EventCheck({ task, apply, focusOnOpen }) {
   const [busy, setBusy] = useState(false);
   const [status, note] = useState("");
-  const [proposal, propose] = useState("");
-  async function check() {
+  const [proposal, propose] = useState(null);
+  const checkButton = useRef(null);
+  const current = useRef(null);
+  // Planner edits may commit during the network round trip. Never write from
+  // an old snapshot or after the entry has left the screen.
+  useLayoutEffect(() => {
+    current.current = { task, apply };
+    return () => {
+      current.current = null;
+    };
+  }, [task, apply]);
+  useEffect(() => {
+    if (focusOnOpen) {
+      checkButton.current.focus({ preventScroll: true });
+      checkButton.current.scrollIntoView({ block: "center" });
+    }
+  }, [focusOnOpen]);
+  async function check(expected = null) {
+    if (busy) return;
+    if (expected) checkButton.current.focus();
     setBusy(true);
-    propose("");
+    propose(null);
     note("");
     try {
       const { data, error } = await api.GET("/api/v1/board", {
         params: { query: { thread: task.eventId } },
         signal: AbortSignal.timeout(10000),
       });
+      if (!current.current) return;
+      if (current.current.task !== task) {
+        note("Your planner entry changed. Check the event again.");
+        return;
+      }
       if (!data) {
         if (["SIGN_IN", "DENIED", "BOARD_VERIFICATION_REQUIRED"].includes(error?.code)) {
           note("Sign in with an eligible campus account to check this event.");
@@ -92,13 +115,27 @@ export function EventCheck({ task, apply }) {
         note("The organiser cancelled this event. Your planner copy is unchanged.");
         return;
       }
+      const revision = root.eventRevision;
+      if (!Number.isInteger(revision) || revision < 0) throw Error();
       const when = eventEAT(root.eventAt);
       if (when === task.when) {
         note("Your time matches the board.");
         return;
       }
-      propose(when);
-      note("Board start time is " + when.replace("T", " at ") + " EAT.");
+      const time = when.replace("T", " at ") + " EAT.";
+      if (expected && expected.when === when && expected.revision === revision) {
+        if (current.current.apply(when)) {
+          note("Planner updated. Export again to update an external calendar.");
+          return;
+        }
+      }
+      propose({ when, revision });
+      const changed = expected && (expected.when !== when || expected.revision !== revision);
+      note(
+        changed
+          ? "The event changed again. Review the latest start at " + time
+          : "Board start time is " + time,
+      );
     } catch {
       note("Could not check the event. Check your connection and retry.");
     } finally {
@@ -108,19 +145,11 @@ export function EventCheck({ task, apply }) {
   return (
     <div className="eventCheck">
       <div className="hubRow">
-        <button type="button" disabled={busy} onClick={check}>
+        <button ref={checkButton} type="button" aria-disabled={busy} onClick={() => check()}>
           Check event
         </button>
         {proposal && (
-          <Button
-            type="button"
-            onClick={() => {
-              if (apply(proposal)) {
-                note("Planner updated. Export again to update an external calendar.");
-                propose("");
-              }
-            }}
-          >
+          <Button type="button" onClick={() => check(proposal)}>
             Use board time
           </Button>
         )}

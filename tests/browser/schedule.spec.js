@@ -99,6 +99,7 @@ test("saved schedule keeps the course, checks EAT locally and returns from discu
 test("real buyer sessions see only their own saved upcoming activities", async ({
   page,
   baseURL,
+  request,
 }) => {
   process.env.DATABASE_URL = config("e2e").DATABASE_URL;
   const { database, token, digest } = await import("@soko/db");
@@ -122,7 +123,7 @@ test("real buyer sessions see only their own saved upcoming activities", async (
   const host = await student(),
     reader = await student();
   const message = "Statistics workshop " + token().slice(0, 8);
-  await database.campusPost.create({
+  const { id } = await database.campusPost.create({
     data: {
       id: crypto.randomUUID(),
       authorId: host.id,
@@ -157,6 +158,43 @@ test("real buyer sessions see only their own saved upcoming activities", async (
   await visit(reader);
   await page.getByLabel("Saved events only").check();
   await expect(row).toContainText("EAT");
+  await row.getByRole("button", { name: "Add to planner" }).click();
+  await expect(page.locator("input[name=when]")).toHaveValue("2030-01-04T10:30");
+  await button("Add to planner").click();
+  await expect(button("Check event")).toBeVisible();
+  // Use an independent organiser session while the reader keeps a local draft.
+  const cookie = "soko=" + host.raw;
+  const profile = await request.get("/api/v1/identity", { headers: { Cookie: cookie } });
+  expect(profile.status()).toBe(200);
+  const { csrf } = await profile.json();
+  async function move(eventRevision, eventAt) {
+    const response = await request.post("/api/v1/board", {
+      headers: { Cookie: cookie, Origin: new URL(baseURL).origin, "X-CSRF": csrf },
+      data: { action: "reschedule", id, eventRevision, eventAt, key: crypto.randomUUID() },
+    });
+    expect(response.status()).toBe(200);
+  }
+  await move(0, "2030-01-04T09:00:00Z");
+  await page.getByText("Campus board", { exact: true }).click();
+  await button("Unread activity").click();
+  await expect(row).toContainText("Planner time differs");
+  await row.getByRole("button", { name: "Open my planner" }).click();
+  await expect(button("Check event")).toBeFocused();
+  await button("Check event").click();
+  await expect(row).toContainText("at 12:00 EAT");
+  await move(1, "2030-01-04T10:00:00Z");
+  await button("Use board time").click();
+  await expect(row).toContainText("changed again");
+  await expect(row).toContainText("· 10:30 EAT");
+  await button("Use board time").click();
+  await expect(row).toContainText("· 13:00 EAT");
+  await page.getByText("Campus board", { exact: true }).click();
+  await button("Event updates").click();
+  await expect(row).toContainText("Already in your planner");
+  await expect(button("Mark as read")).toBeEnabled();
+  await button("Back to board").click();
+  await button("Upcoming events").click();
+  await page.getByLabel("Saved events only").check();
   await row.getByRole("button", { name: "Remove from saved" }).click();
   await expect(page.getByText(/No upcoming events saved/)).toBeVisible();
 });

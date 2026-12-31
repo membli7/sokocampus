@@ -87,6 +87,7 @@ function Focus() {
 }
 export default function Hub() {
   const [user, setUser] = useState(null),
+    [reviewId, setReviewId] = useState(null),
     [discussion, setDiscussion] = useState(null),
     [tab, open] = useState("planner"),
     [data, set] = useState(blank),
@@ -102,6 +103,7 @@ export default function Hub() {
     const change = () => {
       const key = location.hash.slice(1);
       if (key !== "board") setDiscussion(null);
+      if (key !== "planner") setReviewId(null);
       open(Object.hasOwn(sections, key) ? key : "planner");
     };
     change();
@@ -238,6 +240,11 @@ export default function Hub() {
                 initialThread={discussion}
                 tasks={tasks}
                 user={user}
+                onReview={(eventId) => {
+                  // Keep the local task ID out of navigation history.
+                  setReviewId(tasks.find((t) => !t.done && t.eventId === eventId)?.id);
+                  location.hash = "planner";
+                }}
                 onPlan={(v, time, id) => {
                   setSource(id ? { id, time } : null);
                   setPlannedTime(time || dateInKenya() + "T09:00");
@@ -399,7 +406,13 @@ export default function Hub() {
                         <small>Applies to this entry only. Clear the field for a deadline.</small>
                       </form>
                     </details>
-                    {t.eventId && <EventCheck task={t} apply={(when) => updateTask(t, { when })} />}
+                    {t.eventId && (
+                      <EventCheck
+                        task={t}
+                        focusOnOpen={reviewId === t.id}
+                        apply={(when) => updateTask(t, { when })}
+                      />
+                    )}
                   </article>
                 ))}
               </section>

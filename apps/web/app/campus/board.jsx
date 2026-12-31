@@ -44,7 +44,7 @@ const titles = {
   decisions: "My decisions",
 };
 const topics = ["Study", "Events", "Gigs", "Exchange", "Lost & found"];
-export function Board({ user, onPlan, tasks, initialThread = null }) {
+export function Board({ user, onPlan, onReview, tasks, initialThread = null }) {
   const composer = useRef(null);
   const focusDraft = useRef(false);
   const heading = useRef(null);
@@ -420,7 +420,7 @@ export function Board({ user, onPlan, tasks, initialThread = null }) {
       .includes(search.trim().toLowerCase()),
   );
   const plans = new Map();
-  if (upcoming) {
+  if (publicPosts && tasks.length) {
     for (const post of matches) {
       if (post.eventAt) plans.set(post.id, eventPlan(tasks, post));
     }
@@ -769,7 +769,7 @@ export function Board({ user, onPlan, tasks, initialThread = null }) {
       {updates && !restricted && (
         <p>
           Latest changes to your saved events and study sessions, in post order. Marking a change as
-          read clears it across your devices. Check your planner separately to update a copy.
+          read clears the alert across devices. Your planner changes only when you edit it.
         </p>
       )}
       {gigs && !restricted && (
@@ -920,9 +920,11 @@ export function Board({ user, onPlan, tasks, initialThread = null }) {
             )}
             {plans.get(p.id)?.linked && (
               <p className="topicHint">
-                {plans.get(p.id).changed
-                  ? "Planner time differs. Use Check event in My planner."
-                  : "Already in your planner."}
+                {p.cancelledAt
+                  ? "This event is still in your planner. Review your copy."
+                  : plans.get(p.id).changed
+                    ? "Planner time differs. Use Check event in My planner."
+                    : "Already in your planner."}
               </p>
             )}
             {p.listingClosedAt && <h3>Listing closed · Read-only discussion</h3>}
@@ -1038,9 +1040,14 @@ export function Board({ user, onPlan, tasks, initialThread = null }) {
                 </button>
               )}
               {plans.get(p.id)?.linked ? (
-                <a className="plannerLink" href="#planner">
+                <button
+                  className="plannerLink"
+                  type="button"
+                  disabled={busy}
+                  onClick={() => onReview(p.id)}
+                >
                   Open my planner
-                </a>
+                </button>
               ) : (
                 !p.listingClosedAt &&
                 !p.cancelledAt &&

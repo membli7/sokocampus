@@ -123,3 +123,23 @@ test("linked sessions never clash with themselves and a move still checks unrela
     conflict: true,
   });
 });
+
+test("cancelled board events identify the local copy without suggesting a new clash", () => {
+  const event = {
+    id: "group",
+    eventAt: "2030-01-03T09:00:00Z",
+    cancelledAt: "2029-12-15T08:00:00Z",
+  };
+  const copy = { eventId: "group", when: "2030-01-03T13:00", title: "My private label" };
+  const other = { when: "2030-01-03T12:00", title: "Personal appointment" };
+  expect(eventPlan([copy, other], event)).toEqual({
+    linked: true,
+    changed: false,
+    conflict: false,
+  });
+  expect(eventPlan([{ ...copy, done: true }, other], event)).toEqual({
+    linked: false,
+    changed: false,
+    conflict: false,
+  });
+});

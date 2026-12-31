@@ -92,6 +92,13 @@ export function plannerConflict(tasks, entries, original) {
 // Only compare the advertised start. Board events have no published duration.
 // Return flags only, so the board never needs to render personal task details.
 export function eventPlan(tasks, event) {
+  if (event.cancelledAt) {
+    return {
+      linked: tasks.some((task) => !task.done && task.eventId === event.id),
+      changed: false,
+      conflict: false,
+    };
+  }
   const when = eventEAT(event.eventAt);
   const start = span({ when });
   let linked = false,
