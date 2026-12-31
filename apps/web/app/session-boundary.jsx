@@ -104,15 +104,22 @@ export function SessionBoundary({ user, children }) {
         cover();
       } else void check();
     }
+    // Two side-by-side windows can both stay visible. A new focus must
+    // supersede any identity read started before the user switched windows.
+    function refocus(event) {
+      if (event.target === window && !document.hidden) void check();
+    }
     function restore(event) {
       if (event.persisted) void check();
     }
     document.addEventListener("visibilitychange", visibility);
     window.addEventListener("pageshow", restore);
+    window.addEventListener("focus", refocus);
     return () => {
       request.current?.abort();
       document.removeEventListener("visibilitychange", visibility);
       window.removeEventListener("pageshow", restore);
+      window.removeEventListener("focus", refocus);
     };
   }, [user, locked, check, cover]);
 

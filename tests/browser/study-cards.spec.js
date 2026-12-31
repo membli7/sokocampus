@@ -95,11 +95,16 @@ test("two students publish, save and practise a moderated revision card", async 
   await button("Show my courses").click();
   await expect(page.getByText(/No saved cards with course codes/)).toBeVisible();
 
+  // Replace the real session without a cross-tab message or visibility event.
+  await page.evaluate(() => window.dispatchEvent(new Event("blur")));
   await page
     .context()
     .addCookies([
       { name: "soko", value: original, url: new URL("/", baseURL).href, httpOnly: true },
     ]);
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(page.getByRole("heading", { name: "Your session changed" })).toBeFocused();
+  await expect(page.getByText(/No saved cards with course codes/)).toHaveCount(0);
   await page.goto("/campus#board");
   await page.reload();
   await button("Replies to my posts").click();

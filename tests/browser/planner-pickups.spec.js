@@ -181,3 +181,34 @@ test("dismissing a conflict in week two preserves the draft without adding eithe
   await expect(page.getByRole("checkbox", { name: "Algorithms" })).toHaveCount(2);
   expect(prompts).toHaveLength(1);
 });
+
+test("window blur clears pickup times and cancels a pending refresh", async ({ page }) => {
+  let calls = 0;
+  let release;
+  const pending = new Promise((resolve) => {
+    release = resolve;
+  });
+  const region = await visit(page, async (r) => {
+    if (++calls === 2) await pending;
+    return r.fulfill({ json: { items: [pickup], more: false } });
+  });
+  const check = region.getByText("Check my pickups");
+  await check.click();
+  await expect(region.getByText("Ready for pickup")).toBeVisible();
+  await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+  await expect(check).toBeVisible();
+  await expect(region.locator("article")).toHaveCount(0);
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await check.click();
+  await expect.poll(() => calls).toBe(2);
+  await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+  try {
+    await expect(check).toBeVisible();
+  } finally {
+    release();
+  }
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(check).toBeVisible();
+  await expect(region.locator("article")).toHaveCount(0);
+  expect(calls).toBe(2);
+});

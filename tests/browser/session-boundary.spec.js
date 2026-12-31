@@ -137,3 +137,68 @@ test("a new session for the same student cannot inherit an open reply", async ({
   await expect(changed(page)).toBeVisible();
   await expect(page.locator("textarea")).toHaveCount(0);
 });
+
+test("window focus alone checks access before restoring a reply and its keyboard focus", async ({
+  page,
+}) => {
+  let release;
+  const pending = new Promise((resolve) => {
+    release = resolve;
+  });
+  let calls = 0;
+  await board(page, async (r) => {
+    if (++calls === 2) await pending;
+    return r.fulfill({ json: student });
+  });
+  await page.getByRole("button", { name: "Reply publicly" }).click();
+  const draft = page.locator("textarea");
+  await draft.fill("Not ready to post");
+  expect(calls).toBe(1);
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  try {
+    await expect(page.getByRole("heading", { name: "Checking your session…" })).toBeVisible();
+    await expect(draft).toBeHidden();
+    await expect(page.getByText(post, { exact: true })).toBeHidden();
+  } finally {
+    release();
+  }
+  await expect(draft).toBeFocused();
+  await expect(draft).toHaveValue("Not ready to post");
+  expect(calls).toBe(2);
+});
+
+test("a later window return replaces a pending check and clears the old student's courses", async ({
+  page,
+}) => {
+  let release;
+  const pending = new Promise((resolve) => {
+    release = resolve;
+  });
+  let calls = 0;
+  await page.route("**/api/v1/identity", async (r) => {
+    const attempt = ++calls;
+    if (attempt === 2) await pending;
+    return r.fulfill({ json: attempt < 3 ? student : { ...student, username: "another" } });
+  });
+  await page.route("**/api/v1/board*", (r) =>
+    r.fulfill({ json: { items: [{ courseCode: "CSC101", savedCount: 3, reviewCount: 1 }] } }),
+  );
+  await page.goto("/campus#study");
+  await page.getByRole("button", { name: "Show my courses" }).click();
+  const course = page.getByText("CSC101", { exact: true });
+  await expect(course).toBeVisible();
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await expect.poll(() => calls).toBe(2);
+  await expect(course).toBeHidden();
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event("blur"));
+    window.dispatchEvent(new Event("focus"));
+  });
+  try {
+    await expect(changed(page)).toBeFocused();
+  } finally {
+    release();
+  }
+  await expect(course).toHaveCount(0);
+  await expect(changed(page)).toBeVisible();
+});

@@ -91,3 +91,23 @@ test("leaving during a reveal discards the response and a stock pause overrides 
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.locator(".order-history").screenshot({ path: info.outputPath("receipt-paused.png") });
 });
+
+test("moving to a second window hides the collection code until explicitly requested again", async ({
+  page,
+}) => {
+  let reveals = 0;
+  const { show, code } = await open(page, (r) => {
+    reveals++;
+    return r.fulfill({ json: { ...receipt, code: "0000000000" } });
+  });
+  await show.click();
+  await expect(code).toBeVisible();
+  await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+  await expect(code).toHaveCount(0);
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(show).toBeVisible();
+  expect(reveals).toBe(1);
+  await show.press("Enter");
+  await expect(code).toBeVisible();
+  expect(reveals).toBe(2);
+});

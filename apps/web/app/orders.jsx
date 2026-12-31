@@ -168,10 +168,12 @@ function CollectionCode({ orderId, update }) {
   useEffect(() => {
     document.addEventListener("visibilitychange", hide);
     window.addEventListener("pagehide", hide);
+    window.addEventListener("blur", hide);
     return () => {
       active.current?.abort();
       document.removeEventListener("visibilitychange", hide);
       window.removeEventListener("pagehide", hide);
+      window.removeEventListener("blur", hide);
     };
   }, [hide]);
 
@@ -213,7 +215,7 @@ function CollectionCode({ orderId, update }) {
     <div className="stack">
       <p>
         Show this private code only to staff at collection. It hides after 30 seconds or when you
-        leave this tab.
+        switch tabs or windows.
       </p>
       <div className="actions">
         <button

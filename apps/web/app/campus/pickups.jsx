@@ -35,10 +35,12 @@ export function Pickups({ tasks }) {
 
   useEffect(() => {
     window.addEventListener("pagehide", hide);
+    window.addEventListener("blur", hide);
     document.addEventListener("visibilitychange", hide);
     return () => {
       active.current?.abort();
       window.removeEventListener("pagehide", hide);
+      window.removeEventListener("blur", hide);
       document.removeEventListener("visibilitychange", hide);
     };
   }, [hide]);
@@ -130,7 +132,8 @@ export function Pickups({ tasks }) {
           })}
           {schedule.more && <p>Showing the first 20 pickups. See My orders for the rest.</p>}
           <small>
-            Times hide after two minutes or when you leave this tab. Refresh before travelling.
+            Times hide after two minutes or when you switch tabs or windows. Refresh before
+            travelling.
           </small>
           <div className="hubRow">
             <a href="/?view=My%20orders">My orders</a>
