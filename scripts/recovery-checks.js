@@ -56,6 +56,16 @@ export function checkBookmarks(rows, marked) {
 export function checkLearnerViews(views, learner) {
   assert.ok(["learner-a", "learner-b"].includes(learner));
   const first = learner === "learner-a";
+  const courses = views.cardCourses;
+  assert.ok(
+    Array.isArray(courses) &&
+      courses.length === 1 &&
+      courses[0]?.courseCode === "CSC101" &&
+      courses[0].savedCount === 1 &&
+      courses[0].reviewCount === (first ? 1 : 0) &&
+      Object.keys(courses[0]).length === 3,
+    "Incorrect restored course counts or extra private fields",
+  );
   const expected = {
     mentions: first ? ["gig"] : ["reply"],
     unreadMentions: first ? [] : ["reply"],

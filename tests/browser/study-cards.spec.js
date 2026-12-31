@@ -53,8 +53,9 @@ test("two students publish, save and practise a moderated revision card", async 
   await expect(button("Remove from saved", post)).toBeVisible();
   await page.getByRole("link", { name: "Study room", exact: true }).click();
   await page.reload();
-  await page.getByLabel(/Practice course/).fill("CSC101");
-  await button("Practise saved cards").click();
+  await button("Show my courses").click();
+  await expect(page.getByText("1 saved · 0 marked")).toBeVisible();
+  await button("Practise all cards for CSC101").click();
   await expect(post).toBeVisible();
   await expect(page.getByText(answer, { exact: true })).toHaveCount(0);
   await button("Show shared answer").press("Enter");
@@ -62,8 +63,9 @@ test("two students publish, save and practise a moderated revision card", async 
   await button("Mark for review").press("Enter");
   await expect(page.getByText("Marked for review", { exact: true })).toBeVisible();
   await page.reload();
-  await page.getByLabel("Only cards marked for review").check();
-  await button("Practise saved cards").click();
+  await button("Show my courses").click();
+  await expect(page.getByText("1 saved · 1 marked")).toBeVisible();
+  await button("Review marked cards for CSC101").click();
   await expect(post).toBeVisible();
   await expect(page.getByText(answer, { exact: true })).toHaveCount(0);
   await button("Show shared answer").click();
@@ -90,6 +92,8 @@ test("two students publish, save and practise a moderated revision card", async 
   await page.getByRole("link", { name: "Study room", exact: true }).click();
   await button("Practise saved cards").click();
   await expect(page.getByText(/No saved cards yet/)).toBeVisible();
+  await button("Show my courses").click();
+  await expect(page.getByText(/No saved cards with course codes/)).toBeVisible();
 
   await page
     .context()

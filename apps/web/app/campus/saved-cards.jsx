@@ -5,6 +5,81 @@ import { Button } from "@soko/ui";
 import { CourseField, canonicalCourse } from "./course";
 import { api } from "@soko/client";
 
+// Load only on request. Unmount the summary when practice starts so returning
+// after a mark or a session change cannot reuse old counts.
+function CoursePicker({ start }) {
+  const [courses, setCourses] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [notice, setNotice] = useState("");
+  async function show() {
+    if (loading) return;
+    if (courses) {
+      setCourses(null);
+      setNotice("");
+      return;
+    }
+    setLoading(true);
+    setNotice("");
+    try {
+      const { data, error } = await api.GET("/api/v1/board", {
+        params: { query: { view: "cardCourses" } },
+        signal: AbortSignal.timeout(10000),
+      });
+      if (["SIGN_IN", "DENIED", "BOARD_VERIFICATION_REQUIRED"].includes(error?.code)) {
+        setNotice("Sign in with an eligible campus account to see your courses.");
+        return;
+      }
+      if (!Array.isArray(data?.items)) throw Error();
+      setCourses(data.items);
+      setNotice(
+        data.items.length
+          ? "Up to 12 courses with the most marked cards first. Enter another code below or leave it blank for all cards."
+          : "No saved cards with course codes. Leave the course blank to practise all saved cards.",
+      );
+    } catch {
+      setNotice("Could not load courses. Try again or enter a course below.");
+    } finally {
+      setLoading(false);
+    }
+  }
+  return (
+    <div className="cardCourses">
+      <button type="button" aria-disabled={loading} aria-expanded={Boolean(courses)} onClick={show}>
+        {courses ? "Hide my courses" : "Show my courses"}
+      </button>
+      <output>{loading ? "Checking your saved courses…" : notice}</output>
+      {courses?.map(({ courseCode, savedCount, reviewCount }) => (
+        <div className="courseChoice" key={courseCode}>
+          <div>
+            <strong className="courseTag">{courseCode}</strong>{" "}
+            <span>
+              {savedCount} saved · {reviewCount} marked
+            </span>
+          </div>
+          <div className="hubRow">
+            <button
+              type="button"
+              aria-label={"Practise all cards for " + courseCode}
+              onClick={() => start(courseCode, false)}
+            >
+              Practise all
+            </button>
+            {reviewCount > 0 && (
+              <Button
+                type="button"
+                aria-label={"Review marked cards for " + courseCode}
+                onClick={() => start(courseCode, true)}
+              >
+                Review marked
+              </Button>
+            )}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export function SavedCards({ discuss, csrf }) {
   const [reviewOnly, setReviewOnly] = useState(false);
   const [course, setCourse] = useState("");
@@ -14,8 +89,9 @@ export function SavedCards({ discuss, csrf }) {
   const [status, note] = useState("");
   const heading = useRef(null);
 
-  async function load(cursor, thread, feedback = "") {
+  async function load(cursor, thread, feedback = "", selection = { course, reviewOnly }) {
     if (busy) return;
+    const { course: code, reviewOnly: marked } = selection;
     setBusy(true);
     setCard(null);
     note(feedback);
@@ -23,10 +99,10 @@ export function SavedCards({ discuss, csrf }) {
       const { data, error } = await api.GET("/api/v1/board", {
         params: {
           query: {
-            view: reviewOnly ? "reviewCards" : "savedCards",
+            view: marked ? "reviewCards" : "savedCards",
             cursor,
             thread,
-            course: course ? canonicalCourse(course) : undefined,
+            course: code ? canonicalCourse(code) : undefined,
           },
         },
         signal: AbortSignal.timeout(10000),
@@ -42,8 +118,8 @@ export function SavedCards({ discuss, csrf }) {
       if (
         !item ||
         !item.saved ||
-        (reviewOnly && !item.needsReview) ||
-        (course && item.courseCode !== canonicalCourse(course)) ||
+        (marked && !item.needsReview) ||
+        (code && item.courseCode !== canonicalCourse(code)) ||
         (thread && (item.id !== thread || !item.cardAnswer))
       ) {
         note(
@@ -51,20 +127,20 @@ export function SavedCards({ discuss, csrf }) {
             ? "Card unavailable. It may have been unsaved or your access changed."
             : cursor
               ? "No more cards available."
-              : reviewOnly
+              : marked
                 ? "No marked cards" +
-                  (course ? " for " + canonicalCourse(course) : "") +
+                  (code ? " for " + canonicalCourse(code) : "") +
                   ". Untick the review filter to practise all saved cards."
-                : course
+                : code
                   ? "No saved cards for " +
-                    canonicalCourse(course) +
+                    canonicalCourse(code) +
                     ". Clear the code to practise all courses."
                   : "No saved cards yet. Save a revision card on the campus board.",
         );
         return;
       }
       if (!thread) setNext(data.next);
-      setCard(item);
+      setCard(thread ? item : { ...item, cardAnswer: undefined });
     } catch {
       note("Could not load this card. Check your connection and try again.");
     } finally {
@@ -166,6 +242,15 @@ export function SavedCards({ discuss, csrf }) {
             </button>
           </div>
         </article>
+      )}
+      {!card && !busy && (
+        <CoursePicker
+          start={(course, reviewOnly) => {
+            setCourse(course);
+            setReviewOnly(reviewOnly);
+            load(undefined, undefined, "", { course, reviewOnly });
+          }}
+        />
       )}
       {!card && (
         <form

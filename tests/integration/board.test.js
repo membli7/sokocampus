@@ -220,6 +220,8 @@ test("verified mode requires trusted campus verification, revokes sessions and f
     await mixed.get("?view=mine&topic=Gigs").expect(403);
     await unverified.get("?view=savedCards").expect(403);
     await mixed.get("?view=reviewCards").expect(403);
+    await mixed.get("?view=cardCourses").expect(403);
+    await unverified.get("?view=cardCourses").expect(403);
     await unverified.send({ action: "markCard", id: legacy }).expect(403);
     await unverified.send({ ...publish(), cardAnswer: "Example" }).expect(403);
     await unverified.get("?view=eventUpdates").expect(403);
@@ -234,6 +236,15 @@ test("verified mode requires trusted campus verification, revokes sessions and f
     await unverified.get().expect(401);
     const student = await session(unverified.account, strict);
     expect(await items(student, thread(legacy))).toEqual([]);
+    const olderCard = await post(owner, {
+      ...publish(),
+      cardAnswer: "Example",
+      courseCode: "CSC101",
+    });
+    const openReader = await session(student.account);
+    await openReader.send({ action: "save", id: olderCard }).expect(200);
+    expect(await items(openReader, "?view=cardCourses")).toHaveLength(1);
+    expect(await items(student, "?view=cardCourses")).toEqual([]);
     await student.send(report(legacy)).expect(404);
     await student.send({ action: "save", id: legacy }).expect(404);
     await student.send({ action: "reply", parentId: legacy, message: "Hi" }).expect(404);
@@ -1742,3 +1753,85 @@ test("concurrent activity pages isolate private marks across 1,000 posts and top
     });
   }
 }, 120000);
+
+test("course shortcuts count only the caller's visible saved questions and private marks", async () => {
+  const learner = await actor(),
+    device = await session(learner.account),
+    peer = await actor(),
+    writer = await actor(),
+    staff = await actor(["STAFF"]);
+  const q = "?view=cardCourses";
+  await request(api.app.getHttpServer())
+    .get(board + q)
+    .expect(401);
+  await staff.get(q).expect(403);
+  for (const extra of [
+    "course=CSC101",
+    "topic=Study",
+    "review=1",
+    "view=savedCards",
+    "cursor=" + uuid(),
+    "thread=" + uuid(),
+    "accountId=" + peer.account.id,
+  ]) {
+    await learner.get(q + "&" + extra).expect(400);
+  }
+  const card = { ...publish("Example question"), cardAnswer: "Private practice answer" };
+  const a = await post(writer, { ...card, courseCode: "csc-101" });
+  const b = await post(writer, { ...card, courseCode: "CSC101" });
+  const c = await post(writer, { ...card, courseCode: "MAT201" });
+  const plain = await post(writer, { ...publish(), courseCode: "BIO201" });
+  const unlabelled = await post(writer, card);
+  for (const id of [a, b, c, plain, unlabelled])
+    await learner.send({ action: "save", id }).expect(200);
+  await peer.send({ action: "save", id: a }).expect(200);
+  const csc = { courseCode: "CSC101", savedCount: 2, reviewCount: 0 };
+  const mat = { courseCode: "MAT201", savedCount: 1, reviewCount: 0 };
+  expect(await items(device, q)).toEqual([csc, mat]);
+  await learner.send({ action: "markCard", id: c }).expect(200);
+  await learner.send({ action: "markCard", id: unlabelled }).expect(200);
+  expect(await items(device, q)).toEqual([{ ...mat, reviewCount: 1 }, csc]);
+  expect(await items(peer, q)).toEqual([{ ...csc, savedCount: 1 }]);
+  expect(await items(writer, q)).toEqual([]);
+  const block = await post(learner, { action: "block", id: c });
+  expect(await items(device, q)).toEqual([]);
+  await learner.send({ action: "unblock", id: block }).expect(200);
+  await peer.send(report(c)).expect(200);
+  await staff.send(decision("remove", c)).expect(200);
+  expect(await items(device, q)).toEqual([csc]);
+  await device.send({ action: "unsave", id: a }).expect(200);
+  expect(await items(learner, q)).toEqual([{ ...csc, savedCount: 1 }]);
+  await learner.send({ action: "clearSaved" }).expect(200);
+  expect(await items(device, q)).toEqual([]);
+});
+
+test("course shortcuts are bounded and break count ties by code without truncating practice", async () => {
+  const reader = await actor(),
+    author = await actor();
+  const rows = Array.from({ length: 14 }, (_, index) => ({
+    id: uuid(),
+    authorId: author.account.id,
+    cooperativeId: "campus",
+    topic: "Study",
+    message: "Question",
+    cardAnswer: "Solution",
+    courseCode: "CS" + (100 + index),
+  }));
+  await database.campusPost.createMany({ data: rows });
+  await database.campusBookmark.createMany({
+    data: rows.map(({ id }, index) => ({
+      accountId: reader.account.id,
+      cooperativeId: "campus",
+      postId: id,
+      needsReview: index === 13,
+    })),
+  });
+  const result = (await reader.get("?view=cardCourses").expect(200)).body;
+  expect(result.next).toBeNull();
+  expect(result.items.map((c) => c.courseCode)).toEqual(
+    [rows[13], ...rows.slice(0, 11)].map((p) => p.courseCode),
+  );
+  expect(await items(reader, "?view=savedCards&course=CS112")).toEqual([
+    expect.objectContaining({ id: rows[12].id }),
+  ]);
+});

@@ -313,3 +313,13 @@ The two `activity-baseline` records give request counts, elapsed milliseconds an
 Opening the planner uses a local task reference in memory and the ordinary `#planner` route. A check sends the board discussion ID only. No private planner data is synced. The version check covers the latest server response. An organiser can still change a time after that response. Refresh the board before travelling.
 
 This web change needs the existing event revision field and no schema or storage migration. Roll back the client independently if needed. Test the two-session flow on a disposable database with `pnpm test:e2e`. The schedule spec uses independent organiser and student sessions, and the hub spec simulates delayed reads, a move back to the same time, lost access and cancellation.
+
+## Saved courses · 31 December 2026
+
+1. Sign in as a fictional student and save a revision card tagged CSC101 on the campus board. Open **Study room → Saved revision cards → Show my courses**. Choose **Practise all** next to CSC101 and reveal the answer. Mark the card for review.
+2. Open the list again from another signed-in session for the same student. Choose **Review marked** next to CSC101 to practise just those cards. A second student saving the same card should see their own counts and marks.
+3. Hide and reopen the list to refresh it. Block the author or remove the card as a moderator and confirm it no longer contributes to the counts. Starting practice checks access again, even if the suggestion is still on screen.
+
+The buyer-only board view `cardCourses` returns up to 12 course codes with saved and marked counts. It ranks by most marked, then most saved, then course code alphabetically. It counts only the caller's currently visible saved revision cards with course codes. It applies the same verification and block rules as practice and returns no authors, post IDs, questions or answers. Counts are fetched on request and discarded when practice starts. For another course enter its code manually. Leave the field blank to include unlabelled cards too.
+
+No migration is needed. Roll out the API before the client and revert the client first if needed. Manual practice remains usable when the summary request fails. Use the board integration tests on disposable MySQL to check isolation, exclusions and ranking. Run the study-cards and card-review browser specs for the two-student journey, keyboard controls, failures and narrow layouts. Verify the restored counts in the [recovery drill](recovery.md). Check the installed app with a screen reader and measure the query with large bookmark sets before release.

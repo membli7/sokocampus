@@ -52,6 +52,7 @@ test("recovered learner views reject swapped marks, missing updates and answer d
     unreadMentions: [],
     activity: [{ id: "event", pendingMention: false, pendingReply: false, pendingEvent: true }],
     appliedGigs: [{ id: "gig", gigApplied: true, saved: true }],
+    cardCourses: [{ courseCode: "CSC101", savedCount: 1, reviewCount: 1 }],
     savedCards: [{ id: "card", needsReview: true }],
     reviewCards: [{ id: "card", needsReview: true }],
     eventUpdates: [{ id: "event", eventRevision: 3 }],
@@ -63,6 +64,7 @@ test("recovered learner views reject swapped marks, missing updates and answer d
     unreadMentions: [{ id: "reply", mentionRead: false }],
     activity: [{ id: "reply", pendingMention: true, pendingReply: false, pendingEvent: false }],
     appliedGigs: [],
+    cardCourses: [{ courseCode: "CSC101", savedCount: 1, reviewCount: 0 }],
     savedCards: [{ id: "card", needsReview: false }],
     reviewCards: [],
     eventUpdates: [],
@@ -74,6 +76,9 @@ test("recovered learner views reject swapped marks, missing updates and answer d
   expect(() => checkLearnerViews({ ...b, appliedGigs: a.appliedGigs }, "learner-b")).toThrow();
   for (const change of [
     b,
+    { cardCourses: b.cardCourses },
+    { cardCourses: [{ ...a.cardCourses[0], cardAnswer: "private fixture" }] },
+    { cardCourses: [] },
     { activity: b.activity },
     { activity: [{ ...a.activity[0], pendingReply: true }] },
     { mentions: [{ ...a.mentions[0], pendingMention: true }] },

@@ -30,6 +30,7 @@ async function views(server, cookie) {
     "unreadMentions",
     "activity",
     "appliedGigs",
+    "cardCourses",
     "savedCards",
     "reviewCards",
     "eventUpdates",

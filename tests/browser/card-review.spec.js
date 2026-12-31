@@ -112,3 +112,91 @@ test("lost access during marking clears the answer and never announces success",
   await expect(page.getByText(card.message)).toHaveCount(0);
   await expect(page.getByText(/Marked for review on your account/)).toHaveCount(0);
 });
+
+test("course shortcuts launch the selected practice mode and discard old counts", async ({
+  page,
+}, info) => {
+  const button = (name) => page.getByRole("button", { name, exact: true });
+  const section = page.getByRole("region", { name: "Saved revision cards" });
+  const requests = [];
+  let denied = false;
+  await page.route("**/api/v1/board*", (route) => {
+    const q = Object.fromEntries(new URL(route.request().url()).searchParams);
+    requests.push(q);
+    const show = (items) => route.fulfill({ json: { items, next: null } });
+    if (denied)
+      return route.fulfill({ status: 403, json: { code: "BOARD_VERIFICATION_REQUIRED" } });
+    if (q.view === "cardCourses")
+      return show([
+        { courseCode: "CSC101", savedCount: 7, reviewCount: 3 },
+        { courseCode: "MAT201", savedCount: 5, reviewCount: 0 },
+      ]);
+    return show([
+      {
+        ...card,
+        courseCode: q.course,
+        needsReview: q.view === "reviewCards",
+        cardAnswer: "Hidden answer",
+      },
+    ]);
+  });
+  await page.goto("/campus#study");
+  await expect(button("Show my courses")).toBeVisible();
+  expect(requests).toEqual([]);
+  await page.getByLabel(/Practice course/).fill("BIO300");
+  await button("Show my courses").press("Enter");
+  await expect(button("Hide my courses")).toBeFocused();
+  await expect(section).toContainText("7 saved · 3 marked");
+  await expect(button("Review marked cards for MAT201")).toHaveCount(0);
+  await section.screenshot({ path: info.outputPath("courses.png") });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await button("Review marked cards for CSC101").press("Enter");
+  await expect(section).toContainText(card.message);
+  await expect(section).not.toContainText("Hidden answer");
+  await expect(section).not.toContainText("MAT201");
+  await expect(section.getByRole("heading", { level: 2 })).toBeFocused();
+  await button("End practice").click();
+  await expect(page.getByLabel("Only cards marked for review")).toBeChecked();
+  await expect(page.getByLabel(/Practice course/)).toHaveValue("CSC101");
+  await button("Show my courses").click();
+  await button("Practise all cards for MAT201").click();
+  await expect(section).toContainText(card.message);
+  await button("End practice").click();
+  await expect(page.getByLabel("Only cards marked for review")).not.toBeChecked();
+  await expect(page.getByLabel(/Practice course/)).toHaveValue("MAT201");
+  denied = true;
+  await button("Show my courses").click();
+  await expect(section).toContainText("Sign in with an eligible campus account");
+  await expect(section).not.toContainText("saved ·");
+  expect(requests).toEqual([
+    { view: "cardCourses" },
+    { view: "reviewCards", course: "CSC101" },
+    { view: "cardCourses" },
+    { view: "savedCards", course: "MAT201" },
+    { view: "cardCourses" },
+  ]);
+  expect(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]))).not.toMatch(
+    /MAT201|CSC101/,
+  );
+});
+
+test("empty course suggestions can be closed and refreshed without losing a draft", async ({
+  page,
+}) => {
+  let offline = true;
+  await page.route("**/api/v1/board*", (r) =>
+    offline ? r.abort() : r.fulfill({ json: { items: [], next: null } }),
+  );
+  await page.goto("/campus#study");
+  const toggle = page.getByRole("button", { name: "Show my courses" });
+  const draft = page.getByLabel(/Practice course/);
+  await draft.fill("MAT-201");
+  await toggle.click();
+  await expect(page.getByText(/Could not load courses/)).toBeVisible();
+  offline = false;
+  await toggle.click();
+  await expect(page.getByText(/No saved cards with course codes/)).toBeVisible();
+  await page.getByRole("button", { name: "Hide my courses" }).click();
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(draft).toHaveValue("MAT-201");
+});

@@ -17,7 +17,7 @@ pub(in crate::server) async fn list(
             ("course", s) if course.is_none() => course = Some(course_code(s)?),
             ("topic", s) if topic.is_none() && valid_topic(s) => topic = Some(s),
             ("review", "1") if view.is_none() => view = Some("review"),
-            ("view", name @ ("audit" | "blocked" | "decisions" | "saved" | "savedUpcoming" | "upcoming" | "eventUpdates" | "savedCards" | "reviewCards" | "replies" | "unreadReplies" | "mentions" | "unreadMentions" | "activity" | "mine" | "savedGigs" | "appliedGigs" | "openGigs")) if view.is_none() => {
+            ("view", name @ ("audit" | "blocked" | "decisions" | "saved" | "savedUpcoming" | "upcoming" | "eventUpdates" | "savedCards" | "reviewCards" | "cardCourses" | "replies" | "unreadReplies" | "mentions" | "unreadMentions" | "activity" | "mine" | "savedGigs" | "appliedGigs" | "openGigs")) if view.is_none() => {
                 view = Some(name)
             }
             ("thread", s) if thread.is_none() && s.len() == 36 && Uuid::parse_str(s).is_ok() => {
@@ -30,6 +30,7 @@ pub(in crate::server) async fn list(
     let accepts_topic = thread.is_none() && matches!(view, None | Some("mine" | "activity"));
     if (view.is_some() && thread.is_some() && (!cards || cursor.is_some()))
         || (topic.is_some() && !accepts_topic)
+        || (view == Some("cardCourses") && cursor.is_some())
     {
         return Err(invalid());
     }
@@ -40,7 +41,7 @@ pub(in crate::server) async fn list(
     let staff = actor.has("STAFF");
     let personal = matches!(
         view,
-        Some("decisions" | "blocked" | "saved" | "savedUpcoming" | "eventUpdates" | "savedCards" | "reviewCards" | "replies" | "unreadReplies" | "mentions" | "unreadMentions" | "activity" | "mine" | "savedGigs" | "appliedGigs" | "openGigs")
+        Some("decisions" | "blocked" | "saved" | "savedUpcoming" | "eventUpdates" | "savedCards" | "reviewCards" | "cardCourses" | "replies" | "unreadReplies" | "mentions" | "unreadMentions" | "activity" | "mine" | "savedGigs" | "appliedGigs" | "openGigs")
     );
     if (matches!(view, Some("review" | "audit")) && !staff) || (personal && !actor.has("BUYER")) {
         return Err(err(403, "DENIED"));
@@ -51,6 +52,7 @@ pub(in crate::server) async fn list(
     let filters = PostFilters { view, thread, cursor, topic, course: course.as_deref() };
     let mut items = match view {
         Some("audit") => audit(db, cursor).await?,
+        Some("cardCourses") => card_courses(db, &actor.id, verified).await?,
         Some("blocked") => blocked(db, &actor.id, cursor).await?,
         _ => posts(db, &actor.id, verified, filters).await?,
     };
@@ -62,6 +64,41 @@ pub(in crate::server) async fn list(
         V::Null
     };
     Ok(json!({"items":items,"next":next,"verifiedOnly":verified}))
+}
+
+// Aggregate only the caller's visible, labelled revision cards. The course
+// picker never needs post IDs, authors, questions or answers.
+async fn card_courses(db: &mut Db, actor: &str, verified: bool) -> Result<Vec<V>> {
+    let mut sql = sqlx::QueryBuilder::new(
+        "SELECT card.courseCode, CAST(COUNT(*) AS SIGNED) AS saved_count,
+         CAST(COUNT(CASE WHEN b.needsReview=1 THEN 1 END) AS SIGNED) AS review_count
+         FROM CampusBookmark b JOIN (SELECT p.id,p.cooperativeId,p.courseCode",
+    );
+    sql.push(AUDIENCE).push(
+        " AND p.parentId IS NULL AND p.topic='Study'
+          AND p.cardAnswer IS NOT NULL AND p.courseCode IS NOT NULL
+         ) card ON card.id=b.postId AND card.cooperativeId=b.cooperativeId
+         WHERE b.accountId=? AND b.cooperativeId='campus'
+         GROUP BY card.courseCode
+         ORDER BY review_count DESC,saved_count DESC,card.courseCode ASC LIMIT 12",
+    );
+    let rows = sql
+        .build()
+        .bind(verified)
+        .bind(actor)
+        .bind(actor)
+        .bind(actor)
+        .fetch_all(db)
+        .await?;
+    let mut items = Vec::with_capacity(rows.len());
+    for row in rows {
+        items.push(json!({
+            "courseCode": row.try_get::<String, _>(0)?,
+            "savedCount": row.try_get::<i64, _>(1)?,
+            "reviewCount": row.try_get::<i64, _>(2)?
+        }));
+    }
+    Ok(items)
 }
 
 async fn blocked(db: &mut Db, actor: &str, cursor: Option<&str>) -> Result<Vec<V>> {
