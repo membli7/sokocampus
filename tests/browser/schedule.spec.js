@@ -99,7 +99,7 @@ test("saved schedule keeps the course, checks EAT locally and returns from discu
 test("real buyer sessions see only their own saved upcoming activities", async ({
   page,
   baseURL,
-  request,
+  browser,
 }) => {
   process.env.DATABASE_URL = config("e2e").DATABASE_URL;
   const { database, token, digest } = await import("@soko/db");
@@ -123,7 +123,7 @@ test("real buyer sessions see only their own saved upcoming activities", async (
   const host = await student(),
     reader = await student();
   const message = "Statistics workshop " + token().slice(0, 8);
-  const { id } = await database.campusPost.create({
+  await database.campusPost.create({
     data: {
       id: crypto.randomUUID(),
       authorId: host.id,
@@ -162,27 +162,36 @@ test("real buyer sessions see only their own saved upcoming activities", async (
   await expect(page.locator("input[name=when]")).toHaveValue("2030-01-04T10:30");
   await button("Add to planner").click();
   await expect(button("Check event")).toBeVisible();
-  // Use an independent organiser session while the reader keeps a local draft.
-  const cookie = "soko=" + host.raw;
-  const profile = await request.get("/api/v1/identity", { headers: { Cookie: cookie } });
-  expect(profile.status()).toBe(200);
-  const { csrf } = await profile.json();
-  async function move(eventRevision, eventAt) {
-    const response = await request.post("/api/v1/board", {
-      headers: { Cookie: cookie, Origin: new URL(baseURL).origin, "X-CSRF": csrf },
-      data: { action: "reschedule", id, eventRevision, eventAt, key: crypto.randomUUID() },
-    });
-    expect(response.status()).toBe(200);
+  // Drive the organiser through the same form as a student. A separate context
+  // keeps its session and anti-forgery cookie together throughout both edits.
+  const organiser = await browser.newContext({ baseURL, viewport: page.viewportSize() });
+  try {
+    await organiser.addCookies([
+      { name: "soko", value: host.raw, url: new URL("/", baseURL).href, httpOnly: true },
+    ]);
+    const editor = await organiser.newPage();
+    await editor.goto("/campus#board");
+    await editor.getByRole("button", { name: "My posts", exact: true }).click();
+    const workshop = editor.locator("article").filter({ hasText: message });
+    async function move(local, utc) {
+      await workshop.getByText("Manage event", { exact: true }).click();
+      await workshop.getByLabel("New start time (EAT)").fill(local);
+      await workshop.getByRole("button", { name: "Update time", exact: true }).click();
+      await expect(editor.getByText("Event time updated.", { exact: true })).toBeVisible();
+      await expect(workshop.locator("time")).toHaveAttribute("datetime", utc);
+    }
+    await move("2030-01-04T12:00", "2030-01-04T09:00:00Z");
+    await page.getByText("Campus board", { exact: true }).click();
+    await button("Unread activity").click();
+    await expect(row).toContainText("Planner time differs");
+    await row.getByRole("button", { name: "Open my planner" }).click();
+    await expect(button("Check event")).toBeFocused();
+    await button("Check event").click();
+    await expect(row).toContainText("at 12:00 EAT");
+    await move("2030-01-04T13:00", "2030-01-04T10:00:00Z");
+  } finally {
+    await organiser.close();
   }
-  await move(0, "2030-01-04T09:00:00Z");
-  await page.getByText("Campus board", { exact: true }).click();
-  await button("Unread activity").click();
-  await expect(row).toContainText("Planner time differs");
-  await row.getByRole("button", { name: "Open my planner" }).click();
-  await expect(button("Check event")).toBeFocused();
-  await button("Check event").click();
-  await expect(row).toContainText("at 12:00 EAT");
-  await move(1, "2030-01-04T10:00:00Z");
   await button("Use board time").click();
   await expect(row).toContainText("changed again");
   await expect(row).toContainText("· 10:30 EAT");
