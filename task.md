@@ -330,6 +330,8 @@ Use a repeatable local baseline of 10 concurrent buyers making 100 reservation r
 
 **1 January 2027 · Offline practice and updates.** [Run 53110025381](https://github.com/membli7/sokocampus/actions/runs/53110025381) passed 293 tests and restored 43 tables on the previous revision. Expanded [offline practice](docs/student-hub.md#updating-offline-practice--1-january-2027) to 12 questions, verified active worker replies and added retry without discarding drafts. The local production web build, contract, changed-file formatting and lint, lockfile audit, 47 JavaScript unit tests and 14 focused browser cases passed. Inspected phone and desktop layouts and scanned the expanded offline page with axe. Check the signed-out launch in branch CI. Installed Android and iOS upgrades, screen readers and sustained peak load remain release checks.
 
+The same-URL upgrade trial caught a stale readiness check in `dbd5eb4`. Both new regression cases failed before the fix. After waiting for the update check, all 16 focused browser cases, 47 unit tests, the contract check, changed-file lint and formatting and the web build passed. Verified the actual transition from three to 12 questions with unsubmitted drafts at both viewport sizes.
+
 ### T09 — Reproducible handoff and BBIT evidence
 
 - [ ] After T08a and T08b, repeat setup from a clean checkout and update the README with tested commands, safe reset instructions, roles and a short A–E walkthrough. Prepare a concise project report and evaluation worksheet.

@@ -173,6 +173,30 @@ test("an invalid offline reply allows a keyboard retry without losing a draft", 
   await expect(draft).toHaveValue("Draft for tomorrow");
 });
 
+test("a returning student sees the verified count after the same URL updates", async ({ page }) => {
+  await ready(page);
+  await page.addInitScript(() => {
+    // A registration can still expose the previous quiz until update() resolves.
+    const update = ServiceWorkerRegistration.prototype.update;
+    const post = ServiceWorker.prototype.postMessage;
+    let checked = false;
+    ServiceWorkerRegistration.prototype.update = async function () {
+      const registration = await update.call(this);
+      checked = true;
+      return registration;
+    };
+    ServiceWorker.prototype.postMessage = function (message, ports) {
+      if (!checked && message === "practice-status") {
+        ports[0].postMessage({ questions: 3 });
+        return;
+      }
+      return post.call(this, message, ports);
+    };
+  });
+  await page.reload();
+  await expect(page.getByText(/12 public practice questions/)).toBeVisible();
+});
+
 test("a worker update reaches new launches while another tab keeps its draft", async ({
   context,
   page,

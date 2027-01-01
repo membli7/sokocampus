@@ -6,17 +6,19 @@ const worker = "/study-worker.js";
 
 async function prepareQuiz(signal) {
   if (process.env.NODE_ENV !== "production" || !navigator.serviceWorker) return "unsupported";
-  const registration = await navigator.serviceWorker.register(worker, {
-    scope: "/campus",
-    updateViaCache: "none",
-  });
+  const scope = new URL("/campus", location.origin).href;
+  const script = new URL(worker, location.origin).href;
+  const existing = await navigator.serviceWorker.getRegistration(scope);
+  signal.throwIfAborted();
+  // Registering an unchanged URL can return the old active worker before the
+  // browser starts checking for a new script. Wait for that check explicitly.
+  const registration =
+    existing?.scope === scope && existing.active?.scriptURL === script
+      ? await existing.update()
+      : await navigator.serviceWorker.register(worker, { scope, updateViaCache: "none" });
   signal.throwIfAborted();
   const candidate = registration.installing || registration.waiting || registration.active;
-  if (
-    registration.scope !== new URL("/campus", location.origin).href ||
-    candidate?.scriptURL !== new URL(worker, location.origin).href
-  )
-    return 0;
+  if (registration.scope !== scope || candidate?.scriptURL !== script) return 0;
 
   // The previous worker can still be active during an upgrade. Ask the new
   // worker directly after activation, without sending any account information.
