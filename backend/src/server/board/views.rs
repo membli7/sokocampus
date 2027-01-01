@@ -235,8 +235,14 @@ async fn posts(
             (SELECT r.postId FROM CampusReplyRead r WHERE r.accountId=root.authorId
              AND r.cooperativeId=p.cooperativeId AND r.postId=p.id) AS read_marker ");
     }
-    sql.push(evidence)
-        .push(",p.courseCode AS course_code,p.cardAnswer AS card_answer,DATE_FORMAT(p.eventAt,'%Y-%m-%dT%H:%i:%sZ') AS event_start,
+    // Practice pages only need questions, including the extra pagination row.
+    // Fetch the answer only for an explicit, bookmark-scoped reveal in practice.
+    let include_answer = !cards || thread.is_some();
+    sql.push(evidence);
+    if include_answer {
+        sql.push(",p.cardAnswer AS card_answer");
+    }
+    sql.push(",p.courseCode AS course_code,DATE_FORMAT(p.eventAt,'%Y-%m-%dT%H:%i:%sZ') AS event_start,
                p.eventRevision AS event_revision,
                DATE_FORMAT(p.cancelledAt,'%Y-%m-%dT%H:%i:%sZ') AS cancelled_at ")
         .push(scope);
@@ -367,7 +373,7 @@ async fn posts(
         if let Some(code) = row.try_get::<Option<String>, _>("course_code")? {
             item["courseCode"] = json!(code);
         }
-        if (!cards || thread.is_some())
+        if include_answer
             && let Some(answer) = row.try_get::<Option<String>, _>("card_answer")?
         {
             item["cardAnswer"] = json!(answer);

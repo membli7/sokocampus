@@ -1,4 +1,6 @@
 import "./environment.js";
+import { availableParallelism, cpus } from "node:os";
+import { setTimeout as delay } from "node:timers/promises";
 import { database, digest, manage, token } from "@soko/db";
 import request from "supertest";
 import { createApi } from "../support/api.js";
@@ -1835,3 +1837,151 @@ test("course shortcuts are bounded and break count ties by code without truncati
     expect.objectContaining({ id: rows[12].id }),
   ]);
 });
+
+// Use separate writer and reader sessions. Every read below follows its own
+// committed change while the other students are still using the same rows.
+test("sustained study and inbox traffic keeps private marks separate across devices", async () => {
+  const url = new URL(process.env.DATABASE_URL);
+  expect([url.protocol, url.hostname, url.pathname]).toEqual([
+    "mysql:",
+    "127.0.0.1",
+    "/soko_integration",
+  ]);
+  const author = await actor();
+  const learners = [];
+  for (let i = 0; i < 8; i++) {
+    const writer = await actor();
+    learners.push({ writer, reader: await session(writer.account) });
+  }
+  const rounds = 60;
+  const cooperativeId = "campus";
+  const authorId = author.account.id;
+  const courses = Array.from({ length: 10 }, (_, i) => "CS" + (100 + i));
+  const cards = Array.from({ length: 1000 }, (_, i) => ({
+    id: uuid(),
+    cooperativeId,
+    authorId,
+    topic: "Study",
+    message: "Review question " + i,
+    cardAnswer: "Example answer",
+    courseCode: courses[i % courses.length],
+    createdAt: new Date(Date.UTC(2026, 11, 1) - 1000 * i),
+  }));
+  const target = cards[0].id;
+  const samples = { write: [], replay: [], practice: [], courses: [], activity: [] };
+  async function timed(kind, request) {
+    const start = performance.now();
+    const response = await request.timeout({ deadline: 10000 });
+    samples[kind].push(performance.now() - start);
+    expect(response.status).toBe(200);
+    if (kind === "write" || kind === "replay") return response.body.id;
+    expect(response.headers["cache-control"]).toBe("no-store");
+    return response.body.items;
+  }
+  const ids = cards.map((c) => c.id);
+  try {
+    const notice = await post(
+      author,
+      publish(learners.map(({ writer }) => "@" + writer.account.username).join(" ")),
+    );
+    ids.push(notice);
+    await database.campusPost.createMany({ data: cards });
+    for (const [index, { writer }] of learners.entries()) {
+      // Give each student a distinct number of older marks in every course.
+      await database.campusBookmark.createMany({
+        data: cards.map(({ id }, i) => ({
+          cooperativeId,
+          accountId: writer.account.id,
+          postId: id,
+          needsReview: i >= courses.length && i < courses.length * (2 * index + 1),
+        })),
+      });
+    }
+
+    const start = performance.now();
+    const results = await Promise.allSettled(
+      learners.map(async ({ writer, reader }, index) => {
+        let previous;
+        for (let round = 0; round < rounds; round++) {
+          const began = performance.now();
+          const marked = (round + index) % 2 === 0;
+          const read = (round + Math.floor(index / 2)) % 2 === 0;
+          const card = { action: marked ? "markCard" : "unmarkCard", id: target, key: uuid() };
+          const mention = {
+            action: read ? "readMention" : "unreadMention",
+            id: notice,
+            key: uuid(),
+          };
+          expect(await timed("write", writer.send(card))).toBe(target);
+          // An old successful command arriving on the second device must not
+          // undo a later decision, even when many people mark the same card.
+          if (round % 10 === 9) expect(await timed("replay", reader.send(previous))).toBe(target);
+          previous = card;
+          const practice = await timed("practice", reader.get("?view=savedCards&course=CS100"));
+          expect(practice).toHaveLength(1);
+          expect(practice[0]).toMatchObject({ id: target, needsReview: marked, saved: true });
+          expect(Object.hasOwn(practice[0], "cardAnswer")).toBe(false);
+
+          expect(await timed("write", writer.send(mention))).toBe(notice);
+          const inbox = await timed("activity", reader.get("?view=activity&topic=Study"));
+          expect(
+            inbox.map((p) => [p.id, p.pendingMention, p.pendingReply, p.pendingEvent]),
+          ).toEqual(read ? [] : [[notice, true, false, false]]);
+          const summary = await timed("courses", reader.get("?view=cardCourses"));
+          expect(summary).toEqual(
+            courses.map((courseCode) => ({
+              courseCode,
+              savedCount: 100,
+              reviewCount: 2 * index + Number(marked && courseCode === "CS100"),
+            })),
+          );
+          // One cycle per second at most. Never catch up with a burst.
+          await delay(Math.max(0, 1000 - (performance.now() - began)));
+        }
+      }),
+    );
+    const durationMs = Math.round(performance.now() - start);
+    const failure = results.find((r) => r.status === "rejected");
+    if (failure) throw failure.reason;
+    for (const { writer } of learners) {
+      const accountId = writer.account.id;
+      expect(
+        await database.commandResult.count({
+          where: { cooperativeId, actorId: accountId, operation: "board" },
+        }),
+      ).toBe(rounds * 2);
+      expect(await database.campusBookmark.count({ where: { cooperativeId, accountId } })).toBe(
+        cards.length,
+      );
+    }
+    const metrics = {};
+    for (const [kind, times] of Object.entries(samples)) {
+      times.sort((a, b) => a - b);
+      expect(times).toHaveLength(
+        learners.length *
+          (kind === "replay" ? rounds / 10 : kind === "write" ? rounds * 2 : rounds),
+      );
+      metrics[kind] = {
+        requests: times.length,
+        p95Ms: Number(times[Math.ceil(times.length * 0.95) - 1].toFixed(2)),
+      };
+    }
+    const [mysql] = await database.$queryRaw`SELECT VERSION() AS version`;
+    console.log(
+      JSON.stringify({
+        operation: "study-mixed",
+        learners: learners.length,
+        rounds,
+        bookmarks: learners.length * cards.length,
+        durationMs,
+        metrics,
+        node: process.version,
+        mysql: mysql.version,
+        cpu: cpus()[0]?.model,
+        parallelism: availableParallelism(),
+      }),
+    );
+  } finally {
+    await database.campusPost.deleteMany({ where: { cooperativeId, authorId, id: { in: ids } } });
+  }
+}, 150000);

@@ -335,3 +335,21 @@ Two browser windows can stay visible side by side. A signed-in window now checks
 This is not a screen lock. Other content can remain visible in an inactive window. Sign out before handing over a device. A continuously focused page still depends on session notices or another access check to detect remote revocation. Returning can trigger both visibility and focus events, so the API may receive two identity reads. No write is replayed.
 
 Run the session-boundary, receipt-privacy, planner-pickups and study-cards Playwright specs on disposable data. The last uses two real test sessions. Window events are simulated. Verify actual split-screen switching, mobile suspension, keyboard and screen reader behaviour on devices before release. This change uses the existing identity endpoint and needs no migration. Reverting the web change restores the previous tab-only behaviour and reopens the window-switch gap.
+
+## Mixed study and inbox load · 1 January 2027
+
+Practice queries for saved and marked cards now omit the answer column from the database result until a student requests a specific card. MySQL still checks whether the post has an answer. A reveal requires the student's current bookmark, board access and visibility. The board and discussion views continue to show shared answers to their permitted audience. This reduces the data fetched during practice. It does not make a published answer confidential.
+
+### Repeat the check
+
+Follow the [disposable integration setup](reservation-load.md#reproduce) through `pnpm compile`. Use a single process, the listening Rust API and loopback MySQL database `soko_integration`. Run the following at the repository root.
+
+```sh
+node --experimental-vm-modules node_modules/jest/bin/jest.js --runInBand --runTestsByPath tests/integration/board.test.js -t 'sustained study and inbox'
+```
+
+Eight fictional students each have two authenticated sessions. The test seeds 1,000 shared cards across ten courses and 8,000 bookmarks with distinct review totals. A fictional author mentions all eight students through the board API. Each student completes 60 cycles paced at one per second, updating a review mark and a mention on the same two shared posts. Their other session checks the practice question, filtered activity and all course counts. Every tenth cycle it also retries the previous card command after a newer decision.
+
+Expect 960 new writes, 48 replays and 1,440 reads. An unexpected status, cached read, answer in practice, incorrect mark, unexpected alert, lost bookmark or extra command record fails the test. A successful `study-mixed` log entry gives runtime information, elapsed time, counts and nearest-rank p95 per operation. Timing starts after setup and includes pacing. Individual request measurements include local HTTP and parsing, excluding assertions and pacing. No student content or credentials are needed for the report.
+
+The test removes only its own posts and dependent bookmarks and mentions. Fictional accounts, sessions and command history can remain in the disposable database. Revert the API query independently of the client if needed. No schema migration or data repair is required. Compare repeated runs on equivalent hardware. This one-minute workload does not establish peak campus capacity, mobile latency or long-term reliability. Follow up with longer trials mixing new posts, moderation and event changes alongside study traffic.
