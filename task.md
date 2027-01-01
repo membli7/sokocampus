@@ -252,6 +252,8 @@ Passed 9 Rust, 26 Jest unit, 24 integration and 30 Chrome tests. Inspected check
 
 **Acceptance checks** — Reject invalid codes, premature collection, repeated handover and cancellation after pickup. Confirm one successful handover converts reserved stock to collected stock exactly once. Verify the buyer sees the new status and staff can measure waiting time. Race cancellation against handover. Exactly one outcome may commit. Test a missed pickup and damaged reserved stock. Confirm each refund, release and code invalidation occurs once. Reconcile the affected batch before reopening sales.
 
+**1 January 2027 · Waiting buyers.** [Run 53142648199](https://github.com/membli7/sokocampus/actions/runs/53142648199) passed 299 tests and restored 43 tables on the previous revision. Added [staff filtering by recorded arrival](docs/handover.md#waiting-buyers). Local production web build, Prisma generation, contract check, changed JS formatting and lint, 47 unit tests, lockfile audit and both focused browser cases passed. Inspected synthetic 360, 390 and 1440 pixel layouts and a 720 pixel viewport at 200% CSS zoom. The queue axe scan found no violations in the selected WCAG A and AA rules at 390 pixels and at zoom. Verify the 22-order cursor fixture and authenticated handover in CI. Pending checks include peak queue query plans, physical phones and screen readers.
+
 ## Stage 4 — Reports and evidence
 
 ### T07 — Expenses and Shop Overview

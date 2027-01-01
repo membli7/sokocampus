@@ -235,7 +235,15 @@ test("buyer recovers, pays and refunds, then collects a second order", async ({
       await queue.getByRole("button", { name: "Mark ready", exact: true }).click();
       await expect(queue.locator(".badge")).toHaveText("Ready");
       await queue.getByRole("button", { name: "Record arrival", exact: true }).click();
-      await expect(queue.getByLabel("Collection code")).toBeVisible();
+      await expect(
+        queue.getByRole("button", { name: "Confirm collection", exact: true }),
+      ).toBeEnabled();
+      await queue.getByLabel("Order status").selectOption({ label: "Waiting buyers" });
+      await queue.getByRole("button", { name: "Apply filters", exact: true }).press("Enter");
+      await expect(queue.getByText(/Longest wait first/)).toBeVisible();
+      await expect(queue.locator(".queue-row")).toContainText(paid.id);
+      await expect(queue.getByText(/^Waiting \d+ min/)).toBeVisible();
+      await expect(queue.getByLabel("Collection code")).toHaveValue("");
       await queue.screenshot({ path: info.outputPath("ready.png") });
       expect(await shop.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
         true,
@@ -261,6 +269,8 @@ test("buyer recovers, pays and refunds, then collects a second order", async ({
       await expect(queue.getByText(/Collection confirmed/)).toBeVisible();
       await expect(queue.getByText(/Waited/)).toBeVisible();
       await queue.screenshot({ path: info.outputPath("collected.png") });
+      await queue.getByRole("button", { name: "Refresh queue" }).click();
+      await expect(queue.getByText(/No waiting buyers/)).toBeVisible();
       // The receipt was open before staff collected. Recheck without refreshing the page.
       await receipt.getByText("Show collection code").click();
       await expect(receipt.getByText("Collection code no longer active.")).toBeVisible();

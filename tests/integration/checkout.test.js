@@ -405,6 +405,7 @@ async function scenario(cleanRun) {
     await exerciseQueue({
       staff,
       buyer,
+      other,
       finance,
       slotId,
       batchId,
@@ -470,6 +471,7 @@ async function scenario(cleanRun) {
 async function exerciseQueue({
   staff,
   buyer,
+  other,
   finance,
   slotId,
   batchId,
@@ -519,6 +521,10 @@ async function exerciseQueue({
   }
   await buyer.http.get(path).expect(403);
   await finance.http.get(path).expect(403);
+  const waiting = "?status=WAITING";
+  await buyer.http.get(path + waiting).expect(403);
+  await finance.http.get(path + waiting).expect(403);
+  await checkWaitingPages({ staff, buyer, other, slotId, listingId, now, queue });
   const missed = (await pay(1)).orderId;
   await buyer.shop("queue", cmd(missed, "pack")).expect(403);
   await action(missed, "missed").expect(409);
@@ -547,8 +553,13 @@ async function exerciseQueue({
   await action(id, "ready").expect(200);
   expect(await status()).toBe("READY");
   await save(collect).expect(409);
+  const waitingForOrder = () => queue(waiting + "&search=" + id);
+  expect((await waitingForOrder()).body.items).toEqual([]);
   await action(id, "arrive").expect(200);
   await action(id, "arrive").expect(409);
+  const arrived = await waitingForOrder();
+  expect(arrived.body.items).toMatchObject([{ orderId: id, state: "READY", started: false }]);
+  expect(arrived.text.includes(collect.code) || arrived.text.includes(buyer.id)).toBe(false);
   expect((await schedule(buyer)).items[0]).toMatchObject({ state: "READY", arrived: true });
   await save(collect).expect(409);
   await time(now, now + 60000);
@@ -567,6 +578,7 @@ async function exerciseQueue({
   await save({ ...collect, code: wrong }).expect(409);
   await buyer.command(cmd(id, "cancel")).expect(409);
   expect(await status()).toBe("COLLECTED");
+  expect((await waitingForOrder()).body.items).toEqual([]);
   expect((await schedule(buyer)).items).toEqual([]);
   expect((await buyer.http.get("/api/v1/receipt?reveal=1&orderId=" + id)).body.code === null).toBe(
     true,
@@ -652,4 +664,56 @@ async function exerciseQueue({
   expect((await batch()).reserved).toBe(0);
   expect((await fund()).deposits.toFixed(2)).toBe("0.00");
   if (!collected) await released(race.orderId);
+}
+
+// Disposable read fixture only. The checkout journey exercises real payment,
+// arrival and collection separately without mixing these rows into the ledger.
+async function checkWaitingPages({ staff, buyer, other, slotId, listingId, now, queue }) {
+  const prefix = uuid().slice(0, 8);
+  const rows = Array.from({ length: 22 }, (_, i) => ({
+    ...where(prefix + uuid().slice(8)),
+    slotId,
+    buyerId: i % 2 ? buyer.id : other.id,
+    state: ["PAID", "PACKING", "READY"][i % 3],
+    total: "350.00",
+    createdAt: new Date(now - 120000),
+    expiresAt: new Date(now + 600000),
+    arrivalStaffId: staff.id,
+    arrivedAt: new Date(now - 60000 + Math.min(i, 19) * 1000),
+  }));
+  const ids = rows.map((r) => r.id);
+  const selected = { ...scope, id: { in: ids } };
+  const query = "?status=WAITING&search=" + prefix;
+  try {
+    await db.customerOrder.createMany({ data: rows });
+    await db.orderLine.createMany({
+      data: ids.map((orderId) => ({
+        ...where(uuid()),
+        orderId,
+        listingId,
+        quantity: 1,
+        unitPrice: "350.00",
+      })),
+    });
+    const page = await queue(query);
+    expect(page.headers["cache-control"]).toMatch(/no-store/);
+    const ordered = [...ids.slice(0, 19), ...ids.slice(19).sort()];
+    expect(page.body.items.map((r) => r.orderId)).toEqual(ordered.slice(0, 20));
+    expect(page.body.next).toBe(ordered[19]);
+    for (const person of [buyer, other, staff]) {
+      expect(page.text).not.toContain(person.id);
+      expect(page.text).not.toContain(person.username);
+    }
+    await db.customerOrder.update({
+      where: key(page.body.next),
+      data: { state: "CANCELLED", closedAt: new Date(now) },
+    });
+    const next = await queue(query + "&cursor=" + page.body.next);
+    expect(next.body.items.map((r) => r.orderId)).toEqual(ordered.slice(20));
+    expect(next.body.next).toBeNull();
+    expect((await queue("?status=WAITING&search=" + page.body.next)).body.items).toEqual([]);
+  } finally {
+    await db.orderLine.deleteMany({ where: { ...scope, orderId: { in: ids } } });
+    await db.customerOrder.deleteMany({ where: selected });
+  }
 }

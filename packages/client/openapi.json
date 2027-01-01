@@ -1486,6 +1486,7 @@
     "/api/v1/shop/queue": {
       "get": {
         "operationId": "QueueController_list",
+        "description": "Campus staff only. WAITING lists open paid, packing and ready orders with a recorded arrival, oldest arrival first. Other filters use pickup start time. Order ID breaks ties. Keep the same filters when following a cursor.",
         "parameters": [
           {
             "name": "cursor",
@@ -1502,6 +1503,7 @@
               "type": "string",
               "enum": [
                 "ACTIVE",
+                "WAITING",
                 "PAID",
                 "PACKING",
                 "READY",
