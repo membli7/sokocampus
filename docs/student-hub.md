@@ -160,14 +160,24 @@ Local checks passed for the Next.js production build, contract drift, formatting
 ## Home screen and offline practice · 28 December 2026
 
 1. Open **Student hub → Get the app** online in the production build on loopback or HTTPS. Follow **Add to home screen**. **Install SokoCampus** appears only when the browser offers a prompt. Dismissing it returns focus to the instructions.
-2. Wait for **Offline practice quiz ready**. Disconnect and open the hub again. Try the three public questions using Enter or touch. Reconnect and choose **Retry Student hub**. The quiz saves no progress.
+2. Wait for **Offline practice quiz ready** and the question count. Disconnect and open the hub again. Choose a topic and use Enter or touch to reveal answers. Reconnect and choose **Try online** at the top or **Retry Student hub** at the bottom. The quiz saves no progress.
 3. On a shared device, disable **Save on this device** before signing out while connected. The browser copy is unencrypted.
 
 The production client registers /study-worker.js for /campus. Only failed network GET navigations to the exact hub path without a query receive the embedded quiz. Board and study shortcuts also open this quiz offline. HTTP errors pass through. The worker never stores responses, reads device plans, queues actions or handles API calls. Accounts, orders, market shortcuts and live discussions require connectivity. No database migration or new dependency is needed.
 
-Close hub windows and reopen online to pick up a waiting worker. For rollback, keep the worker URL available with a replacement that unregisters its own registration on activation, remove registration from the client and reopen online. Deleting the file alone can leave the previous worker active. Avoid clearing unrelated storage.
+For rollback, restore the previous client and worker together at the same URLs. To retire offline support, keep the worker URL available with a replacement that unregisters its own registration on activation, remove registration from the client and reopen online. Deleting the file alone can leave the previous worker active. Avoid clearing unrelated storage.
 
 Local production build, contract check, changed-file formatting and lint, 37 unit tests and 54 browser cases passed. The lockfile audit reported no advisories. Checked 360 and 1440 pixel Chromium layouts, plus the installation and quiz screens at 390, 768 and 200% CSS zoom on a 720-pixel viewport. Browser tests use simulated install events and actual network disconnection in Playwright, including removal and restoration of a worker. The account test in CI checks sign-out with the test API before offline launch and reconnection. Still verify real iOS and Android installation, screen reader announcements and replacement of a previous app version on physical phones.
+
+## Updating offline practice · 1 January 2027
+
+Students can practise 12 public questions across everyday maths, research skills, computing and campus business. Topic links move keyboard focus to the relevant heading. **Back to topics** returns focus to the menu.
+
+The hub checks the worker scope and script URL, waits for activation and asks the active worker for the question count over a private message port. Only the count comes back. A failed check or ten-second timeout offers **Retry offline setup** without reloading the planner. If service workers are unavailable, the connected hub still works. Readiness applies to this browser profile at the time of the check. Recheck online after switching profiles or clearing site storage.
+
+An updated quiz activates immediately because it contains only a standalone public document and shares no cached application state. Revisit this decision before adding any cached assets or changing the request boundary. To verify an upgrade, leave a fictional unsaved planner draft in one controlled window. Open the new build online in another window, check the count, disconnect and launch the hub again. Check the new questions, the original draft in its original window and the absence of any draft in the offline document.
+
+Chromium regression tests replace the worker using two script URLs with the same payload. They also simulate an invalid count and verify keyboard retry. A separate axe scan with all answers expanded reported no violations for the selected WCAG A and AA rules at 390 and 768 pixels and at 200% CSS zoom on a 720-pixel viewport. Only the scan allowed script injection. Test an actual old-to-new build update and screen reader announcements on installed phones before release.
 
 ## Session changes on a shared device · 28 December 2026
 

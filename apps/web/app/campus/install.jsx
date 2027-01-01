@@ -4,16 +4,108 @@ import { Button } from "@soko/ui";
 
 const worker = "/study-worker.js";
 
-async function prepareQuiz() {
-  if (process.env.NODE_ENV !== "production" || !("serviceWorker" in navigator)) return false;
+async function prepareQuiz(signal) {
+  if (process.env.NODE_ENV !== "production" || !navigator.serviceWorker) return "unsupported";
   const registration = await navigator.serviceWorker.register(worker, {
     scope: "/campus",
     updateViaCache: "none",
   });
-  const ready = await navigator.serviceWorker.ready;
+  signal.throwIfAborted();
+  const candidate = registration.installing || registration.waiting || registration.active;
+  if (
+    registration.scope !== new URL("/campus", location.origin).href ||
+    candidate?.scriptURL !== new URL(worker, location.origin).href
+  )
+    return 0;
+
+  // The previous worker can still be active during an upgrade. Ask the new
+  // worker directly after activation, without sending any account information.
+  return new Promise((resolve) => {
+    const channel = new MessageChannel();
+    function finish(count) {
+      candidate.removeEventListener("statechange", verify);
+      signal.removeEventListener("abort", cancel);
+      channel.port1.close();
+      channel.port2.close();
+      resolve(count);
+    }
+    function cancel() {
+      finish(0);
+    }
+    function verify() {
+      if (candidate.state === "redundant") return cancel();
+      if (candidate.state !== "activated") return;
+      candidate.removeEventListener("statechange", verify);
+      channel.port1.onmessage = ({ data }) => {
+        const count = data?.questions;
+        finish(
+          registration.active === candidate && Number.isSafeInteger(count) && count > 0 ? count : 0,
+        );
+      };
+      try {
+        candidate.postMessage("practice-status", [channel.port2]);
+      } catch {
+        cancel();
+      }
+    }
+    signal.addEventListener("abort", cancel);
+    candidate.addEventListener("statechange", verify);
+    verify();
+  });
+}
+
+function OfflineQuiz() {
+  const [quiz, setQuiz] = useState(null);
+  const [attempt, retry] = useState(0);
+  const status = useRef(null);
+
+  useEffect(() => {
+    if (attempt > 0) status.current?.focus();
+    const controller = new AbortController();
+    const timeout = setTimeout(() => {
+      controller.abort();
+      setQuiz(0);
+    }, 10000);
+    prepareQuiz(controller.signal)
+      .catch(() => 0)
+      .then((count) => {
+        clearTimeout(timeout);
+        if (!controller.signal.aborted) setQuiz(count);
+      });
+    return () => {
+      clearTimeout(timeout);
+      controller.abort();
+    };
+  }, [attempt]);
+
+  let label = "Checking offline support…";
+  if (quiz === "unsupported") label = "Offline quiz unavailable in this browser";
+  else if (quiz === 0) label = "Offline setup failed. Check your connection and try again.";
+  else if (quiz !== null) label = "Offline practice quiz ready";
+
   return (
-    ready.scope === registration.scope &&
-    ready.active?.scriptURL === new URL(worker, location.origin).href
+    <>
+      <output tabIndex={-1} ref={status}>
+        {label}
+      </output>
+      {quiz === 0 && (
+        <button
+          type="button"
+          onClick={() => {
+            setQuiz(null);
+            retry((n) => n + 1);
+          }}
+        >
+          Retry offline setup
+        </button>
+      )}
+      <p>
+        {typeof quiz === "number" &&
+          quiz > 0 &&
+          `Open Student hub offline for ${quiz} public practice questions. `}
+        Your account, planner, campus posts and market need a connection to open.
+      </p>
+    </>
   );
 }
 
@@ -22,10 +114,8 @@ export function Install() {
   const [installed, markInstalled] = useState(false);
   const [message, announce] = useState("");
   const help = useRef(null);
-  const [quiz, setQuiz] = useState(null);
 
   useEffect(() => {
-    let active = true;
     function capture(event) {
       event.preventDefault();
       offer(event);
@@ -40,16 +130,7 @@ export function Install() {
     );
     window.addEventListener("beforeinstallprompt", capture);
     window.addEventListener("appinstalled", installedApp);
-    const timeout = setTimeout(() => setQuiz(false), 10000);
-    prepareQuiz()
-      .catch(() => false)
-      .then((ready) => {
-        clearTimeout(timeout);
-        if (active) setQuiz(ready);
-      });
     return () => {
-      clearTimeout(timeout);
-      active = false;
       window.removeEventListener("beforeinstallprompt", capture);
       window.removeEventListener("appinstalled", installedApp);
     };
@@ -94,17 +175,7 @@ export function Install() {
         </>
       )}
       <output>{message}</output>
-      <output>
-        {quiz === null
-          ? "Checking offline support…"
-          : quiz
-            ? "Offline practice quiz ready"
-            : "Offline quiz unavailable in this browser"}
-      </output>
-      <p>
-        {quiz && "Open Student hub without a connection to practise three questions. "}Your account,
-        planner, campus posts and market need a connection to open.
-      </p>
+      <OfflineQuiz />
     </section>
   );
 }

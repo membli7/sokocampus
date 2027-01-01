@@ -3,6 +3,7 @@ import { test, expect } from "@playwright/test";
 async function ready(page) {
   await page.goto("/campus");
   await expect(page.getByText("Offline practice quiz ready")).toBeVisible();
+  await expect(page.getByText(/12 public practice questions/)).toBeVisible();
 }
 
 test("home screen launches the hub and supplies real icons and browser instructions", async ({
@@ -82,8 +83,24 @@ test("a disconnected launch serves only public questions and a retry restores th
   await expect(launch.getByRole("heading", { name: "Quick study break" })).toBeVisible();
   await expect(launch.locator("body")).not.toContainText("Private draft");
   await expect(launch.locator("script,form")).toHaveCount(0);
+  await expect(launch.locator("details")).toHaveCount(12);
   await launch.getByText(/A book costs/).press("Enter");
   await expect(launch.getByText("KSh 680.", { exact: true })).toBeVisible();
+  const topics = launch.getByRole("navigation", { name: "Practice topics" });
+  for (const [name, question, answer] of [
+    ["Research skills", /A survey only asks/, "Students who study elsewhere."],
+    ["Computing", /A sorted list/, "Six."],
+    ["Campus business", /A stall costs/, "30 juices."],
+  ]) {
+    await topics.getByRole("link", { name }).press("Enter");
+    const section = launch.getByRole("region", { name });
+    await expect(section.getByRole("heading")).toBeFocused();
+    await expect(section.locator("summary")).toHaveCount(3);
+    await section.getByText(question).press("Enter");
+    await expect(section.getByText(answer, { exact: true })).toBeVisible();
+    await section.getByRole("link", { name: "Back to topics" }).press("Enter");
+    await expect(topics).toBeFocused();
+  }
   await expectNoOverflow(launch);
   await launch.screenshot({ fullPage: true, path: info.outputPath("quiz.png") });
   expect(await launch.evaluate(() => caches.keys())).toEqual([]);
@@ -128,7 +145,67 @@ test("blocked service workers leave the connected planner usable", async ({ page
   );
   await page.goto("/campus");
   await expect(page.getByText("Offline quiz unavailable in this browser")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Retry offline setup" })).toHaveCount(0);
   await expect(page.getByLabel("Class, event or deadline")).toBeEditable();
+});
+
+test("an invalid offline reply allows a keyboard retry without losing a draft", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const post = ServiceWorker.prototype.postMessage;
+    let first = true;
+    ServiceWorker.prototype.postMessage = function (message, ports) {
+      if (first && message === "practice-status") {
+        first = false;
+        ports[0].postMessage({ questions: 0 });
+        return;
+      }
+      return post.call(this, message, ports);
+    };
+  });
+  await page.goto("/campus");
+  await expect(page.getByText(/Offline setup failed/)).toBeVisible();
+  const draft = page.getByLabel("Class, event or deadline");
+  await draft.fill("Draft for tomorrow");
+  await page.getByRole("button", { name: "Retry offline setup" }).press("Enter");
+  await expect(page.getByText("Offline practice quiz ready")).toBeFocused();
+  await expect(draft).toHaveValue("Draft for tomorrow");
+});
+
+test("a worker update reaches new launches while another tab keeps its draft", async ({
+  context,
+  page,
+}) => {
+  await ready(page);
+  await page.reload();
+  await expect(page.getByText("Offline practice quiz ready")).toBeVisible();
+  const draft = page.getByLabel("Class, event or deadline");
+  await draft.fill("Unsubmitted plan");
+  const controller = () => page.evaluate(() => navigator.serviceWorker.controller?.scriptURL);
+  // A distinct script URL causes a real replacement, even with identical quiz content.
+  await page.evaluate(async () => {
+    await caches.open("unrelated");
+    await navigator.serviceWorker.register("/study-worker.js?revision=fixture", {
+      scope: "/campus",
+      updateViaCache: "none",
+    });
+  });
+  await expect.poll(controller).toContain("?revision=fixture");
+  const next = await context.newPage();
+  await ready(next);
+  await expect.poll(controller).toMatch(/\/study-worker\.js$/);
+  await expect(draft).toHaveValue("Unsubmitted plan");
+  await context.setOffline(true);
+  const offline = await context.newPage();
+  await offline.goto("/campus");
+  await expect(offline.locator("details")).toHaveCount(12);
+  await expect(offline.locator("body")).not.toContainText("Unsubmitted plan");
+  expect(await offline.evaluate(() => caches.keys())).toEqual(["unrelated"]);
+  await context.setOffline(false);
+  await offline.getByRole("link", { name: "Try online" }).press("Enter");
+  await expect(offline.getByText("Offline practice quiz ready")).toBeVisible();
+  await expect(draft).toHaveValue("Unsubmitted plan");
 });
 
 test("a removed worker can be restored without touching unrelated browser data", async ({
