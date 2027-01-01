@@ -417,3 +417,23 @@
 .hub .courseChoice .hubRow {
   justify-content: flex-start;
 }
+.hub .unreadSummary {
+  min-width: 0;
+  background: var(--sage);
+  border-radius: 12px;
+  padding: 12px;
+}
+.hub .unreadSummary output:not(:empty) {
+  display: block;
+  margin-top: 8px;
+}
+.hub .unreadLinks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+.hub .unreadLinks button {
+  background: white;
+  border: 1px solid var(--forest);
+}

@@ -29,6 +29,7 @@ async function views(server, cookie) {
     "mentions",
     "unreadMentions",
     "activity",
+    "activityTopics",
     "appliedGigs",
     "cardCourses",
     "savedCards",

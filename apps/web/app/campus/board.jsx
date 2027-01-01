@@ -1,6 +1,7 @@
 "use client";
 import { useRef, useState, useEffect } from "react";
 import { api } from "@soko/client";
+import { topics } from "./unread";
 import { Button } from "@soko/ui";
 import { SafetyActions, AuditEvent } from "./moderation";
 import { eventPlan, eventUTC, eventEAT } from "./tools";
@@ -43,8 +44,15 @@ const titles = {
   blocked: "Blocked accounts",
   decisions: "My decisions",
 };
-const topics = ["Study", "Events", "Gigs", "Exchange", "Lost & found"];
-export function Board({ user, onPlan, onReview, tasks, initialThread = null }) {
+
+export function Board({
+  user,
+  onPlan,
+  onReview,
+  tasks,
+  initialThread = null,
+  initialActivityTopic = "",
+}) {
   const composer = useRef(null);
   const focusDraft = useRef(false);
   const heading = useRef(null);
@@ -53,13 +61,13 @@ export function Board({ user, onPlan, onReview, tasks, initialThread = null }) {
   const [upcomingCourse, setUpcomingCourse] = useState("");
   const [browse, setBrowse] = useState("");
   const [returnView, setReturnView] = useState("");
-  const [activityTopic, setActivityTopic] = useState("");
+  const [activityTopic, setActivityTopic] = useState(initialActivityTopic);
   const [ownTopic, setOwnTopic] = useState("");
   const [thread, setThread] = useState(initialThread);
   const [reply, setReply] = useState(null);
   const [restricted, restrict] = useState(false);
   const [verifiedOnly, setVerifiedOnly] = useState(false);
-  const [view, setView] = useState(""),
+  const [view, setView] = useState(initialActivityTopic ? "activity" : ""),
     [posts, setPosts] = useState([]),
     [next, setNext] = useState(null),
     [start, setStart] = useState(""),
@@ -75,6 +83,9 @@ export function Board({ user, onPlan, onReview, tasks, initialThread = null }) {
   // A write can schedule a new read before its finally block runs. Keep
   // controls locked until that exact read finishes, even for the same cursor.
   const busy = sending || settled !== request;
+  useEffect(() => {
+    if (initialActivityTopic) heading.current?.focus();
+  }, [initialActivityTopic]);
   const sharing = answer !== null;
   const hasDraft = Boolean(draftCourse || start || message.trim() || sharing);
   const buyer = user?.roles?.includes("BUYER"),

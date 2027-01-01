@@ -192,3 +192,122 @@ test("activity filters before paging and returns to the selected topic without c
   await expect(topics).toHaveValue("");
   await expect(page.getByText(other.message)).toBeVisible();
 });
+
+test("planner checks only counts on demand and opens a freshly filtered inbox by keyboard", async ({
+  page,
+}, info) => {
+  const queries = [];
+  await page.route("**/api/v1/identity", (r) =>
+    r.fulfill({ json: { username: "student", roles: ["BUYER"], csrf: "fixture" } }),
+  );
+  await page.route("**/api/v1/board*", (r) => {
+    expect(r.request().method()).toBe("GET");
+    const query = Object.fromEntries(new URL(r.request().url()).searchParams);
+    queries.push(query);
+    const items =
+      query.view === "activityTopics"
+        ? [
+            { topic: "Study", unreadCount: 21 },
+            { topic: "Events", unreadCount: 3 },
+            { topic: "Lost & found", unreadCount: 1 },
+          ]
+        : [];
+    return r.fulfill({ json: { items, next: null } });
+  });
+  await page.goto("/campus");
+  const button = (name) => page.getByRole("button", { name, exact: true });
+  const check = button("Check unread posts");
+  await expect(check).toBeVisible();
+  expect(queries).toEqual([]);
+  await check.press("Enter");
+  await expect(page.getByText(/25 unread posts/)).toBeVisible();
+  await expect(button("Hide unread counts")).toBeFocused();
+  await page
+    .getByRole("group", { name: "Campus board updates" })
+    .screenshot({ path: info.outputPath("topics.png") });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await button("Lost & found · 1 unread").press("Enter");
+  await expect(page.getByRole("heading", { name: "Unread activity" })).toBeFocused();
+  await expect(page.getByLabel("Filter unread activity by topic")).toHaveValue("Lost & found");
+  await expect(page.getByText(/No unread activity/)).toBeVisible();
+  expect(queries).toEqual([
+    { view: "activityTopics" },
+    { view: "activity", topic: "Lost & found" },
+  ]);
+  expect(page.url()).toMatch(/\/campus#board$/);
+  await page.getByRole("link", { name: "My planner" }).click();
+  await expect(check).toBeVisible();
+  await expect(page.getByText(/25 unread posts/)).toHaveCount(0);
+  await page.getByRole("link", { name: "Campus board", exact: true }).click();
+  await expect(button("Unread activity")).toBeEnabled();
+  expect(queries.at(-1)).toEqual({});
+});
+
+test("planner clears counts on blur and handles offline, restricted and empty replies", async ({
+  page,
+}) => {
+  await page.route("**/api/v1/identity", (r) =>
+    r.fulfill({ json: { username: "student", roles: ["BUYER"], csrf: "fixture" } }),
+  );
+  let calls = 0;
+  await page.route("**/api/v1/board*", (r) => {
+    if (++calls === 1) return r.abort();
+    if (calls === 2)
+      return r.fulfill({ status: 403, json: { code: "BOARD_VERIFICATION_REQUIRED" } });
+    return r.fulfill({ json: { items: calls === 3 ? [{ topic: "Gigs", unreadCount: 1 }] : [] } });
+  });
+  await page.goto("/campus#planner");
+  const check = page.getByRole("button", { name: "Check unread posts" });
+  await check.click();
+  await expect(page.getByText(/Could not check unread posts/)).toBeVisible();
+  await check.click();
+  await expect(page.getByText(/require verified campus membership/)).toBeVisible();
+  await check.click();
+  await expect(page.getByRole("button", { name: "Gigs · 1 unread" })).toBeVisible();
+  await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+  await expect(page.getByText("Gigs · 1 unread")).toHaveCount(0);
+  await check.click();
+  await expect(page.getByText(/No unread posts/)).toBeVisible();
+  await page.getByRole("button", { name: "Hide unread counts" }).click();
+  await expect(check).toHaveAttribute("aria-expanded", "false");
+});
+
+test("guests and staff without buyer access have no private planner summary", async ({ page }) => {
+  for (const profile of [{ roles: [] }, { username: "staff", roles: ["STAFF"] }]) {
+    await page.route("**/api/v1/identity", (r) =>
+      r.fulfill({ json: { ...profile, csrf: "fixture" } }),
+    );
+    await page.goto("/campus");
+    await expect(page.getByLabel("Class, event or deadline")).toBeVisible();
+    await expect(page.getByRole("group", { name: "Campus board updates" })).toHaveCount(0);
+  }
+});
+
+test("cancelled planner checks cannot replace newer counts", async ({ page }) => {
+  let release;
+  const pending = new Promise((resolve) => {
+    release = resolve;
+  });
+  let calls = 0;
+  await page.route("**/api/v1/identity", (r) =>
+    r.fulfill({ json: { username: "student", roles: ["BUYER"], csrf: "fixture" } }),
+  );
+  await page.route("**/api/v1/board*", async (r) => {
+    const first = ++calls === 1;
+    if (first) await pending;
+    await r.fulfill({ json: { items: [{ topic: first ? "Study" : "Gigs", unreadCount: 2 }] } });
+  });
+  await page.goto("/campus");
+  const check = page.getByRole("button", { name: "Check unread posts" });
+  await check.click();
+  await expect.poll(() => calls).toBe(1);
+  try {
+    await page.getByRole("button", { name: "Cancel unread check" }).click();
+    await check.click();
+    await expect(page.getByText("Gigs · 2 unread")).toBeVisible();
+  } finally {
+    release();
+  }
+  await expect(page.getByText("Study · 2 unread")).toHaveCount(0);
+  await expect(page.getByText("Gigs · 2 unread")).toBeVisible();
+});

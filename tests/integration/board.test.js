@@ -211,6 +211,8 @@ test("verified mode requires trusted campus verification, revokes sessions and f
     await mixed.get("?view=unreadReplies").expect(403);
     await mixed.get("?view=mentions").expect(403);
     await mixed.get("?view=activity").expect(403);
+    await mixed.get("?view=activityTopics").expect(403);
+    await unverified.get("?view=activityTopics").expect(403);
     await mixed.get("?view=activity&topic=Study").expect(403);
     await unverified.get("?view=unreadMentions").expect(403);
     await unverified.send({ action: "readMention", id: legacy }).expect(403);
@@ -1122,6 +1124,9 @@ test("replies page by stable descending time and ID, preserving closed listing c
   const activity = (await owner.get("?view=activity").expect(200)).body;
   expect(activity.items.map((p) => p.id)).toEqual(ids.slice(1, 21));
   expect(activity.next).toBe(page.next);
+  const summary = (await owner.get("?view=activityTopics").expect(200)).body;
+  expect(summary.items).toEqual([{ topic: "Gigs", unreadCount: 21 }]);
+  expect(summary.next).toBeNull();
   await owner.send({ action: "readReply", id: page.next }).expect(200);
   expect((await items(owner, "?view=activity&cursor=" + activity.next)).map((p) => p.id)).toEqual(
     ids.slice(21),
@@ -1584,6 +1589,24 @@ test("activity groups unread reasons by post and keeps marks private across devi
     peer = await actor(),
     staff = await actor(["STAFF"]);
   const view = "?view=activity";
+  const summary = "?view=activityTopics";
+  const study = { topic: "Study", unreadCount: 1 };
+  const events = { topic: "Events", unreadCount: 1 };
+  await request(api.app.getHttpServer())
+    .get(board + summary)
+    .expect(401);
+  await staff.get(summary).expect(403);
+  for (const extra of [
+    "topic=Study",
+    "course=CS101",
+    "thread=" + uuid(),
+    "cursor=" + uuid(),
+    "accountId=" + peer.account.id,
+    "view=activity",
+    "review=1",
+  ]) {
+    await owner.get(summary + "&" + extra).expect(400);
+  }
   const root = await post(owner);
   const eventAt = new Date((Math.floor(Date.now() / 60000) + 60) * 60000)
     .toISOString()
@@ -1614,6 +1637,9 @@ test("activity groups unread reasons by post and keeps marks private across devi
   }
   const expected = (id, pendingMention, pendingReply, pendingEvent) =>
     expect.objectContaining({ id, pendingMention, pendingReply, pendingEvent });
+  expect(await items(author, summary)).toEqual([]);
+  expect(await items(peer, summary)).toEqual([study]);
+  expect(await items(phone, summary)).toEqual([events, study]);
   expect(await items(author, view)).toEqual([]);
   expect(await items(peer, view)).toEqual([expected(reply, true, false, false)]);
   expect(await items(phone, view)).toEqual([
@@ -1634,15 +1660,21 @@ test("activity groups unread reasons by post and keeps marks private across devi
     expected(reply, false, true, false),
     expected(event, true, false, true),
   ]);
+  expect(await items(phone, summary)).toEqual([events, study]);
   await phone.send({ action: "readReply", id: reply }).expect(200);
+  expect(await items(owner, summary)).toEqual([events]);
   await owner.send({ action: "readEvent", id: event, eventRevision: 1 }).expect(200);
   expect(await items(phone, view)).toEqual([expected(event, true, false, false)]);
   await phone.send({ action: "readMention", id: event }).expect(200);
   expect(await items(owner, view)).toEqual([]);
+  expect(await items(phone, summary)).toEqual([]);
+  expect(await items(peer, summary)).toEqual([study]);
   expect(await items(peer, view)).toEqual([expected(reply, true, false, false)]);
   await owner.send({ action: "unreadReply", id: reply }).expect(200);
   expect(await items(phone, view)).toEqual([expected(reply, false, true, false)]);
+  expect(await items(phone, summary)).toEqual([study]);
   await author.send({ action: "block", id: root }).expect(200);
+  expect(await items(phone, summary)).toEqual([]);
   expect(await items(phone, view + "&topic=Study")).toEqual([]);
   expect(await items(phone, view)).toEqual([]);
 });
@@ -1697,6 +1729,14 @@ test("concurrent activity pages isolate private marks across 1,000 posts and top
       await database.campusMention.createMany({ data: mentions });
       await database.campusBookmark.createMany({ data: bookmarks });
       histories.push(expected);
+    }
+    for (const [i, reader] of readers.entries()) {
+      const counts = topics.map((topic) => ({
+        topic,
+        unreadCount: histories[i].filter((p) => p.topic === topic).length,
+      }));
+      counts.sort((a, b) => b.unreadCount - a.unreadCount || a.topic.localeCompare(b.topic));
+      expect(await items(reader, "?view=activityTopics")).toEqual(counts);
     }
     for (const filtered of [false, true]) {
       const samples = [];

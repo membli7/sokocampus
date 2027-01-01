@@ -36,7 +36,7 @@
           {
             "in": "query",
             "name": "view",
-            "description": "Incompatible with review. Only savedCards and reviewCards support thread. Audit is staff-only. Blocked accounts and decisions belong to the current buyer. The replies view lists other authors’ visible replies to the current buyer’s own visible original posts, newest first. unreadReplies filters that list to replies without a private read mark. Only cursor can accompany either replies view. mentions lists visible new public posts and replies that tagged the current buyer at publication, newest first. unreadMentions excludes their read marks. Only cursor may accompany either mentions view. The private activity view combines unread mentions, replies and saved event changes for the current buyer, once per visible post, newest publication first. Only topic and cursor may accompany activity. Topic filtering happens before pagination and retains cancelled events and closed discussions. Opening a post leaves all marks unchanged. Exact @handles in the message resolve once, ignoring case. Older posts are not backfilled. savedGigs lists other authors’ visible saved original Gigs including closed listings. appliedGigs restricts that list to privately marked applications. openGigs shows open unmarked listings. Only cursor can accompany these three buyer views. The mine view returns the current buyer’s visible posts and replies, newest first, including closed listings and past or cancelled events. Only topic and cursor can accompany mine. Saved posts are private to the current buyer and recheck visibility. Upcoming lists visible future activities in start order. savedUpcoming restricts that schedule to the current buyer’s bookmarks. Both exclude cancellations, accept only course and cursor, and leave unread changes untouched. eventUpdates lists the latest unread schedule change or cancellation per visible saved post for this buyer, newest post first. cardCourses accepts no other parameters and returns up to 12 course codes from the buyer’s visible saved revision cards, ordered by review count descending, saved count descending and code ascending. Cards without a course code remain available in all-course practice. savedCards returns one visible bookmarked Study question at a time, newest post first. reviewCards further limits practice to the current buyer’s marked cards. In either practice view, thread selects a single answer after a fresh access check.",
+            "description": "Incompatible with review. Only savedCards and reviewCards support thread. Audit is staff-only. Blocked accounts and decisions belong to the current buyer. The replies view lists other authors’ visible replies to the current buyer’s own visible original posts, newest first. unreadReplies filters that list to replies without a private read mark. Only cursor can accompany either replies view. mentions lists visible new public posts and replies that tagged the current buyer at publication, newest first. unreadMentions excludes their read marks. Only cursor may accompany either mentions view. The private activity view combines unread mentions, replies and saved event changes for the current buyer, once per visible post, newest publication first. Only topic and cursor may accompany activity. Topic filtering happens before pagination and retains cancelled events and closed discussions. Opening a post leaves all marks unchanged. Exact @handles in the message resolve once, ignoring case. Older posts are not backfilled. savedGigs lists other authors’ visible saved original Gigs including closed listings. appliedGigs restricts that list to privately marked applications. openGigs shows open unmarked listings. Only cursor can accompany these three buyer views. The mine view returns the current buyer’s visible posts and replies, newest first, including closed listings and past or cancelled events. Only topic and cursor can accompany mine. Saved posts are private to the current buyer and recheck visibility. Upcoming lists visible future activities in start order. savedUpcoming restricts that schedule to the current buyer’s bookmarks. Both exclude cancellations, accept only course and cursor, and leave unread changes untouched. eventUpdates lists the latest unread schedule change or cancellation per visible saved post for this buyer, newest post first. activityTopics accepts no other parameters and returns visible unread post counts for the current buyer, grouped by topic before pagination. Each post counts once across alert types. Only positive counts appear, highest first with ties by topic name. cardCourses accepts no other parameters and returns up to 12 course codes from the buyer’s visible saved revision cards, ordered by review count descending, saved count descending and code ascending. Cards without a course code remain available in all-course practice. savedCards returns one visible bookmarked Study question at a time, newest post first. reviewCards further limits practice to the current buyer’s marked cards. In either practice view, thread selects a single answer after a fresh access check.",
             "schema": {
               "type": "string",
               "enum": [
@@ -57,6 +57,7 @@
                 "mentions",
                 "unreadMentions",
                 "activity",
+                "activityTopics",
                 "unreadReplies",
                 "mine"
               ]
@@ -105,6 +106,15 @@
                       "type": "array",
                       "items": {
                         "oneOf": [
+                          {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": ["topic", "unreadCount"],
+                            "properties": {
+                              "topic": { "type": "string", "enum": ["Study", "Events", "Gigs", "Exchange", "Lost & found"] },
+                              "unreadCount": { "type": "integer", "minimum": 1 }
+                            }
+                          },
                           {
                             "type": "object",
                             "additionalProperties": false,

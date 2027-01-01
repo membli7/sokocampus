@@ -56,6 +56,15 @@ export function checkBookmarks(rows, marked) {
 export function checkLearnerViews(views, learner) {
   assert.ok(["learner-a", "learner-b"].includes(learner));
   const first = learner === "learner-a";
+  const topics = views.activityTopics;
+  assert.ok(
+    Array.isArray(topics) &&
+      topics.length === 1 &&
+      topics[0]?.topic === "Events" &&
+      topics[0].unreadCount === 1 &&
+      Object.keys(topics[0]).length === 2,
+    "Incorrect restored unread topics or extra private fields",
+  );
   const courses = views.cardCourses;
   assert.ok(
     Array.isArray(courses) &&

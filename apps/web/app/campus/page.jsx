@@ -13,6 +13,7 @@ import {
   pastDue,
 } from "./tools";
 import { SavedCards } from "./saved-cards";
+import { Unread } from "./unread";
 import { Pickups } from "./pickups";
 import { Install } from "./install";
 import { deviceKey, openCopy } from "./device";
@@ -88,6 +89,7 @@ function Focus() {
 export default function Hub() {
   const [user, setUser] = useState(null),
     [reviewId, setReviewId] = useState(null),
+    [inboxTopic, setInboxTopic] = useState(""),
     [discussion, setDiscussion] = useState(null),
     [tab, open] = useState("planner"),
     [data, set] = useState(blank),
@@ -102,7 +104,10 @@ export default function Hub() {
   useEffect(() => {
     const change = () => {
       const key = location.hash.slice(1);
-      if (key !== "board") setDiscussion(null);
+      if (key !== "board") {
+        setDiscussion(null);
+        setInboxTopic("");
+      }
       if (key !== "planner") setReviewId(null);
       open(Object.hasOwn(sections, key) ? key : "planner");
     };
@@ -238,6 +243,7 @@ export default function Hub() {
               <Board
                 key={user?.username}
                 initialThread={discussion}
+                initialActivityTopic={inboxTopic}
                 tasks={tasks}
                 user={user}
                 onReview={(eventId) => {
@@ -274,6 +280,14 @@ export default function Hub() {
                     {tasks.filter((t) => t.done).length} of {tasks.length} done
                   </small>
                 </div>
+                {user?.roles?.includes("BUYER") && (
+                  <Unread
+                    openTopic={(topic) => {
+                      setInboxTopic(topic);
+                      location.hash = "board";
+                    }}
+                  />
+                )}
                 <form
                   onSubmit={(e) => {
                     e.preventDefault();

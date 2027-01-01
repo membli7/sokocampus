@@ -50,6 +50,7 @@ test("recovered learner views reject swapped marks, missing updates and answer d
   const a = {
     mentions: [{ id: "gig", mentionRead: true }],
     unreadMentions: [],
+    activityTopics: [{ topic: "Events", unreadCount: 1 }],
     activity: [{ id: "event", pendingMention: false, pendingReply: false, pendingEvent: true }],
     appliedGigs: [{ id: "gig", gigApplied: true, saved: true }],
     cardCourses: [{ courseCode: "CSC101", savedCount: 1, reviewCount: 1 }],
@@ -62,6 +63,7 @@ test("recovered learner views reject swapped marks, missing updates and answer d
   const b = {
     mentions: [{ id: "reply", mentionRead: false }],
     unreadMentions: [{ id: "reply", mentionRead: false }],
+    activityTopics: [{ topic: "Events", unreadCount: 1 }],
     activity: [{ id: "reply", pendingMention: true, pendingReply: false, pendingEvent: false }],
     appliedGigs: [],
     cardCourses: [{ courseCode: "CSC101", savedCount: 1, reviewCount: 0 }],
@@ -79,6 +81,10 @@ test("recovered learner views reject swapped marks, missing updates and answer d
     { cardCourses: b.cardCourses },
     { cardCourses: [{ ...a.cardCourses[0], cardAnswer: "private fixture" }] },
     { cardCourses: [] },
+    { activityTopics: [] },
+    { activityTopics: [{ topic: "Events", unreadCount: 2 }] },
+    { activityTopics: [{ topic: "Study", unreadCount: 1 }] },
+    { activityTopics: [{ ...a.activityTopics[0], message: "private" }] },
     { activity: b.activity },
     { activity: [{ ...a.activity[0], pendingReply: true }] },
     { mentions: [{ ...a.mentions[0], pendingMention: true }] },

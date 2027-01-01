@@ -181,8 +181,9 @@ test("real buyer sessions see only their own saved upcoming activities", async (
       await expect(workshop.locator("time")).toHaveAttribute("datetime", utc);
     }
     await move("2030-01-04T12:00", "2030-01-04T09:00:00Z");
-    await page.getByText("Campus board", { exact: true }).click();
-    await button("Unread activity").click();
+    await button("Check unread posts").click();
+    await button("Study · 1 unread").click();
+    await expect(page.getByLabel("Filter unread activity by topic")).toHaveValue("Study");
     await expect(row).toContainText("Planner time differs");
     await row.getByRole("button", { name: "Open my planner" }).click();
     await expect(button("Check event")).toBeFocused();

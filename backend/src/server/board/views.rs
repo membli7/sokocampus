@@ -17,7 +17,7 @@ pub(in crate::server) async fn list(
             ("course", s) if course.is_none() => course = Some(course_code(s)?),
             ("topic", s) if topic.is_none() && valid_topic(s) => topic = Some(s),
             ("review", "1") if view.is_none() => view = Some("review"),
-            ("view", name @ ("audit" | "blocked" | "decisions" | "saved" | "savedUpcoming" | "upcoming" | "eventUpdates" | "savedCards" | "reviewCards" | "cardCourses" | "replies" | "unreadReplies" | "mentions" | "unreadMentions" | "activity" | "mine" | "savedGigs" | "appliedGigs" | "openGigs")) if view.is_none() => {
+            ("view", name @ ("audit" | "blocked" | "decisions" | "saved" | "savedUpcoming" | "upcoming" | "eventUpdates" | "savedCards" | "reviewCards" | "cardCourses" | "replies" | "unreadReplies" | "mentions" | "unreadMentions" | "activity" | "activityTopics" | "mine" | "savedGigs" | "appliedGigs" | "openGigs")) if view.is_none() => {
                 view = Some(name)
             }
             ("thread", s) if thread.is_none() && s.len() == 36 && Uuid::parse_str(s).is_ok() => {
@@ -30,7 +30,7 @@ pub(in crate::server) async fn list(
     let accepts_topic = thread.is_none() && matches!(view, None | Some("mine" | "activity"));
     if (view.is_some() && thread.is_some() && (!cards || cursor.is_some()))
         || (topic.is_some() && !accepts_topic)
-        || (view == Some("cardCourses") && cursor.is_some())
+        || (matches!(view, Some("cardCourses" | "activityTopics")) && cursor.is_some())
     {
         return Err(invalid());
     }
@@ -41,7 +41,7 @@ pub(in crate::server) async fn list(
     let staff = actor.has("STAFF");
     let personal = matches!(
         view,
-        Some("decisions" | "blocked" | "saved" | "savedUpcoming" | "eventUpdates" | "savedCards" | "reviewCards" | "cardCourses" | "replies" | "unreadReplies" | "mentions" | "unreadMentions" | "activity" | "mine" | "savedGigs" | "appliedGigs" | "openGigs")
+        Some("decisions" | "blocked" | "saved" | "savedUpcoming" | "eventUpdates" | "savedCards" | "reviewCards" | "cardCourses" | "replies" | "unreadReplies" | "mentions" | "unreadMentions" | "activity" | "activityTopics" | "mine" | "savedGigs" | "appliedGigs" | "openGigs")
     );
     if (matches!(view, Some("review" | "audit")) && !staff) || (personal && !actor.has("BUYER")) {
         return Err(err(403, "DENIED"));
@@ -52,6 +52,7 @@ pub(in crate::server) async fn list(
     let filters = PostFilters { view, thread, cursor, topic, course: course.as_deref() };
     let mut items = match view {
         Some("audit") => audit(db, cursor).await?,
+        Some("activityTopics") => activity_topics(db, &actor.id, verified).await?,
         Some("cardCourses") => card_courses(db, &actor.id, verified).await?,
         Some("blocked") => blocked(db, &actor.id, cursor).await?,
         _ => posts(db, &actor.id, verified, filters).await?,
@@ -130,6 +131,52 @@ async fn audit(db: &mut Db, cursor: Option<&str>) -> Result<Vec<V>> {
     }).collect())
 }
 
+// Keep the inbox and its unpaged summary on the same definition of unread.
+// Aggregate causes first so a reply that mentions the recipient counts once.
+const UNREAD_POSTS: &str = "WITH pending AS (
+            SELECT postId,1 AS kind FROM CampusMention
+            WHERE accountId=? AND cooperativeId='campus' AND isRead=0
+            UNION ALL
+            SELECT child.id,2 FROM CampusPost original
+            JOIN CampusPost child ON child.parentId=original.id AND child.cooperativeId=original.cooperativeId
+            WHERE original.authorId=? AND original.cooperativeId='campus' AND child.authorId<>original.authorId
+            AND NOT EXISTS (SELECT 1 FROM CampusReplyRead r WHERE r.accountId=original.authorId
+                AND r.cooperativeId=child.cooperativeId AND r.postId=child.id)
+            UNION ALL
+            SELECT b.postId,4 FROM CampusBookmark b
+            JOIN CampusPost event_post ON event_post.id=b.postId AND event_post.cooperativeId=b.cooperativeId
+            WHERE b.accountId=? AND b.cooperativeId='campus' AND event_post.eventAt IS NOT NULL
+            AND b.seenEventRevision<event_post.eventRevision
+        ), unread_posts AS (
+            SELECT postId,CAST(BIT_OR(kind) AS SIGNED) AS reasons FROM pending GROUP BY postId
+        ) ";
+
+async fn activity_topics(db: &mut Db, actor: &str, verified: bool) -> Result<Vec<V>> {
+    let mut sql = sqlx::QueryBuilder::new(UNREAD_POSTS);
+    sql.push("SELECT p.topic,CAST(COUNT(*) AS SIGNED) AS total")
+        .push(AUDIENCE)
+        .push(" AND p.id IN (SELECT postId FROM unread_posts)
+            GROUP BY p.topic ORDER BY total DESC,p.topic ASC");
+    let rows = sql
+        .build()
+        .bind(actor)
+        .bind(actor)
+        .bind(actor)
+        .bind(verified)
+        .bind(actor)
+        .bind(actor)
+        .fetch_all(db)
+        .await?;
+    let mut items = Vec::with_capacity(rows.len());
+    for row in rows {
+        items.push(json!({
+            "topic": row.try_get::<String, _>(0)?,
+            "unreadCount": row.try_get::<i64, _>(1)?
+        }));
+    }
+    Ok(items)
+}
+
 struct PostFilters<'a> {
     view: Option<&'a str>,
     thread: Option<&'a str>,
@@ -200,23 +247,7 @@ async fn posts(
     // several independent unread reasons. AUDIENCE still gates the final rows.
     let mut sql = sqlx::QueryBuilder::new("");
     if activity {
-        sql.push("WITH pending AS (
-            SELECT postId,1 AS kind FROM CampusMention
-            WHERE accountId=? AND cooperativeId='campus' AND isRead=0
-            UNION ALL
-            SELECT child.id,2 FROM CampusPost original
-            JOIN CampusPost child ON child.parentId=original.id AND child.cooperativeId=original.cooperativeId
-            WHERE original.authorId=? AND original.cooperativeId='campus' AND child.authorId<>original.authorId
-            AND NOT EXISTS (SELECT 1 FROM CampusReplyRead r WHERE r.accountId=original.authorId
-                AND r.cooperativeId=child.cooperativeId AND r.postId=child.id)
-            UNION ALL
-            SELECT b.postId,4 FROM CampusBookmark b
-            JOIN CampusPost event_post ON event_post.id=b.postId AND event_post.cooperativeId=b.cooperativeId
-            WHERE b.accountId=? AND b.cooperativeId='campus' AND event_post.eventAt IS NOT NULL
-            AND b.seenEventRevision<event_post.eventRevision
-        ), unread_posts AS (
-            SELECT postId,CAST(BIT_OR(kind) AS SIGNED) AS reasons FROM pending GROUP BY postId
-        ) ");
+        sql.push(UNREAD_POSTS);
     }
     sql.push("SELECT p.id,p.topic,p.message,(SELECT username FROM Account WHERE id=p.authorId),p.authorId,
         DATE_FORMAT(p.createdAt,'%Y-%m-%dT%H:%i:%sZ'),p.parentId,p.state ");
