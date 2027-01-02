@@ -13,7 +13,7 @@ import {
   pastDue,
 } from "./tools";
 import { SavedCards } from "./saved-cards";
-import { Unread } from "./unread";
+import { GigSummary, Unread } from "./unread";
 import { Pickups } from "./pickups";
 import { Install } from "./install";
 import { deviceKey, openCopy } from "./device";
@@ -89,6 +89,7 @@ function Focus() {
 export default function Hub() {
   const [user, setUser] = useState(null),
     [reviewId, setReviewId] = useState(null),
+    [gigView, setGigView] = useState(""),
     [inboxTopic, setInboxTopic] = useState(""),
     [discussion, setDiscussion] = useState(null),
     [tab, open] = useState("planner"),
@@ -107,6 +108,7 @@ export default function Hub() {
       if (key !== "board") {
         setDiscussion(null);
         setInboxTopic("");
+        setGigView("");
       }
       if (key !== "planner") setReviewId(null);
       open(Object.hasOwn(sections, key) ? key : "planner");
@@ -243,6 +245,7 @@ export default function Hub() {
               <Board
                 key={user?.username}
                 initialThread={discussion}
+                initialGigView={gigView}
                 initialActivityTopic={inboxTopic}
                 tasks={tasks}
                 user={user}
@@ -281,12 +284,20 @@ export default function Hub() {
                   </small>
                 </div>
                 {user?.roles?.includes("BUYER") && (
-                  <Unread
-                    openTopic={(topic) => {
-                      setInboxTopic(topic);
-                      location.hash = "board";
-                    }}
-                  />
+                  <>
+                    <Unread
+                      openTopic={(topic) => {
+                        setInboxTopic(topic);
+                        location.hash = "board";
+                      }}
+                    />
+                    <GigSummary
+                      openTracker={(view) => {
+                        setGigView(view);
+                        location.hash = "board";
+                      }}
+                    />
+                  </>
                 )}
                 <form
                   onSubmit={(e) => {

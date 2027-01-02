@@ -204,6 +204,7 @@ test("verified mode requires trusted campus verification, revokes sessions and f
     await unverified.get().expect(403);
     await unverified.get("?view=saved").expect(403);
     await unverified.get("?view=openGigs").expect(403);
+    await unverified.get("?view=gigSummary").expect(403);
     await unverified.send({ action: "markApplied", id: legacy }).expect(403);
     await unverified.get("?view=replies").expect(403);
     const mixed = await actor(["BUYER", "STAFF"], strict);
@@ -217,6 +218,7 @@ test("verified mode requires trusted campus verification, revokes sessions and f
     await unverified.get("?view=unreadMentions").expect(403);
     await unverified.send({ action: "readMention", id: legacy }).expect(403);
     await mixed.get("?view=appliedGigs").expect(403);
+    await mixed.get("?view=gigSummary").expect(403);
     await mixed.get("?view=savedUpcoming").expect(403);
     await unverified.get("?view=savedUpcoming").expect(403);
     await unverified.send({ action: "readReply", id: legacy }).expect(403);
@@ -1336,7 +1338,18 @@ test("gig marks are private to a buyer and follow bookmark and moderation rules"
   const all = "?view=savedGigs",
     applied = "?view=appliedGigs",
     open = "?view=openGigs";
-  for (const view of [all, applied, open]) {
+  const summary = "?view=gigSummary";
+  async function checkCounts(user, savedCount, openCount, appliedCount) {
+    const { body } = await user.get(summary).expect(200);
+    expect(body.items).toEqual([{ savedCount, openCount, appliedCount }]);
+    expect(body.next).toBeNull();
+  }
+  await request(api.app.getHttpServer())
+    .get(board + summary)
+    .expect(401);
+  await reader.get(summary + "&cursor=" + id).expect(400);
+  await reader.get(summary + "&accountId=" + peer.account.id).expect(400);
+  for (const view of [all, applied, open, summary]) {
     await staff.get(view).expect(403);
     for (const extra of ["&topic=Gigs", "&course=CSC101", "&thread=" + id, "&view=saved"])
       await reader.get(view + extra).expect(400);
@@ -1347,12 +1360,14 @@ test("gig marks are private to a buyer and follow bookmark and moderation rules"
   await owner.send(save).expect(200);
   await owner.send(mark).expect(404);
   expect(await items(owner, all)).toEqual([]);
+  await checkCounts(owner, 0, 0, 0);
   for (const target of [reply, study]) {
     await reader.send({ ...save, id: target }).expect(200);
     await reader.send({ ...mark, id: target }).expect(404);
   }
   expect(await items(reader, all)).toEqual([]);
   await peer.send(save).expect(200);
+  await checkCounts(reader, 0, 0, 0);
   await reader.send(save).expect(200);
   const command = { ...mark, key: uuid() };
   expect(await outcomes(reader.send(command), second.send(command))).toEqual([200, 200]);
@@ -1362,6 +1377,8 @@ test("gig marks are private to a buyer and follow bookmark and moderation rules"
   ]);
   expect(await items(reader, open)).toEqual([]);
   expect(await items(peer, open)).toEqual([expect.objectContaining({ id, gigApplied: false })]);
+  await checkCounts(peer, 1, 1, 0);
+  await checkCounts(second, 1, 0, 1);
   for (const user of [reader, owner, peer, staff]) {
     expect((await items(user, thread(id))).find((p) => p.id === id)).not.toHaveProperty(
       "gigApplied",
@@ -1374,22 +1391,57 @@ test("gig marks are private to a buyer and follow bookmark and moderation rules"
   await reader.send(command).expect(200);
   expect(await items(reader, open)).toHaveLength(1);
   await owner.send({ action: "closeListing", id }).expect(200);
+  await checkCounts(reader, 1, 0, 0);
   expect(await items(reader, open)).toEqual([]);
   await reader.send(mark).expect(200);
   expect((await items(second, applied))[0].listingClosedAt).toBeTruthy();
+  await checkCounts(second, 1, 0, 1);
   await reader.send({ action: "unsave", id }).expect(200);
+  await checkCounts(second, 0, 0, 0);
   await second.send(save).expect(200);
   expect((await items(reader, all))[0].gigApplied).toBe(false);
   await reader.send(mark).expect(200);
   const block = await post(reader, { action: "block", id });
+  await checkCounts(second, 0, 0, 0);
   expect(await items(second, applied)).toEqual([]);
   await second.send(undo).expect(404);
   await reader.send({ action: "unblock", id: block }).expect(200);
   expect(await items(second, applied)).toHaveLength(1);
   await peer.send(report(id)).expect(200);
   await staff.send(decision("remove", id)).expect(200);
+  await checkCounts(reader, 0, 0, 0);
   expect(await items(reader, all)).toEqual([]);
   await reader.send(mark).expect(404);
+});
+
+test("gig summary spans pages and respects a block by the listing author", async () => {
+  const host = await actor(),
+    reader = await actor();
+  const ids = Array.from({ length: 24 }, uuid);
+  await database.campusPost.createMany({
+    data: ids.map((id, i) => ({
+      id,
+      cooperativeId: "campus",
+      authorId: host.account.id,
+      topic: "Gigs",
+      message: "Tutoring shift " + i,
+      listingClosedAt: i < 2 ? new Date() : null,
+    })),
+  });
+  await database.campusBookmark.createMany({
+    data: ids.map((postId, i) => ({
+      postId,
+      cooperativeId: "campus",
+      accountId: reader.account.id,
+      gigApplied: i === 0 || i === 2,
+    })),
+  });
+  const view = "?view=gigSummary";
+  expect(await items(reader, "?view=savedGigs")).toHaveLength(20);
+  expect(await items(reader, view)).toEqual([{ savedCount: 24, openCount: 21, appliedCount: 2 }]);
+  const other = await post(reader);
+  await host.send({ action: "block", id: other }).expect(200);
+  expect(await items(reader, view)).toEqual([{ savedCount: 0, openCount: 0, appliedCount: 0 }]);
 });
 
 test("saved schedule follows the buyer across sessions without clearing event changes", async () => {

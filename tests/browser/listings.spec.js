@@ -89,8 +89,11 @@ test("a saved listing reflects the author's closure across signed-in sessions", 
   await expect(button(card, "Close listing")).toHaveCount(0);
   await expect(button(card, "Withdraw")).toBeVisible();
   await visit(reader);
-  await button(page, "Gig tracker").click();
-  await page.getByLabel("Filter saved gigs").selectOption("appliedGigs");
+  await page.getByRole("link", { name: "My planner" }).click();
+  await button(page, "Check saved gigs").click();
+  await expect(page.getByText(/1 saved · 0 open to apply · 1 marked as applied/)).toBeVisible();
+  await button(page, "Applied").press("Enter");
+  await expect(page.getByLabel("Filter saved gigs")).toHaveValue("appliedGigs");
   await expect(button(listing, "Undo applied mark")).toBeEnabled();
   await button(page, "Back to board").click();
   await button(page, "Saved posts").click();

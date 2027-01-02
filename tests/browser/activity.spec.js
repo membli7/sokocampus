@@ -280,6 +280,7 @@ test("guests and staff without buyer access have no private planner summary", as
     await page.goto("/campus");
     await expect(page.getByLabel("Class, event or deadline")).toBeVisible();
     await expect(page.getByRole("group", { name: "Campus board updates" })).toHaveCount(0);
+    await expect(page.getByRole("group", { name: "My opportunities" })).toHaveCount(0);
   }
 });
 

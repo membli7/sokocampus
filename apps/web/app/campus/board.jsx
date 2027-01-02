@@ -1,17 +1,12 @@
 "use client";
 import { useRef, useState, useEffect } from "react";
 import { api } from "@soko/client";
-import { topics } from "./unread";
+import { gigViews, topics } from "./unread";
 import { Button } from "@soko/ui";
 import { SafetyActions, AuditEvent } from "./moderation";
 import { eventPlan, eventUTC, eventEAT } from "./tools";
 import { CourseField, CourseFilter, canonicalCourse } from "./course";
 import { EventControls } from "./event-controls";
-const gigViews = {
-  savedGigs: "All saved gigs",
-  openGigs: "Open · not applied",
-  appliedGigs: "Applied",
-};
 const replyInbox = {
   all: "replies",
   unread: "unreadReplies",
@@ -52,6 +47,7 @@ export function Board({
   tasks,
   initialThread = null,
   initialActivityTopic = "",
+  initialGigView = "",
 }) {
   const composer = useRef(null);
   const focusDraft = useRef(false);
@@ -67,7 +63,7 @@ export function Board({
   const [reply, setReply] = useState(null);
   const [restricted, restrict] = useState(false);
   const [verifiedOnly, setVerifiedOnly] = useState(false);
-  const [view, setView] = useState(initialActivityTopic ? "activity" : ""),
+  const [view, setView] = useState(initialActivityTopic ? "activity" : initialGigView),
     [posts, setPosts] = useState([]),
     [next, setNext] = useState(null),
     [start, setStart] = useState(""),
@@ -84,8 +80,8 @@ export function Board({
   // controls locked until that exact read finishes, even for the same cursor.
   const busy = sending || settled !== request;
   useEffect(() => {
-    if (initialActivityTopic) heading.current?.focus();
-  }, [initialActivityTopic]);
+    if (initialActivityTopic || initialGigView) heading.current?.focus();
+  }, [initialActivityTopic, initialGigView]);
   const sharing = answer !== null;
   const hasDraft = Boolean(draftCourse || start || message.trim() || sharing);
   const buyer = user?.roles?.includes("BUYER"),

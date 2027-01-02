@@ -338,6 +338,8 @@ Use a repeatable local baseline of 10 concurrent buyers making 100 reservation r
 
 The same-URL upgrade trial caught a stale readiness check in `dbd5eb4`. Both new regression cases failed before the fix. After waiting for the update check, all 16 focused browser cases, 47 unit tests, the contract check, changed-file lint and formatting and the web build passed. Verified the actual transition from three to 12 questions with unsubmitted drafts at both viewport sizes.
 
+**2 January 2027 · Planner opportunities.** [Run 53275047693](https://github.com/membli7/sokocampus/actions/runs/53275047693) passed 313 distinct tests and 43-table recovery on the preceding revision. Added [private gig counts and tracker shortcuts](docs/student-hub.md#my-opportunities-in-the-planner). Local checks passed for the web build, client contract, changed JS/JSX lint and formatting, 47 unit tests and 18 focused browser cases. Reviewed the panel at 360 × 800, 390 × 844, 1440 × 1024 and 720 × 1400 with 200% CSS zoom. Scoped axe checks at 390 and at CSS zoom returned no violations. Verify Rust, MySQL isolation across pages and both block directions, signed-in navigation and recovery in branch CI. Physical installs, browser zoom, assistive technology and sustained load remain open.
+
 ### T09 — Reproducible handoff and BBIT evidence
 
 - [ ] After T08a and T08b, repeat setup from a clean checkout and update the README with tested commands, safe reset instructions, roles and a short A–E walkthrough. Prepare a concise project report and evaluation worksheet.

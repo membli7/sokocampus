@@ -17,7 +17,7 @@ pub(in crate::server) async fn list(
             ("course", s) if course.is_none() => course = Some(course_code(s)?),
             ("topic", s) if topic.is_none() && valid_topic(s) => topic = Some(s),
             ("review", "1") if view.is_none() => view = Some("review"),
-            ("view", name @ ("audit" | "blocked" | "decisions" | "saved" | "savedUpcoming" | "upcoming" | "eventUpdates" | "savedCards" | "reviewCards" | "cardCourses" | "replies" | "unreadReplies" | "mentions" | "unreadMentions" | "activity" | "activityTopics" | "mine" | "savedGigs" | "appliedGigs" | "openGigs")) if view.is_none() => {
+            ("view", name @ ("audit" | "blocked" | "decisions" | "saved" | "savedUpcoming" | "upcoming" | "eventUpdates" | "savedCards" | "reviewCards" | "cardCourses" | "replies" | "unreadReplies" | "mentions" | "unreadMentions" | "activity" | "activityTopics" | "gigSummary" | "mine" | "savedGigs" | "appliedGigs" | "openGigs")) if view.is_none() => {
                 view = Some(name)
             }
             ("thread", s) if thread.is_none() && s.len() == 36 && Uuid::parse_str(s).is_ok() => {
@@ -27,10 +27,11 @@ pub(in crate::server) async fn list(
         }
     }
     let cards = matches!(view, Some("savedCards" | "reviewCards"));
+    let summary = matches!(view, Some("cardCourses" | "activityTopics" | "gigSummary"));
     let accepts_topic = thread.is_none() && matches!(view, None | Some("mine" | "activity"));
     if (view.is_some() && thread.is_some() && (!cards || cursor.is_some()))
         || (topic.is_some() && !accepts_topic)
-        || (matches!(view, Some("cardCourses" | "activityTopics")) && cursor.is_some())
+        || (summary && cursor.is_some())
     {
         return Err(invalid());
     }
@@ -41,7 +42,7 @@ pub(in crate::server) async fn list(
     let staff = actor.has("STAFF");
     let personal = matches!(
         view,
-        Some("decisions" | "blocked" | "saved" | "savedUpcoming" | "eventUpdates" | "savedCards" | "reviewCards" | "cardCourses" | "replies" | "unreadReplies" | "mentions" | "unreadMentions" | "activity" | "activityTopics" | "mine" | "savedGigs" | "appliedGigs" | "openGigs")
+        Some("decisions" | "blocked" | "saved" | "savedUpcoming" | "eventUpdates" | "savedCards" | "reviewCards" | "cardCourses" | "replies" | "unreadReplies" | "mentions" | "unreadMentions" | "activity" | "activityTopics" | "gigSummary" | "mine" | "savedGigs" | "appliedGigs" | "openGigs")
     );
     if (matches!(view, Some("review" | "audit")) && !staff) || (personal && !actor.has("BUYER")) {
         return Err(err(403, "DENIED"));
@@ -53,6 +54,7 @@ pub(in crate::server) async fn list(
     let mut items = match view {
         Some("audit") => audit(db, cursor).await?,
         Some("activityTopics") => activity_topics(db, &actor.id, verified).await?,
+        Some("gigSummary") => gig_summary(db, &actor.id, verified).await?,
         Some("cardCourses") => card_courses(db, &actor.id, verified).await?,
         Some("blocked") => blocked(db, &actor.id, cursor).await?,
         _ => posts(db, &actor.id, verified, filters).await?,
@@ -65,6 +67,39 @@ pub(in crate::server) async fn list(
         V::Null
     };
     Ok(json!({"items":items,"next":next,"verifiedOnly":verified}))
+}
+
+const PEER_GIG: &str = " AND p.topic='Gigs' AND p.parentId IS NULL AND p.authorId<>b.accountId";
+
+// Count all three tracker filters in one snapshot, including closed listings
+// in saved and applied. No post or author identifiers leave the query.
+async fn gig_summary(db: &mut Db, actor: &str, verified: bool) -> Result<Vec<V>> {
+    let mut sql = sqlx::QueryBuilder::new(
+        "SELECT CAST(COUNT(*) AS SIGNED),
+         CAST(COUNT(CASE WHEN b.gigApplied=0 AND p.listingClosedAt IS NULL THEN 1 END) AS SIGNED),
+         CAST(COUNT(CASE WHEN b.gigApplied=1 THEN 1 END) AS SIGNED)
+         FROM CampusBookmark b JOIN (
+           SELECT p.id,p.cooperativeId,p.authorId,p.topic,p.parentId,p.listingClosedAt",
+    );
+    sql.push(AUDIENCE)
+        .push(
+            ") p ON p.id=b.postId AND p.cooperativeId=b.cooperativeId
+             WHERE b.accountId=? AND b.cooperativeId='campus'",
+        )
+        .push(PEER_GIG);
+    let row = sql
+        .build()
+        .bind(verified)
+        .bind(actor)
+        .bind(actor)
+        .bind(actor)
+        .fetch_one(db)
+        .await?;
+    Ok(vec![json!({
+        "savedCount": row.try_get::<i64, _>(0)?,
+        "openCount": row.try_get::<i64, _>(1)?,
+        "appliedCount": row.try_get::<i64, _>(2)?
+    })])
 }
 
 // Aggregate only the caller's visible, labelled revision cards. The course
@@ -284,7 +319,7 @@ async fn posts(
         sql.push(" AND EXISTS (SELECT 1 FROM CampusBookmark b WHERE b.accountId=?
                   AND b.cooperativeId=p.cooperativeId AND b.postId=p.id");
         if gigs {
-            sql.push(" AND p.topic='Gigs' AND p.parentId IS NULL AND p.authorId<>b.accountId");
+            sql.push(PEER_GIG);
             if view == Some("appliedGigs") {
                 sql.push(" AND b.gigApplied=1");
             } else if view == Some("openGigs") {
