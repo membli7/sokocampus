@@ -1583,7 +1583,7 @@
         "tags": [
           "Order"
         ],
-        "description": "Signed-in buyer’s current and future paid pickups, earliest first. Accepts no parameters. Do not persist.",
+        "description": "Signed-in buyer’s open paid pickups. Checked-in orders come first by arrival, including after the window ends. Remaining current and future pickups follow by start time. Accepts no parameters. Do not persist.",
         "responses": {
           "200": {
             "description": "Private pickup windows",
@@ -2901,7 +2901,9 @@
                 "startsAt",
                 "endsAt",
                 "state",
-                "arrived"
+                "arrived",
+                "waitMinutes",
+                "windowEnded"
               ],
               "properties": {
                 "startsAt": {
@@ -2923,6 +2925,16 @@
                 },
                 "arrived": {
                   "type": "boolean"
+                },
+                "waitMinutes": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "nullable": true,
+                  "description": "Whole minutes since this buyer checked in, measured at the time of the request. Null before arrival."
+                },
+                "windowEnded": {
+                  "type": "boolean",
+                  "description": "The server clock has reached the scheduled end. Only checked-in pickups remain visible after that point."
                 }
               }
             }

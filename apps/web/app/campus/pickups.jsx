@@ -19,6 +19,41 @@ const labels = {
   PAUSED: "Pickup paused while staff check stock",
 };
 
+function validPickup(p) {
+  if (
+    !p ||
+    !Object.hasOwn(labels, p.state) ||
+    typeof p.arrived !== "boolean" ||
+    !(Date.parse(p.startsAt) < Date.parse(p.endsAt))
+  )
+    return false;
+  // A previous API can still serve the original schedule during rollback.
+  if (p.windowEnded === undefined && p.waitMinutes === undefined) return true;
+  if (typeof p.windowEnded !== "boolean") return false;
+  return p.arrived
+    ? Number.isSafeInteger(p.waitMinutes) && p.waitMinutes >= 0
+    : !p.windowEnded && p.waitMinutes === null;
+}
+
+function WaitStatus({ pickup }) {
+  if (!pickup.arrived || pickup.waitMinutes === undefined) return null;
+  return (
+    <>
+      <p>
+        {pickup.waitMinutes === 0
+          ? "Less than a minute since check-in"
+          : `${pickup.waitMinutes} min since check-in`}
+      </p>
+      {pickup.windowEnded && (
+        <div className="pickupOverlap">
+          <strong>Pickup window ended</strong>
+          <p>Your check-in still counts. Ask shop staff for an update.</p>
+        </div>
+      )}
+    </>
+  );
+}
+
 export function Pickups({ tasks }) {
   const [schedule, setSchedule] = useState(null);
   const [busy, wait] = useState(false);
@@ -69,16 +104,17 @@ export function Pickups({ tasks }) {
       }
       if (
         !Array.isArray(data?.items) ||
-        data.items.some(
-          (p) =>
-            !Object.hasOwn(labels, p.state) || !(Date.parse(p.startsAt) < Date.parse(p.endsAt)),
-        )
+        data.items.length > 20 ||
+        typeof data.more !== "boolean" ||
+        !data.items.every(validPickup)
       )
         throw Error();
       setSchedule(data);
       note(
         data.items.length
-          ? "Current and upcoming paid pickups · EAT"
+          ? data.items.some((p) => p.windowEnded)
+            ? "Still checked in after your pickup window · EAT"
+            : "Current and upcoming paid pickups · EAT"
           : "No current or upcoming paid pickups.",
       );
     } catch {
@@ -109,7 +145,7 @@ export function Pickups({ tasks }) {
       {schedule && (
         <>
           {schedule.items.map((p, index) => {
-            const matches = pickupConflicts(tasks, p);
+            const matches = p.windowEnded ? [] : pickupConflicts(tasks, p);
             return (
               <article key={[p.startsAt, p.endsAt, index].join("-")}>
                 <strong>{format.formatRange(new Date(p.startsAt), new Date(p.endsAt))}</strong>
@@ -117,6 +153,7 @@ export function Pickups({ tasks }) {
                   {labels[p.state]}
                   {p.arrived && " · Arrival recorded"}
                 </p>
+                <WaitStatus pickup={p} />
                 {matches.length > 0 && (
                   <div className="pickupOverlap">
                     <strong>Overlaps pickup</strong>
@@ -132,8 +169,8 @@ export function Pickups({ tasks }) {
           })}
           {schedule.more && <p>Showing the first 20 pickups. See My orders for the rest.</p>}
           <small>
-            Times hide after two minutes or when you switch tabs or windows. Refresh before
-            travelling.
+            Refresh for current times. Pickup details hide after two minutes or when you switch tabs
+            or windows.
           </small>
           <div className="hubRow">
             <a href="/?view=My%20orders">My orders</a>

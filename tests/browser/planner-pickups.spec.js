@@ -60,6 +60,67 @@ test("a buyer checks pickup overlaps on device and hides the schedule", async ({
   await expect(region.locator("article")).toHaveCount(0);
 });
 
+test("checked-in pickups survive closing without stale class conflicts or stored waits", async ({
+  page,
+}, info) => {
+  const waiting = { ...pickup, arrived: true, windowEnded: true, waitMinutes: 17 };
+  let calls = 0;
+  const region = await visit(page, (r) => {
+    calls++;
+    const items =
+      calls === 1
+        ? [waiting]
+        : calls === 2
+          ? [{ ...waiting, state: "PAUSED", waitMinutes: 19 }]
+          : [];
+    return r.fulfill({ json: { items, more: false } });
+  });
+  await page.getByLabel("Class, event or deadline").fill("Physics lab");
+  await page.locator("input[name=when]").fill("2030-01-04T10:30");
+  await page.getByRole("button", { name: "Add to planner" }).click();
+  const stored = () => page.evaluate(() => JSON.stringify([sessionStorage, localStorage]));
+  const before = await stored();
+  const check = region.getByText("Check my pickups");
+  await check.press("Enter");
+  await expect(region.getByText(/17 min since check-in/)).toBeVisible();
+  await expect(region.getByText(/Pickup window ended/)).toBeVisible();
+  await expect(region.getByText(/Physics lab/)).toHaveCount(0);
+  await expect(region.getByText(/Arrival recorded/)).toBeVisible();
+  expect(await stored()).toBe(before);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await region.screenshot({ path: info.outputPath("waiting-pickup.png") });
+  await region.getByText("Refresh pickups").press("Enter");
+  await expect(region.getByText(/19 min since check-in/)).toBeVisible();
+  await expect(region.getByText(/Pickup paused/)).toBeVisible();
+  await expect(region.getByText(/Ready for pickup/)).toHaveCount(0);
+  await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+  await expect(region.locator("article")).toHaveCount(0);
+  await check.press("Enter");
+  await expect(region.getByText(/No current or upcoming/)).toBeVisible();
+});
+
+test("invalid wait data clears the last check and allows a fresh check", async ({ page }) => {
+  const items = [
+    { ...pickup, arrived: true, windowEnded: false, waitMinutes: 0 },
+    { ...pickup, arrived: true, windowEnded: false, waitMinutes: -1 },
+    { ...pickup, windowEnded: true, waitMinutes: null },
+    { ...pickup, arrived: true, windowEnded: false, waitMinutes: 1 },
+  ];
+  const region = await visit(page, (r) =>
+    r.fulfill({ json: { items: [items.shift()], more: false } }),
+  );
+  const check = region.getByText("Check my pickups");
+  await check.click();
+  await expect(region.getByText(/Less than a minute since check-in/)).toBeVisible();
+  await region.getByText("Refresh pickups").click();
+  await expect(region.getByText(/Could not check pickups/)).toBeVisible();
+  await expect(region.locator("article")).toHaveCount(0);
+  await check.click();
+  await expect(region.getByText(/Could not check pickups/)).toBeVisible();
+  await check.click();
+  await expect(region.getByText(/1 min since check-in/)).toBeVisible();
+});
+
 test("refresh replaces paused pickups and drops stale results after lost access", async ({
   page,
 }) => {

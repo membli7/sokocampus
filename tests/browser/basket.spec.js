@@ -261,7 +261,17 @@ test("buyer recovers, pays and refunds, then collects a second order", async ({
       await pickups.getByText("Check my pickups").click();
       await expect(pickups.getByText(/Chemistry tutorial/)).toBeVisible();
       await expect(pickups.getByText(/Ready for pickup · Arrival recorded/)).toBeVisible();
+      await expect(pickups.getByText(/since check-in/)).toBeVisible();
       await pickups.screenshot({ path: info.outputPath("planner-ready.png") });
+      // End this fictional window while staff still have the order ready.
+      await db.pickupSlot.update({
+        where: key(slot.id),
+        data: { endsAt: new Date(Date.now() - 1000) },
+      });
+      await pickups.getByText("Refresh pickups").click();
+      await expect(pickups.getByText("Pickup window ended")).toBeVisible();
+      await expect(pickups.getByText(/Chemistry tutorial/)).toHaveCount(0);
+      await expect(pickups.getByText(/Arrival recorded/)).toBeVisible();
       await page.goto(ordersPage);
       await expect(receipt.getByText("Show collection code")).toBeVisible();
       await queue.getByLabel("Collection code").fill(code);

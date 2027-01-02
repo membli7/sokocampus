@@ -263,19 +263,22 @@ pub(super) async fn pickups(db: &mut Db, buyer: &str) -> Result<V> {
     let rows = q(with_pickup_pause!(
         "SELECT DATE_FORMAT(s.startsAt,'%Y-%m-%dT%H:%i:%sZ'),
             DATE_FORMAT(s.endsAt,'%Y-%m-%dT%H:%i:%sZ'),o.state,
-            CAST(o.arrivedAt IS NOT NULL AS SIGNED),",
+            TIMESTAMPDIFF(MINUTE,o.arrivedAt,UTC_TIMESTAMP(3)),
+            CAST(s.endsAt<=UTC_TIMESTAMP(3) AS SIGNED),",
         " FROM CustomerOrder o JOIN PickupSlot s
             ON s.cooperativeId=o.cooperativeId AND s.id=o.slotId
           WHERE o.cooperativeId='campus' AND o.buyerId=?
-            AND o.state IN ('PAID','PACKING','READY') AND s.endsAt>UTC_TIMESTAMP(3)
-          ORDER BY s.startsAt,o.id LIMIT 21"
+            AND o.state IN ('PAID','PACKING','READY')
+            AND (s.endsAt>UTC_TIMESTAMP(3) OR o.arrivedAt IS NOT NULL)
+          ORDER BY o.arrivedAt IS NULL,o.arrivedAt,s.startsAt,o.id LIMIT 21"
     ))
     .bind(buyer)
     .fetch_all(db)
     .await?;
     let mut items = vec![];
     for row in rows.iter().take(20) {
-        let state = if row.try_get::<i64, _>(4)? == 1 {
+        let wait = row.try_get::<Option<i64>, _>(3)?;
+        let state = if row.try_get::<i64, _>(5)? == 1 {
             "PAUSED"
         } else {
             row.try_get::<&str, _>(2)?
@@ -284,7 +287,9 @@ pub(super) async fn pickups(db: &mut Db, buyer: &str) -> Result<V> {
             "startsAt": row.try_get::<String, _>(0)?,
             "endsAt": row.try_get::<String, _>(1)?,
             "state": state,
-            "arrived": row.try_get::<i64, _>(3)? == 1
+            "arrived": wait.is_some(),
+            "waitMinutes": wait.map(|minutes| minutes.max(0)),
+            "windowEnded": row.try_get::<i64, _>(4)? == 1
         }));
     }
     Ok(json!({"items":items,"more":rows.len()>20}))

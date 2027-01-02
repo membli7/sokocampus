@@ -292,6 +292,8 @@ async function scenario(cleanRun) {
           endsAt: new Date(+startsAt + 3600000).toISOString().replace(".000Z", "Z"),
           state: "PAID",
           arrived: false,
+          waitMinutes: null,
+          windowEnded: false,
         },
       ],
       more: false,
@@ -560,7 +562,12 @@ async function exerciseQueue({
   const arrived = await waitingForOrder();
   expect(arrived.body.items).toMatchObject([{ orderId: id, state: "READY", started: false }]);
   expect(arrived.text.includes(collect.code) || arrived.text.includes(buyer.id)).toBe(false);
-  expect((await schedule(buyer)).items[0]).toMatchObject({ state: "READY", arrived: true });
+  expect((await schedule(buyer)).items[0]).toMatchObject({
+    state: "READY",
+    arrived: true,
+    waitMinutes: 0,
+    windowEnded: false,
+  });
   await save(collect).expect(409);
   await time(now, now + 60000);
   const wrong = collect.code === "0000000000" ? "1111111111" : "0000000000";
@@ -572,6 +579,25 @@ async function exerciseQueue({
   expect(await batch()).toMatchObject({ reserved: 30, onHand: 40 });
   expect((await fund()).deposits.toFixed(2)).toBe("10500.00");
   await db.fund.update({ where: scope, data: { inventory: "10000.00" } });
+  // At the exact closing boundary an arrived buyer is still waiting. Never
+  // return a precise arrival timestamp, order reference, staff ID or code.
+  await time(now - 600000, now);
+  await db.customerOrder.update({ where: key(id), data: { arrivedAt: new Date(now - 179999) } });
+  expect(await schedule(buyer)).toEqual({
+    items: [
+      {
+        startsAt: new Date(now - 600000).toISOString().replace(".000Z", "Z"),
+        endsAt: new Date(now).toISOString().replace(".000Z", "Z"),
+        state: "READY",
+        arrived: true,
+        waitMinutes: 2,
+        windowEnded: true,
+      },
+    ],
+    more: false,
+  });
+  expect(await schedule(other)).toEqual({ items: [], more: false });
+  await action(id, "missed").expect(409);
   await db.customerOrder.update({ where: key(id), data: { arrivedAt: new Date(now - 37000) } });
   await Promise.all([save(collect).expect(200), save(collect).expect(200)]);
   await save({ ...collect, key: uuid() }).expect(409);
@@ -621,7 +647,12 @@ async function exerciseQueue({
   await finance.shop("counts", approve).expect(409);
   expect((await queue("?status=BLOCKED")).body.items.some((i) => i.countId === countId)).toBe(true);
   const history = (await buyer.http.get("/api/v1/orders").expect(200)).body;
-  expect((await schedule(buyer)).items[0].state).toBe("PAUSED");
+  expect((await schedule(buyer)).items[0]).toMatchObject({
+    state: "PAUSED",
+    arrived: true,
+    waitMinutes: 0,
+    windowEnded: false,
+  });
   const paused = history.items.find((row) => row.orderId === damage.orderId);
   expect(paused).toMatchObject({ pickupPaused: true, pickupOpen: false, state: "READY" });
   for (const suffix of ["", "&reveal=1"]) {
@@ -646,6 +677,7 @@ async function exerciseQueue({
   await save(release).expect(200);
   await save(release).expect(200);
   await released(damage.orderId);
+  expect(await schedule(buyer)).toEqual({ items: [], more: false });
   expect(await batch()).toMatchObject({ reserved: 0, onHand: 10, blocked: true });
   await finance.shop("counts", approve).expect(200);
   expect(await batch()).toMatchObject({ reserved: 0, onHand: 9, blocked: false });
@@ -656,6 +688,7 @@ async function exerciseQueue({
   await time(now - 60000, now);
   const results = await Promise.all([save(race), buyer.command(cmd(race.orderId, "cancel"))]);
   expect(results.map((r) => r.status).sort()).toEqual([200, 409]);
+  expect(await schedule(buyer)).toEqual({ items: [], more: false });
   const collected = results[0].status === 200;
   expect(await db.handover.count({ where: { ...scope, orderId: race.orderId } })).toBe(
     Number(collected),
@@ -712,6 +745,26 @@ async function checkWaitingPages({ staff, buyer, other, slotId, listingId, now, 
     expect(next.body.items.map((r) => r.orderId)).toEqual(ordered.slice(20));
     expect(next.body.next).toBeNull();
     expect((await queue("?status=WAITING&search=" + page.body.next)).body.items).toEqual([]);
+
+    // Exercise the planner cap with 21 open orders. A future booking without
+    // a check-in must not displace a waiting order, even at the same slot.
+    const open = ordered.filter((id) => id !== page.body.next);
+    await db.customerOrder.updateMany({
+      where: { ...scope, id: { in: open } },
+      data: { buyerId: buyer.id },
+    });
+    await db.customerOrder.update({
+      where: key(open[0]),
+      data: { arrivedAt: null, arrivalStaffId: null },
+    });
+    const capped = await schedule(buyer);
+    expect(capped.more).toBe(true);
+    expect(capped.items).toHaveLength(20);
+    expect(capped.items.every((item) => item.arrived)).toBe(true);
+    expect(capped.items.map((item) => item.state)).toEqual(
+      open.slice(1).map((id) => rows.find((row) => row.id === id).state),
+    );
+    expect(await schedule(other)).toEqual({ items: [], more: false });
   } finally {
     await db.orderLine.deleteMany({ where: { ...scope, orderId: { in: ids } } });
     await db.customerOrder.deleteMany({ where: selected });
