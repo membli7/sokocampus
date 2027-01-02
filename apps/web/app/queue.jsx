@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { api } from "@soko/client";
 import { Alert, Button, Empty, Field, Money, Status } from "@soko/ui";
 
@@ -301,30 +301,7 @@ function Pickup({ initial, csrf }) {
                 </button>
               )}
               {!blocked && state === "READY" && arrivedAt && started && (
-                <form
-                  className="stack"
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    const code = new FormData(e.currentTarget).get("code");
-                    e.currentTarget.reset();
-                    save("collect", code);
-                  }}
-                >
-                  <Field
-                    label="Collection code"
-                    name="code"
-                    type="password"
-                    autoComplete="off"
-                    inputMode="numeric"
-                    pattern="[0-9]{10}"
-                    maxLength={10}
-                    required
-                    title="Enter the buyer’s ten digits"
-                  />
-                  <Button type="submit" disabled={busy}>
-                    Confirm collection
-                  </Button>
-                </form>
+                <CollectionForm orderId={orderId} busy={busy} save={save} />
               )}
               {(damage || missed) && (
                 <button
@@ -341,5 +318,104 @@ function Pickup({ initial, csrf }) {
         </div>
       )}
     </article>
+  );
+}
+
+const idleLimit = 60000;
+
+function CollectionForm({ orderId, busy, save }) {
+  const hint = useId();
+  const input = useRef(null);
+  const timer = useRef(null);
+  const expires = useRef(0);
+  const [notice, announce] = useState("");
+
+  // Only the uncontrolled field holds the digits until explicit submission.
+  const clear = useCallback((message) => {
+    clearTimeout(timer.current);
+    expires.current = 0;
+    if (input.current?.value) {
+      input.current.value = "";
+      announce(message);
+    }
+  }, []);
+
+  useEffect(() => {
+    function leave() {
+      clear("Code cleared for privacy.");
+    }
+    function moved(event) {
+      if (!input.current?.form?.contains(event.target)) leave();
+    }
+    window.addEventListener("blur", leave);
+    window.addEventListener("pagehide", leave);
+    document.addEventListener("visibilitychange", leave);
+    document.addEventListener("focusin", moved);
+    return () => {
+      clearTimeout(timer.current);
+      window.removeEventListener("blur", leave);
+      window.removeEventListener("pagehide", leave);
+      document.removeEventListener("visibilitychange", leave);
+      document.removeEventListener("focusin", moved);
+    };
+  }, [clear]);
+
+  function erase() {
+    clear("Code cleared.");
+    input.current?.focus();
+  }
+
+  function expire() {
+    clear("Code cleared after one minute of inactivity.");
+  }
+
+  function edit() {
+    clearTimeout(timer.current);
+    announce("");
+    expires.current = Date.now() + idleLimit;
+    if (input.current.value) timer.current = setTimeout(expire, idleLimit);
+  }
+
+  function submit(event) {
+    event.preventDefault();
+    // Background tabs can delay timers. Recheck before sending anything.
+    if (busy || document.hidden || Date.now() >= expires.current) return expire();
+    const code = input.current.value;
+    clear("");
+    save("collect", code);
+  }
+
+  return (
+    <form aria-label={`Collect order ${orderId}`} className="stack" onSubmit={submit}>
+      <Field
+        ref={input}
+        label="Collection code"
+        name="code"
+        type="password"
+        autoComplete="off"
+        inputMode="numeric"
+        pattern="[0-9]{10}"
+        maxLength={10}
+        required
+        disabled={busy}
+        aria-describedby={hint}
+        title="Enter the buyer’s ten digits"
+        onInput={edit}
+        onKeyDown={(event) => {
+          if (event.key === "Escape") erase();
+        }}
+      />
+      <small id={hint}>
+        Enter 10 digits. The code clears after one minute without edits or when you switch orders or
+        windows.
+      </small>
+      {notice && <output>{notice}</output>}
+      <Button type="submit" disabled={busy}>
+        Confirm collection
+      </Button>
+      <button type="button" className="quiet" disabled={busy} onClick={erase}>
+        Clear code
+      </button>
+    </form>
   );
 }

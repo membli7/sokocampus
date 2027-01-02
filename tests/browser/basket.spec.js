@@ -274,7 +274,12 @@ test("buyer recovers, pays and refunds, then collects a second order", async ({
       await expect(pickups.getByText(/Arrival recorded/)).toBeVisible();
       await page.goto(ordersPage);
       await expect(receipt.getByText("Show collection code")).toBeVisible();
-      await queue.getByLabel("Collection code").fill(code);
+      const entry = queue.getByLabel("Collection code");
+      await entry.fill(code);
+      await shop.evaluate(() => window.dispatchEvent(new Event("blur")));
+      expect(await entry.evaluate((input) => input.value.length)).toBe(0);
+      await expect(queue.locator(".badge")).toHaveText("Ready");
+      await entry.fill(code);
       await queue.getByRole("button", { name: "Confirm collection", exact: true }).press("Enter");
       await expect(queue.getByText(/Collection confirmed/)).toBeVisible();
       await expect(queue.getByText(/Waited/)).toBeVisible();

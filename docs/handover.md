@@ -35,6 +35,14 @@ A recorded arrival prevents a no-show refund. A buyer arriving late may still co
 
 For damage, record the [physical count](counts.md) first. In **Pickup queue**, filter by **Stock on hold**. Review the affected orders and choose **Resolve stock loss** for each. Confirmation releases the whole order and its booking. A disputed batch stays paused. The treasurer reviews the loss separately in **Stock counts** after all holds are resolved. Recount instead if the discrepancy was a counting mistake.
 
+### Collection codes on shared devices
+
+Once staff record arrival for a ready order and the slot opens, check the order reference with the buyer. In **Pickup queue**, enter the ten digits in that order’s **Collection code** field. Tab to **Confirm collection** and press Enter, or tap the button. Wait for the server confirmation before handing over the goods.
+
+**Clear code** or Escape in the field erases the entry. The field also clears after one minute without edits, when focus moves outside the form, when the window loses focus or when the page is hidden. The form checks the deadline again at submission in case the browser delayed the timer. A cleared entry leaves the order unchanged. Ask the buyer to reopen the receipt if necessary. Submission clears the field before the response arrives. If the result is uncertain, check the queue before retrying.
+
+This change affects staff input only. It does not revoke the buyer’s code, cancel a request already sent or change the server’s handover rules. No migration is needed. Reverting the web change restores the former field behavior. Run the collection-privacy and basket browser specs against disposable fixtures. Only capture empty fields. Check focus, tab switching and password manager behavior on real shared devices before release.
+
 ## Atomicity and recovery
 
 The API locks the staff account, fund, order and slot. Collection checks the payment against the deposit journal and frozen line total, verifies the order-bound code and checks the reserved quantity for each line. It updates batches in ID order, consumes allocations at their original costs and records stock movements. It debits deposits and credits sales at the selling price, then debits cost of goods sold and credits inventory at allocated cost. The handover links both entries. All changes, the code invalidation and the command result commit together. Buyer cancellation and staff collection serialize on the same fund and order.
