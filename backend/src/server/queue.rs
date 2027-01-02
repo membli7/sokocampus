@@ -32,7 +32,14 @@ pub async fn list(db: &mut Db, params: &[(String, String)], cursor: Option<&str>
             "status"
                 if matches!(
                     v.as_str(),
-                    "ACTIVE" | "PAID" | "PACKING" | "READY" | "MISSED" | "COLLECTED" | "BLOCKED"
+                    "ACTIVE"
+                        | "WAITING"
+                        | "PAID"
+                        | "PACKING"
+                        | "READY"
+                        | "MISSED"
+                        | "COLLECTED"
+                        | "BLOCKED"
                 ) =>
             {
                 status = v
@@ -47,7 +54,11 @@ pub async fn list(db: &mut Db, params: &[(String, String)], cursor: Option<&str>
             _ => return Err(invalid()),
         }
     }
-    const QUEUE: &str = "SELECT o.id,o.state,CAST(o.total AS CHAR),
+    // Share the projection while retaining two static, parameterised SQL statements.
+    macro_rules! queue_sql {
+        ($tail:literal) => {
+            concat!(
+                "SELECT o.id,o.state,CAST(o.total AS CHAR),
         DATE_FORMAT(s.startsAt,'%Y-%m-%dT%H:%i:%sZ'),DATE_FORMAT(s.endsAt,'%Y-%m-%dT%H:%i:%sZ'),
         DATE_FORMAT(o.arrivedAt,'%Y-%m-%dT%H:%i:%s.%fZ'),
         CAST(UTC_TIMESTAMP(3)>=s.startsAt AS SIGNED),CAST(UTC_TIMESTAMP(3)>=s.endsAt AS SIGNED) AS ended,
@@ -75,8 +86,21 @@ pub async fn list(db: &mut Db, params: &[(String, String)], cursor: Option<&str>
         WHERE l.cooperativeId=o.cooperativeId AND l.orderId=o.id)
         FROM PickupSlot s JOIN CustomerOrder o ON o.cooperativeId=s.cooperativeId
         AND o.slotId=s.id
-        WHERE s.cooperativeId='campus' AND o.id LIKE CONCAT(?,'%')
-        AND (o.state IN ('PAID','PACKING','READY') OR (o.state='COLLECTED'
+        WHERE s.cooperativeId='campus' AND o.id LIKE CONCAT(?,'%') ",
+                $tail
+            )
+        };
+    }
+    // Use the recorded arrival, never a changing elapsed time, as the page boundary.
+    // A collected or cancelled cursor still anchors the following page.
+    const WAITING: &str = queue_sql!(
+        "AND o.arrivedAt IS NOT NULL AND o.state IN ('PAID','PACKING','READY')
+        AND (? IS NULL OR (o.arrivedAt,o.id)>(SELECT x.arrivedAt,x.id FROM CustomerOrder x
+        WHERE x.cooperativeId='campus' AND x.id=?))
+        ORDER BY o.arrivedAt,o.id LIMIT 21"
+    );
+    const SCHEDULE: &str = queue_sql!(
+        "AND (o.state IN ('PAID','PACKING','READY') OR (o.state='COLLECTED'
         AND ?='COLLECTED') OR o.state='HELD')
         AND (? IS NULL OR (s.startsAt,o.id)>(SELECT t.startsAt,x.id
         FROM CustomerOrder x
@@ -88,18 +112,22 @@ pub async fn list(db: &mut Db, params: &[(String, String)], cursor: Option<&str>
         HAVING (o.state<>'HELD' OR frozen=1) AND (?='ACTIVE' OR o.state=? OR (?='BLOCKED'
         AND frozen=1)
         OR (?='MISSED' AND o.state<>'HELD' AND ended=1))
-        ORDER BY s.startsAt,o.id LIMIT 21";
-    let rows = q(QUEUE)
-        .bind(search)
-        .bind(status)
-        .bind(cursor)
-        .bind(cursor)
-        .bind(status)
-        .bind(status)
-        .bind(status)
-        .bind(status)
-        .fetch_all(db)
-        .await?;
+        ORDER BY s.startsAt,o.id LIMIT 21"
+    );
+    let query = if status == "WAITING" {
+        q(WAITING).bind(search).bind(cursor).bind(cursor)
+    } else {
+        q(SCHEDULE)
+            .bind(search)
+            .bind(status)
+            .bind(cursor)
+            .bind(cursor)
+            .bind(status)
+            .bind(status)
+            .bind(status)
+            .bind(status)
+    };
+    let rows = query.fetch_all(db).await?;
     let mut items = vec![];
     for r in rows.iter().take(20) {
         let s = |i: usize| r.try_get::<String, _>(i);

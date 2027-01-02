@@ -1,4 +1,5 @@
 "use client";
+import { notifySessionChange } from "./session-boundary";
 import { useEffect, useRef, useState } from "react";
 import { api } from "@soko/client";
 export function GoogleButton({ session }) {
@@ -41,6 +42,7 @@ export function GoogleButton({ session }) {
                 body: { action: "google", credential },
               });
               if (result.data?.ok) {
+                notifySessionChange();
                 location.assign("/");
                 return;
               }

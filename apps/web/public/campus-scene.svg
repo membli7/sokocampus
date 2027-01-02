@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 500 190" fill="#397760">
+<circle cx="360" cy="96" r="78" fill="#ffb674"/>
+<path d="M0 190Q80 90 204 118T500 72V190Z"/>
+<path fill="#81ae83" d="M65 190V132H170V190M344 190V110H459V190"/>
+<path fill="#efe3bd" d="M127 190V88H367V190"/>
+<path fill="#e17a46" d="M109 89L247 27L386 89Z"/>
+<path fill="#104b38" d="M153 80L247 40L342 80Z"/>
+<circle cx="247" cy="63" r="11" fill="#ffefcb"/>
+<path stroke="#104b38" stroke-width="2" fill="none" d="M247 55V63L254 66"/>
+<path stroke="#104b38" stroke-width="24" d="M156 103V179M199 103V179M295 103V179M338 103V179"/>
+<path fill="#104b38" d="M226 190V127A21 21 0 0 1 268 127V190"/>
+<path stroke="#d09b67" stroke-width="5" d="M118 95H375M118 177H375M110 186H382"/>
+<g fill="#173c32"><ellipse cx="104" cy="122" rx="24" ry="53"/><ellipse cx="406" cy="110" rx="31" ry="67"/><ellipse cx="456" cy="137" rx="20" ry="42"/></g>
+<path stroke="#99bd8a" stroke-width="4" d="M104 114V190M406 99V190M456 132V190"/>
+<path fill="none" stroke="#fdf4cf" stroke-width="3" d="M75 45q10 0 15 9q5-9 15-9M117 26q7 0 11 7q4-7 11-7"/>
+</svg>

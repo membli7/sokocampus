@@ -8,6 +8,14 @@ import { createApi } from "../support/api.js";
 import { buyerApi } from "../support/buyers.js";
 
 const scope = { cooperativeId: campus };
+const pickups = "/api/v1/pickups";
+const schedule = async (buyer) =>
+  (
+    await buyer.http
+      .get(pickups)
+      .expect("Cache-Control", /no-store/)
+      .expect(200)
+  ).body;
 const where = (id) => ({ ...scope, id });
 const key = (id) => ({ cooperativeId_id: where(id) });
 const worker = () =>
@@ -54,6 +62,9 @@ async function scenario(cleanRun) {
       other = await signed("BUYER");
     await request(app.getHttpServer()).get(orders).expect(401);
     await staff.http.get(orders).expect(403);
+    await request(app.getHttpServer()).get(pickups).expect(401);
+    await staff.http.get(pickups).expect(403);
+    await buyer.http.get(pickups + "?buyer=" + other.id).expect(400);
     supply = await supplyFixture(campus, finance.username, "tests");
     original = await fund();
     expect(original.cash.toFixed(2)).toBe("5000.00");
@@ -150,7 +161,7 @@ async function scenario(cleanRun) {
       });
       for (const step of ["pack", "ready", "arrive"])
         await staff.shop("queue", cmd(id, step)).expect(200);
-      const { body } = await buyer.http.get("/api/v1/receipt?orderId=" + id).expect(200);
+      const { body } = await buyer.http.get("/api/v1/receipt?reveal=1&orderId=" + id).expect(200);
       await staff.shop("queue", { ...cmd(id, "collect"), code: body.code }).expect(200);
       const posted = await db.journal.findMany({ where: { ...scope, source: id } });
       const sale = posted.find((j) => j.kind === "sale");
@@ -171,9 +182,29 @@ async function scenario(cleanRun) {
       expect(movements[0].cost.toFixed(2)).toBe("7500.00");
       return;
     }
+    async function recount(observed) {
+      const version = (await batch()).countVersion;
+      await staff
+        .shop("counts", {
+          key: uuid(),
+          action: "count",
+          batchId,
+          version,
+          expected: 40,
+          observed,
+          spoiled: 0,
+          reason: "Internal recount evidence",
+        })
+        .expect(200);
+    }
     const cancelled = await hold();
+    await recount(39);
+    expect((await basket()).hold.pickupPaused).toBe(true);
     await buyer.command(cmd(cancelled, "cancel")).expect(200);
     expect(await events(cancelled)).toHaveLength(0);
+    expect((await batch()).reserved).toBe(0);
+    expect((await slot()).committed).toBe(0);
+    await recount(40);
     const failed = await hold();
     const fail = cmd(failed, "fail");
     await buyer.command(fail).expect(200, { orderId: failed, state: "FAILED" });
@@ -183,11 +214,14 @@ async function scenario(cleanRun) {
     expect((await slot()).committed).toBe(0);
     expect((await basket()).items[0].quantity).toBe(30);
     const late = await hold();
+    await recount(39);
     await close(late);
     await buyer.command(cmd(late, "pay")).expect(200, { orderId: late, state: "EXPIRED" });
     expect(await events(late)).toHaveLength(0);
     const boundary = await db.customerOrder.findUniqueOrThrow({ where: key(late) });
     expect(boundary.closedAt).toEqual(boundary.expiresAt);
+    expect((await batch()).reserved).toBe(0);
+    await recount(40);
     const race = await hold();
     await close(race);
     const [attempt] = await Promise.all([buyer.command(cmd(race, "pay")), worker()]);
@@ -197,12 +231,51 @@ async function scenario(cleanRun) {
     const orderId = await hold();
     const pay = cmd(orderId, "pay"),
       cancel = cmd(orderId, "cancel");
-    const receipt = "/api/v1/receipt?orderId=" + orderId;
+    const summary = "/api/v1/receipt?orderId=" + orderId;
+    const receipt = summary + "&reveal=1";
     await other.command(pay).expect(404);
     await staff.command(pay).expect(403);
     await buyer.http.post(orders).send(pay).expect(403);
     await buyer.command({ ...pay, total: "1.00" }).expect(400);
     await buyer.command({ ...pay, state: "PAID" }).expect(400);
+    expect(await schedule(buyer)).toEqual({ items: [], more: false });
+    const before = await basket();
+    expect(before.hold.pickupPaused).toBe(false);
+    await recount(39);
+    const pausedBasket = await basket();
+    expect(pausedBasket.hold).toMatchObject({
+      orderId,
+      pickupPaused: true,
+      expiresAt: before.hold.expiresAt,
+    });
+    expect(JSON.stringify(pausedBasket)).not.toContain("Internal recount evidence");
+    await other.command(pay).expect(404);
+    await buyer
+      .command(pay)
+      .expect(409)
+      .expect((r) => expect(r.body.code).toBe("STOCK_BLOCKED"));
+    expect(await events(orderId)).toHaveLength(0);
+    expect(await db.receipt.count({ where: { ...scope, orderId } })).toBe(0);
+    expect(await db.journal.count({ where: { ...scope, source: orderId } })).toBe(0);
+    expect(
+      await db.outboxJob.count({ where: { ...scope, source: orderId, operation: "pickup-open" } }),
+    ).toBe(0);
+    expect((await fund()).deposits.toFixed(2)).toBe("0.00");
+    expect((await slot()).committed).toBe(1);
+    expect(await batch()).toMatchObject({ reserved: 30, onHand: 40 });
+    await recount(40);
+    expect((await basket()).hold).toMatchObject({
+      orderId,
+      pickupPaused: false,
+      expiresAt: before.hold.expiresAt,
+    });
+    // An inconsistent reservation counter also fails closed.
+    await db.batch.update({ where: key(batchId), data: { reserved: 29 } });
+    await buyer
+      .command(pay)
+      .expect(409)
+      .expect((r) => expect(r.body.code).toBe("REVIEW_REQUIRED"));
+    await db.batch.update({ where: key(batchId), data: { reserved: 30 } });
     const paid = { orderId, state: "PAID" };
     await Promise.all([buyer.command(pay).expect(200, paid), buyer.command(pay).expect(200, paid)]);
     await buyer.command({ ...pay, key: uuid() }).expect(409);
@@ -210,6 +283,37 @@ async function scenario(cleanRun) {
     expect((await basket()).items).toHaveLength(0);
     expect(await events(orderId)).toHaveLength(1);
     expect(await db.receipt.count({ where: { ...scope, orderId } })).toBe(1);
+    // Exact response protects against copying financial or collection fields.
+    expect(await schedule(other)).toEqual({ items: [], more: false });
+    expect(await schedule(buyer)).toEqual({
+      items: [
+        {
+          startsAt: startsAt.toISOString().replace(".000Z", "Z"),
+          endsAt: new Date(+startsAt + 3600000).toISOString().replace(".000Z", "Z"),
+          state: "PAID",
+          arrived: false,
+          waitMinutes: null,
+          windowEnded: false,
+        },
+      ],
+      more: false,
+    });
+    const hidden = await buyer.http
+      .get(summary)
+      .expect("Cache-Control", /no-store/)
+      .expect(200);
+    expect(hidden.body.code === null).toBe(true);
+    expect(hidden.body.codeAvailable).toBe(true);
+    expect(hidden.body.pickupPaused).toBe(false);
+    for (const extra of [
+      "&reveal=0",
+      "&reveal=true",
+      "&reveal=1&reveal=1",
+      "&orderId=" + orderId,
+    ]) {
+      await buyer.http.get(summary + extra).expect(400);
+    }
+    await other.http.get(summary).expect(404);
     await other.http.get(receipt).expect(404);
     await staff.http.get(receipt).expect(403);
     await other.command(cancel).expect(404);
@@ -219,6 +323,7 @@ async function scenario(cleanRun) {
       .expect("Cache-Control", /no-store/)
       .expect(200);
     expect(/^\d{10}$/.test(privateReceipt.code)).toBe(true);
+    expect(hidden.text.includes(privateReceipt.code)).toBe(false);
     expect(privateReceipt.total).toBe("10500.00");
     const history = (await buyer.http.get(orders).expect(200)).body;
     expect(history.items.find((item) => item.orderId === orderId).state).toBe("PAID");
@@ -278,6 +383,8 @@ async function scenario(cleanRun) {
     await buyer.command(pay).expect(200, paid);
     const refunded = (await buyer.http.get(receipt).expect(200)).body;
     expect(refunded.code === null).toBe(true);
+    expect(refunded.codeAvailable).toBe(false);
+    expect((await schedule(buyer)).items).toEqual([]);
     expect(
       (await buyer.http.get(orders)).body.items.find((i) => i.orderId === orderId).pickupOpen,
     ).toBe(false);
@@ -300,6 +407,7 @@ async function scenario(cleanRun) {
     await exerciseQueue({
       staff,
       buyer,
+      other,
       finance,
       slotId,
       batchId,
@@ -365,6 +473,7 @@ async function scenario(cleanRun) {
 async function exerciseQueue({
   staff,
   buyer,
+  other,
   finance,
   slotId,
   batchId,
@@ -393,7 +502,7 @@ async function exerciseQueue({
     await buyer.save({ key: uuid(), action: "set", listingId, quantity }).expect(200);
     const id = await hold();
     await buyer.command(cmd(id, "pay")).expect(200);
-    const { body } = await buyer.http.get("/api/v1/receipt?orderId=" + id).expect(200);
+    const { body } = await buyer.http.get("/api/v1/receipt?reveal=1&orderId=" + id).expect(200);
     return { ...cmd(id, "collect"), code: body.code };
   }
   async function ready(id) {
@@ -407,15 +516,22 @@ async function exerciseQueue({
         where: { ...scope, batchId, kind: "RELEASE", allocation: { line: { orderId: id } } },
       }),
     ).toBe(1);
-    expect((await buyer.http.get("/api/v1/receipt?orderId=" + id)).body.code === null).toBe(true);
+    expect(
+      (await buyer.http.get("/api/v1/receipt?reveal=1&orderId=" + id)).body.code === null,
+    ).toBe(true);
     expect((await fund()).deposits.toFixed(2)).toBe("0.00");
   }
   await buyer.http.get(path).expect(403);
   await finance.http.get(path).expect(403);
+  const waiting = "?status=WAITING";
+  await buyer.http.get(path + waiting).expect(403);
+  await finance.http.get(path + waiting).expect(403);
+  await checkWaitingPages({ staff, buyer, other, slotId, listingId, now, queue });
   const missed = (await pay(1)).orderId;
   await buyer.shop("queue", cmd(missed, "pack")).expect(403);
   await action(missed, "missed").expect(409);
   await time(now - 60000, now);
+  expect((await schedule(buyer)).items).toEqual([]);
   const overdue = await queue("?status=MISSED");
   expect(overdue.body.items.some((i) => i.orderId === missed)).toBe(true);
   expect((await batch()).reserved).toBe(1);
@@ -435,11 +551,23 @@ async function exerciseQueue({
   await action(id, "ready").expect(409);
   await action(id, "pack").expect(200);
   expect(await status()).toBe("PACKING");
+  expect((await schedule(buyer)).items[0].state).toBe("PACKING");
   await action(id, "ready").expect(200);
   expect(await status()).toBe("READY");
   await save(collect).expect(409);
+  const waitingForOrder = () => queue(waiting + "&search=" + id);
+  expect((await waitingForOrder()).body.items).toEqual([]);
   await action(id, "arrive").expect(200);
   await action(id, "arrive").expect(409);
+  const arrived = await waitingForOrder();
+  expect(arrived.body.items).toMatchObject([{ orderId: id, state: "READY", started: false }]);
+  expect(arrived.text.includes(collect.code) || arrived.text.includes(buyer.id)).toBe(false);
+  expect((await schedule(buyer)).items[0]).toMatchObject({
+    state: "READY",
+    arrived: true,
+    waitMinutes: 0,
+    windowEnded: false,
+  });
   await save(collect).expect(409);
   await time(now, now + 60000);
   const wrong = collect.code === "0000000000" ? "1111111111" : "0000000000";
@@ -451,13 +579,36 @@ async function exerciseQueue({
   expect(await batch()).toMatchObject({ reserved: 30, onHand: 40 });
   expect((await fund()).deposits.toFixed(2)).toBe("10500.00");
   await db.fund.update({ where: scope, data: { inventory: "10000.00" } });
+  // At the exact closing boundary an arrived buyer is still waiting. Never
+  // return a precise arrival timestamp, order reference, staff ID or code.
+  await time(now - 600000, now);
+  await db.customerOrder.update({ where: key(id), data: { arrivedAt: new Date(now - 179999) } });
+  expect(await schedule(buyer)).toEqual({
+    items: [
+      {
+        startsAt: new Date(now - 600000).toISOString().replace(".000Z", "Z"),
+        endsAt: new Date(now).toISOString().replace(".000Z", "Z"),
+        state: "READY",
+        arrived: true,
+        waitMinutes: 2,
+        windowEnded: true,
+      },
+    ],
+    more: false,
+  });
+  expect(await schedule(other)).toEqual({ items: [], more: false });
+  await action(id, "missed").expect(409);
   await db.customerOrder.update({ where: key(id), data: { arrivedAt: new Date(now - 37000) } });
   await Promise.all([save(collect).expect(200), save(collect).expect(200)]);
   await save({ ...collect, key: uuid() }).expect(409);
   await save({ ...collect, code: wrong }).expect(409);
   await buyer.command(cmd(id, "cancel")).expect(409);
   expect(await status()).toBe("COLLECTED");
-  expect((await buyer.http.get("/api/v1/receipt?orderId=" + id)).body.code === null).toBe(true);
+  expect((await waitingForOrder()).body.items).toEqual([]);
+  expect((await schedule(buyer)).items).toEqual([]);
+  expect((await buyer.http.get("/api/v1/receipt?reveal=1&orderId=" + id)).body.code === null).toBe(
+    true,
+  );
   expect((await queue("?status=COLLECTED&search=" + id)).body.items[0].waitSeconds).toBe(37);
   expect((await slot()).committed).toBe(1);
   expect(await batch()).toMatchObject({ reserved: 0, onHand: 10 });
@@ -495,6 +646,24 @@ async function exerciseQueue({
   const approve = { action: "approve", batchId, version: version + 1, countId, key: uuid() };
   await finance.shop("counts", approve).expect(409);
   expect((await queue("?status=BLOCKED")).body.items.some((i) => i.countId === countId)).toBe(true);
+  const history = (await buyer.http.get("/api/v1/orders").expect(200)).body;
+  expect((await schedule(buyer)).items[0]).toMatchObject({
+    state: "PAUSED",
+    arrived: true,
+    waitMinutes: 0,
+    windowEnded: false,
+  });
+  const paused = history.items.find((row) => row.orderId === damage.orderId);
+  expect(paused).toMatchObject({ pickupPaused: true, pickupOpen: false, state: "READY" });
+  for (const suffix of ["", "&reveal=1"]) {
+    const read = await buyer.http
+      .get("/api/v1/receipt?orderId=" + damage.orderId + suffix)
+      .expect(200);
+    expect(read.body.pickupPaused).toBe(true);
+    expect(read.body.codeAvailable).toBe(false);
+    expect(read.body.code === null).toBe(true);
+    expect(read.text.includes(damage.code) || read.text.includes(countId)).toBe(false);
+  }
   await save(damage)
     .expect(409)
     .expect((r) => expect(r.body.code).toBe("STOCK_BLOCKED"));
@@ -508,6 +677,7 @@ async function exerciseQueue({
   await save(release).expect(200);
   await save(release).expect(200);
   await released(damage.orderId);
+  expect(await schedule(buyer)).toEqual({ items: [], more: false });
   expect(await batch()).toMatchObject({ reserved: 0, onHand: 10, blocked: true });
   await finance.shop("counts", approve).expect(200);
   expect(await batch()).toMatchObject({ reserved: 0, onHand: 9, blocked: false });
@@ -518,6 +688,7 @@ async function exerciseQueue({
   await time(now - 60000, now);
   const results = await Promise.all([save(race), buyer.command(cmd(race.orderId, "cancel"))]);
   expect(results.map((r) => r.status).sort()).toEqual([200, 409]);
+  expect(await schedule(buyer)).toEqual({ items: [], more: false });
   const collected = results[0].status === 200;
   expect(await db.handover.count({ where: { ...scope, orderId: race.orderId } })).toBe(
     Number(collected),
@@ -526,4 +697,76 @@ async function exerciseQueue({
   expect((await batch()).reserved).toBe(0);
   expect((await fund()).deposits.toFixed(2)).toBe("0.00");
   if (!collected) await released(race.orderId);
+}
+
+// Disposable read fixture only. The checkout journey exercises real payment,
+// arrival and collection separately without mixing these rows into the ledger.
+async function checkWaitingPages({ staff, buyer, other, slotId, listingId, now, queue }) {
+  const prefix = uuid().slice(0, 8);
+  const rows = Array.from({ length: 22 }, (_, i) => ({
+    ...where(prefix + uuid().slice(8)),
+    slotId,
+    buyerId: i % 2 ? buyer.id : other.id,
+    state: ["PAID", "PACKING", "READY"][i % 3],
+    total: "350.00",
+    createdAt: new Date(now - 120000),
+    expiresAt: new Date(now + 600000),
+    arrivalStaffId: staff.id,
+    arrivedAt: new Date(now - 60000 + Math.min(i, 19) * 1000),
+  }));
+  const ids = rows.map((r) => r.id);
+  const selected = { ...scope, id: { in: ids } };
+  const query = "?status=WAITING&search=" + prefix;
+  try {
+    await db.customerOrder.createMany({ data: rows });
+    await db.orderLine.createMany({
+      data: ids.map((orderId) => ({
+        ...where(uuid()),
+        orderId,
+        listingId,
+        quantity: 1,
+        unitPrice: "350.00",
+      })),
+    });
+    const page = await queue(query);
+    expect(page.headers["cache-control"]).toMatch(/no-store/);
+    const ordered = [...ids.slice(0, 19), ...ids.slice(19).sort()];
+    expect(page.body.items.map((r) => r.orderId)).toEqual(ordered.slice(0, 20));
+    expect(page.body.next).toBe(ordered[19]);
+    for (const person of [buyer, other, staff]) {
+      expect(page.text).not.toContain(person.id);
+      expect(page.text).not.toContain(person.username);
+    }
+    await db.customerOrder.update({
+      where: key(page.body.next),
+      data: { state: "CANCELLED", closedAt: new Date(now) },
+    });
+    const next = await queue(query + "&cursor=" + page.body.next);
+    expect(next.body.items.map((r) => r.orderId)).toEqual(ordered.slice(20));
+    expect(next.body.next).toBeNull();
+    expect((await queue("?status=WAITING&search=" + page.body.next)).body.items).toEqual([]);
+
+    // Exercise the planner cap with 21 open orders. A future booking without
+    // a check-in must not displace a waiting order, even at the same slot.
+    const open = ordered.filter((id) => id !== page.body.next);
+    await db.customerOrder.updateMany({
+      where: { ...scope, id: { in: open } },
+      data: { buyerId: buyer.id },
+    });
+    await db.customerOrder.update({
+      where: key(open[0]),
+      data: { arrivedAt: null, arrivalStaffId: null },
+    });
+    const capped = await schedule(buyer);
+    expect(capped.more).toBe(true);
+    expect(capped.items).toHaveLength(20);
+    expect(capped.items.every((item) => item.arrived)).toBe(true);
+    expect(capped.items.map((item) => item.state)).toEqual(
+      open.slice(1).map((id) => rows.find((row) => row.id === id).state),
+    );
+    expect(await schedule(other)).toEqual({ items: [], more: false });
+  } finally {
+    await db.orderLine.deleteMany({ where: { ...scope, orderId: { in: ids } } });
+    await db.customerOrder.deleteMany({ where: selected });
+  }
 }

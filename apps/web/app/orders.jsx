@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "@soko/client";
 import { Alert, Button, Empty, Money, Status } from "@soko/ui";
 
@@ -31,6 +31,7 @@ function useCommand(csrf, orderId, complete) {
   const retry = useRef(null);
   const [pending, wait] = useState(false);
   const [error, fail] = useState("");
+  const [blocked, pause] = useState(false);
   async function send(action) {
     if (pending) return;
     if (retry.current?.action !== action || retry.current.orderId !== orderId)
@@ -46,6 +47,7 @@ function useCommand(csrf, orderId, complete) {
       if (response.status >= 500) throw Error();
       retry.current = null;
       if (data) complete(data);
+      else if (action === "pay" && error?.code === "STOCK_BLOCKED") pause(true);
       else if (error?.code === "HOLD_EXPIRED") complete({ state: "EXPIRED", orderId });
       else
         fail(
@@ -59,16 +61,24 @@ function useCommand(csrf, orderId, complete) {
       wait(false);
     }
   }
-  return { pending, error, send };
+  return { pending, error, send, blocked };
 }
 
-export function Checkout({ csrf, orderId, total, complete }) {
+export function Checkout({ csrf, orderId, total, complete, pickupPaused, recheck }) {
   const [cancel, confirm] = useState(false);
-  const { pending, error, send } = useCommand(csrf, orderId, complete);
+  const { pending, error, send, blocked } = useCommand(csrf, orderId, complete);
+  const paused = pickupPaused || blocked;
   return (
     <div className="stack">
       <strong>Simulated M-Pesa</strong>
-      <p>No real money moves. A successful simulation keeps your items for collection.</p>
+      {paused ? (
+        <Alert error>
+          Payment paused while the shop checks stock. Your hold still expires at the original time.
+          Check again before paying or cancel to keep the items in your basket.
+        </Alert>
+      ) : (
+        <p>No real money moves. A successful simulation keeps your items for collection.</p>
+      )}
       {error && (
         <Alert error>
           {error} <a href="/?view=My%20orders">My orders</a>
@@ -98,13 +108,26 @@ export function Checkout({ csrf, orderId, total, complete }) {
         </>
       ) : (
         <>
-          <Button type="button" disabled={pending} onClick={() => send("pay")}>
-            Simulate payment of <Money amount={total} />
-          </Button>
+          {paused ? (
+            <Button type="button" disabled={pending} onClick={recheck}>
+              Check stock again
+            </Button>
+          ) : (
+            <Button type="button" disabled={pending} onClick={() => send("pay")}>
+              Simulate payment of <Money amount={total} />
+            </Button>
+          )}
           <div className="actions">
-            <button type="button" className="quiet" disabled={pending} onClick={() => send("fail")}>
-              Simulate failed payment
-            </button>
+            {!paused && (
+              <button
+                type="button"
+                className="quiet"
+                disabled={pending}
+                onClick={() => send("fail")}
+              >
+                Simulate failed payment
+              </button>
+            )}
             <button
               type="button"
               className="quiet danger"
@@ -121,9 +144,103 @@ export function Checkout({ csrf, orderId, total, complete }) {
   );
 }
 
-export function Receipt({ orderId, success = false }) {
+function PickupPause() {
+  return (
+    <Alert error>
+      Pickup paused while the shop checks stock. Refresh My orders before travelling.
+    </Alert>
+  );
+}
+
+function CollectionCode({ orderId, update }) {
+  const [code, setCode] = useState(null);
+  const [pending, wait] = useState(false);
+  const [error, fail] = useState(false);
+  const active = useRef(null);
+
+  const hide = useCallback(() => {
+    active.current?.abort();
+    active.current = null;
+    wait(false);
+    setCode(null);
+  }, []);
+
+  useEffect(() => {
+    document.addEventListener("visibilitychange", hide);
+    window.addEventListener("pagehide", hide);
+    window.addEventListener("blur", hide);
+    return () => {
+      active.current?.abort();
+      document.removeEventListener("visibilitychange", hide);
+      window.removeEventListener("pagehide", hide);
+      window.removeEventListener("blur", hide);
+    };
+  }, [hide]);
+
+  useEffect(() => {
+    if (!code) return;
+    const timer = setTimeout(hide, 30000);
+    return () => clearTimeout(timer);
+  }, [code, hide]);
+
+  async function show() {
+    if (active.current || document.hidden) return;
+    const request = new AbortController();
+    active.current = request;
+    wait(true);
+    fail(false);
+    try {
+      const { data } = await api.GET("/api/v1/receipt", {
+        params: { query: { orderId, reveal: "1" } },
+        signal: AbortSignal.any([request.signal, AbortSignal.timeout(10000)]),
+      });
+      if (request.signal.aborted || document.hidden) return;
+      if (!data || data.orderId !== orderId) throw Error();
+      const { code: fresh, ...summary } = data;
+      update(summary);
+      if (!summary.codeAvailable || summary.pickupPaused || summary.refund) return;
+      if (typeof fresh !== "string" || !/^\d{10}$/.test(fresh)) throw Error();
+      setCode(fresh);
+    } catch {
+      if (!request.signal.aborted) fail(true);
+    } finally {
+      if (active.current === request) {
+        active.current = null;
+        wait(false);
+      }
+    }
+  }
+
+  return (
+    <div className="stack">
+      <p>
+        Show this private code only to staff at collection. It hides after 30 seconds or when you
+        switch tabs or windows.
+      </p>
+      <div className="actions">
+        <button
+          type="button"
+          className="quiet"
+          aria-expanded={Boolean(code)}
+          onClick={code || pending ? hide : show}
+        >
+          {code ? "Hide collection code" : pending ? "Cancel code request" : "Show collection code"}
+        </button>
+        {pending && <output>Checking pickup status…</output>}
+        {code && (
+          <output aria-label="Private collection code" className="collection-code">
+            {code}
+          </output>
+        )}
+      </div>
+      {error && <Alert error>Code unavailable. Refresh My orders or sign in again.</Alert>}
+    </div>
+  );
+}
+
+export function Receipt({ orderId, success = false, onStatus }) {
   const [receipt, set] = useState();
-  const [visible, reveal] = useState(false);
+
   useEffect(() => {
     const controller = new AbortController();
     api
@@ -132,32 +249,38 @@ export function Receipt({ orderId, success = false }) {
         signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]),
       })
       .then(({ data }) => {
-        if (!controller.signal.aborted) set(data ?? null);
+        if (!controller.signal.aborted)
+          set(data?.orderId === orderId ? { ...data, code: null } : null);
       })
       .catch(() => {
         if (!controller.signal.aborted) set(null);
       });
-    function hide() {
-      reveal(false);
-    }
-    document.addEventListener("visibilitychange", hide);
-    return () => {
-      controller.abort();
-      document.removeEventListener("visibilitychange", hide);
-    };
+    return () => controller.abort();
   }, [orderId]);
+  useEffect(() => {
+    if (receipt && receipt.orderId === orderId) {
+      const { state, pickupPaused, refund } = receipt;
+      onStatus?.({ state, pickupPaused, refund });
+    }
+  }, [receipt, orderId, onStatus]);
   if (receipt === null)
     return (
       <Alert error>
         Receipt unavailable. <a href="/?view=My%20orders">Refresh My orders</a>
       </Alert>
     );
-  if (!receipt) return <output>Loading receipt…</output>;
+  if (!receipt || receipt.orderId !== orderId) return <output>Loading receipt…</output>;
   return (
     <section className="stack receipt" aria-label="Payment receipt">
       <div className="actions">
         <h3>Simulated M-Pesa receipt</h3>
-        <Status>{receipt.refund ? "Refunded" : labels[receipt.state]}</Status>
+        <Status>
+          {receipt.refund
+            ? "Refunded"
+            : receipt.pickupPaused
+              ? "Pickup paused"
+              : labels[receipt.state]}
+        </Status>
       </div>
       <p>Order {receipt.orderId}</p>
       {receipt.items.map((i) => (
@@ -183,28 +306,12 @@ export function Receipt({ orderId, success = false }) {
           </div>
           <p>{receipt.refundReference} · Collection code invalidated.</p>
         </>
-      ) : receipt.code ? (
+      ) : receipt.pickupPaused ? (
+        <PickupPause />
+      ) : receipt.codeAvailable ? (
         <div className="stack">
           <strong>{pickup(receipt)}</strong>
-          <p>
-            Show your private code to staff at the campus cooperative shop when collecting. Keep it
-            private until then.
-          </p>
-          <div className="actions">
-            <button
-              type="button"
-              className="quiet"
-              aria-expanded={visible}
-              onClick={() => reveal(!visible)}
-            >
-              {visible ? "Hide collection code" : "Show collection code"}
-            </button>
-            {visible && (
-              <output aria-label="Private collection code" className="collection-code">
-                {receipt.code}
-              </output>
-            )}
-          </div>
+          <CollectionCode key={orderId} orderId={orderId} update={set} />
         </div>
       ) : (
         <p>Collection code no longer active.</p>
@@ -214,7 +321,9 @@ export function Receipt({ orderId, success = false }) {
   );
 }
 
-function Order({ row, csrf, refresh, selected }) {
+function Order({ row: initial, csrf, refresh, selected }) {
+  const [latest, setLatest] = useState(null);
+  const row = { ...initial, ...latest };
   const [open, toggle] = useState(selected);
   const [confirm, ask] = useState(false);
   const { pending, error, send } = useCommand(csrf, row.orderId, refresh);
@@ -223,13 +332,22 @@ function Order({ row, csrf, refresh, selected }) {
     <article className="product-row stack order-history">
       <div className="actions">
         <strong>{pickup(row)}</strong>
-        <Status>{row.refund ? "Cancelled · Refunded" : labels[row.state]}</Status>
+        <Status>
+          {row.refund
+            ? "Cancelled · Refunded"
+            : row.pickupPaused
+              ? row.state === "HELD"
+                ? "Payment paused · Unpaid"
+                : "Pickup paused"
+              : labels[row.state]}
+        </Status>
         <Money amount={row.total} />
       </div>
       <p>
         Order {row.orderId} · Placed {display.format(new Date(row.createdAt))} EAT
       </p>
-      {row.pickupOpen && (
+      {row.pickupPaused && !open && paid && <PickupPause />}
+      {paid && row.pickupOpen && !row.pickupPaused && !open && (
         <Alert>Your pickup window is open. Keep your private code ready for collection.</Alert>
       )}
       {error && <Alert error>{error}</Alert>}
@@ -251,8 +369,8 @@ function Order({ row, csrf, refresh, selected }) {
           </button>
         )}
       </div>
-      {open && row.receiptId && <Receipt orderId={row.orderId} />}
-      {confirm && (
+      {open && row.receiptId && <Receipt orderId={row.orderId} onStatus={setLatest} />}
+      {paid && confirm && (
         <div className="stack">
           <p>
             Release the stock and campus shop pickup, invalidate the code and refund{" "}

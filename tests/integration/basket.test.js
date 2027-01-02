@@ -2,7 +2,10 @@ import "./environment.js";
 import { randomUUID as uuid } from "node:crypto";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import { setTimeout as delay } from "node:timers/promises";
+import { once } from "node:events";
 import request from "supertest";
+import { backend } from "../../scripts/backend.js";
 import { buyerApi } from "../support/buyers.js";
 import { campus, database as db, supplyFixture } from "@soko/db";
 
@@ -16,6 +19,122 @@ const worker = (...args) =>
     ...(args.length ? args : ["once"]),
   ]);
 const past = new Date(Date.now() - 60000);
+
+// Hold the final allocation so the native worker cannot finish its transaction.
+// A separate, short transaction probes the final batch without blocking the worker.
+async function interruptRelease(jobId, last) {
+  const url = new URL(process.env.DATABASE_URL);
+  expect([url.hostname, url.pathname]).toEqual(["127.0.0.1", "/soko_integration"]);
+  await db.$transaction(
+    async (tx) => {
+      const locked = await tx.$queryRaw`SELECT id FROM Allocation
+      WHERE cooperativeId=${campus} AND id=${last.id} FOR UPDATE`;
+      expect(locked).toHaveLength(1);
+      const child = backend("worker", { ...process.env, SOKO_JOB: "once" }, [
+        "ignore",
+        "ignore",
+        "inherit",
+      ]);
+      const exit = once(child, "exit");
+      try {
+        for (let i = 0; i < 200; i++) {
+          await delay(25);
+          const job = await tx.outboxJob.findUniqueOrThrow({ where: key(jobId) });
+          if (job.state !== "LEASED") continue;
+          const [free] = await db.$transaction([
+            db.$queryRaw`SELECT id FROM Batch
+            WHERE cooperativeId=${campus} AND id=${last.batchId} FOR UPDATE SKIP LOCKED`,
+          ]);
+          if (!free.length) return;
+        }
+        throw Error("Worker did not lock reserved stock");
+      } finally {
+        child.kill("SIGKILL");
+        expect(await exit).toEqual([null, "SIGKILL"]);
+      }
+    },
+    { isolationLevel: "ReadCommitted", timeout: 15000 },
+  );
+  // Wait for MySQL to unwind the disconnected worker transaction.
+  await db.$transaction([
+    db.$queryRaw`SELECT id FROM OutboxJob WHERE cooperativeId=${campus} AND id=${jobId} FOR UPDATE`,
+  ]);
+}
+
+async function recoverSplitHold(held, allocations, slot, batchIds) {
+  const job = await db.outboxJob.findFirstOrThrow({
+    where: { ...scope, operation: "hold-expiry", source: held.id },
+  });
+  const update = (data) => db.outboxJob.update({ where: key(job.id), data });
+  const read = () => db.outboxJob.findUniqueOrThrow({ where: key(job.id) });
+  const releases = () =>
+    db.stockMovement.findMany({
+      where: { ...scope, kind: "RELEASE", allocationId: { in: allocations.map((a) => a.id) } },
+    });
+  async function checkStock(expired) {
+    expect(await db.customerOrder.findUnique({ where: key(held.id) })).toMatchObject({
+      state: expired ? "EXPIRED" : "HELD",
+    });
+    expect((await slot()).committed).toBe(expired ? 0 : 1);
+    expect(await db.paymentEvent.count({ where: { ...scope, orderId: held.id } })).toBe(0);
+    for (const [i, id] of batchIds.entries()) {
+      expect(await db.batch.findUnique({ where: key(id) })).toMatchObject({
+        reserved: expired ? 0 : 1,
+        onHand: i + 1,
+        blocked: !!i,
+      });
+    }
+    expect(await releases()).toHaveLength(expired ? 2 : 0);
+  }
+  await db.customerOrder.update({
+    where: key(held.id),
+    data: { createdAt: new Date(+past - 60000), expiresAt: past },
+  });
+  // One of the two reservations is missing. Even the valid half must stay held.
+  const setPart = (state) =>
+    db.allocation.update({ where: key(allocations[0].id), data: { state } });
+  await setPart("RELEASED");
+  await update({ dueAt: past });
+  await worker();
+  expect(await read()).toMatchObject({ state: "PENDING", attempts: 1, leaseToken: null });
+  await checkStock(false);
+  await setPart("RESERVED");
+  await update({ dueAt: past });
+  // On Windows the child can be a WSL launcher. Never signal the launcher.
+  const native = process.platform === "linux";
+  if (native) {
+    await interruptRelease(job.id, allocations[1]);
+    const claim = await read();
+    expect(claim).toMatchObject({ state: "LEASED", attempts: 2 });
+    await worker();
+    expect(await read()).toEqual(claim);
+    await checkStock(false);
+    await update({ leaseUntil: past });
+  }
+  await Promise.all([worker(), worker()]);
+  await worker();
+  expect(await read()).toMatchObject({
+    state: "DONE",
+    attempts: native ? 3 : 2,
+    leaseToken: null,
+    leaseUntil: null,
+  });
+  await checkStock(true);
+  const movements = await releases();
+  for (const a of allocations) {
+    expect(await db.allocation.findUnique({ where: key(a.id) })).toMatchObject({
+      state: "RELEASED",
+    });
+    const movement = movements.find((m) => m.allocationId === a.id);
+    expect(movement).toMatchObject({
+      batchId: a.batchId,
+      actorId: held.buyerId,
+      quantity: a.quantity,
+      source: "expiry:" + a.id,
+    });
+    expect(movement.cost.toFixed(2)).toBe(a.cost.toFixed(2));
+  }
+}
 
 test("buyer isolation, price review, competing holds, expiry and mixed FIFO costs", async () => {
   const { app, signed, path } = await buyerApi();
@@ -154,6 +273,7 @@ test("buyer isolation, price review, competing holds, expiry and mixed FIFO cost
     expect(+held.expiresAt - Number(held.createdAt)).toBe(900000);
     const allocations = await db.allocation.findMany({
       where: { ...scope, state: "RESERVED", batchId: { in: batchIds } },
+      orderBy: { batchId: "asc" },
     });
     expect(allocations.map((row) => row.cost.toFixed(2)).sort()).toEqual(["250.00", "300.01"]);
     expect(
@@ -161,8 +281,19 @@ test("buyer isolation, price review, competing holds, expiry and mixed FIFO cost
     ).toBe(1);
     await b.save(set(1)).expect(200);
     await db.batch.update({ where: key(batchIds[1]), data: { blocked: true } });
+    // One of two reserved batches is disputed. Neither part can be paid.
+    expect((await get(a)).hold.pickupPaused).toBe(true);
+    await a
+      .command({ action: "pay", orderId: body.orderId, key: uuid() })
+      .expect(409)
+      .expect((r) => expect(r.body.code).toBe("STOCK_BLOCKED"));
+    expect((await get(a)).hold.orderId).toBe(body.orderId);
     await b.save(set(1)).expect(409);
     await b.save(set(0)).expect(200);
+    await recoverSplitHold(held, allocations, slot, batchIds);
+    const restored = await get(a);
+    expect(restored.hold).toBeUndefined();
+    expect(restored.items).toMatchObject([{ quantity: 2 }]);
   } finally {
     await app.close();
     const orderIds = (await db.customerOrder.findMany({ where: { ...scope, slotId } })).map(

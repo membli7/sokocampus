@@ -118,7 +118,9 @@ test("navigation depends on grants independently of their order", async ({ page 
     await expect(page.getByText("Account", { exact: true })).toBeVisible();
     const links = page.locator("header nav a");
     await expect(links).toHaveText(
-      mask & 3 ? ["Campus market", "Shop overview"] : ["Campus market"],
+      mask & 3
+        ? ["Student hub", "Campus market", "Shop overview"]
+        : ["Student hub", "Campus market"],
     );
     await expect(page.locator(".account a", { hasText: "My orders" })).toHaveCount(
       mask & 4 ? 1 : 0,

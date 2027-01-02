@@ -30,3 +30,11 @@ An authorised local operator should inspect the linked records, fix the cause, t
 Run `pnpm test:integration` and, after `pnpm build`, `pnpm test:e2e --workers=1`. The pickup integration fixture moves deadlines and lease timestamps in disposable MySQL to simulate a stopped worker, a crashed claim and retries without changing the system clock. The browser fixture simulates a full slot and verifies a capacity increase. These are synthetic tests. The [checkout tests](checkout.md) cover payment races and the exact expiry boundary.
 
 On the small integration database, EXPLAIN used the cooperative/start index for future slots and the cooperative prefix of the primary key with filesort for the combined due/expired lease query. Recheck that plan under representative queue load before scaling.
+
+### Interrupted expiry drill
+
+Checkout and release now compare each order line with the sum of its reserved allocations while the order is locked. Empty orders, missing reservations and quantity mismatches abort the transaction. A failed expiry leaves the slot committed and follows the existing retry and exhaustion rules. Investigate the order, batches and allocation history before replay. A disputed batch can still release a valid hold and stays blocked for new purchases.
+
+Run `pnpm test:integration` on Linux with the disposable integration database. The pickup test removes the only active allocation. The basket test removes one part of a split reservation, checks rollback, repairs the fixture and makes the job due with the worker stopped. It then locks the final allocation and waits until the worker holds the final batch lock. The test stops only its own worker child with SIGKILL and checks rollback and lease ownership. It advances the fixture lease deadline, races two replacement workers and runs another pass. Expect one freed pickup, one release movement per allocation at the original cost, unchanged physical inventory, no payment and a preserved basket.
+
+Other hosts exercise the bad data and competing retries without the process interruption. The drill does not time real lease expiry or simulate a database outage. No schema changes are required. If reverting, stop the worker, reconcile inconsistent holds first and roll back both API and worker together. Retain pending jobs and movement history.

@@ -6,7 +6,19 @@ Use the [demo setup](foundation.md), the existing seven migrations and the same 
 
 The API checks active campus staff membership on every request. A treasurer needs a separate staff grant. The queue excludes names, contact details, payment references and collection codes.
 
-`GET /api/v1/shop/queue` returns 20 rows at a time in pickup start and order ID order. Pass the returned `next` as `cursor`. Use `search` for the first 4–36 characters of an order reference and `status` for ACTIVE, PAID, PACKING, READY, MISSED, BLOCKED or COLLECTED. Active orders include unpaid holds only when their stock is blocked. Past-window orders stay reserved. Refresh to see elapsed time, new orders or changes made by another user.
+`GET /api/v1/shop/queue` returns up to 20 rows at a time. Pass the returned `next` as `cursor` with the same filters. Use `search` for the first 4–36 characters of an order reference. ACTIVE, PAID, PACKING, READY, MISSED, BLOCKED and COLLECTED use pickup start and order ID order. WAITING uses arrival time and order ID. Active orders include unpaid holds only when their stock is blocked. Past-window orders stay reserved. Refresh to see elapsed time, new orders or changes made by another user.
+
+### Waiting buyers
+
+1. As fictional staff, open **Shop overview → Pickup queue**. Find a paid order and choose **Record arrival**. Do this only when the buyer checks in.
+2. Clear the order reference, select **Waiting buyers** under **Order status** and apply the filters. Paid, packing and ready orders with an arrival appear together, longest wait first. The displayed time range is the pickup window. Early arrivals still wait for their slot to start. A stock dispute still blocks handover.
+3. Complete collection with the buyer present. The confirmation stays in place until refresh. **Refresh queue** updates this page. Reapply the filters to restart at the longest wait. A collected or cancelled order can still anchor the next page without appearing in the results.
+
+This view uses the existing staff scope, arrival timestamps and order actions. No migration or new permissions are required. Roll out the API before the client. For rollback revert the client first, then the API. The regular active queue remains available throughout.
+
+The checkout integration test uses a disposable 22-order read fixture with two buyers and tied arrivals across the page boundary. It closes the cursor order between requests. The separate checkout browser journey filters by arrival before simulated handover. Run `pnpm test:e2e waiting.spec.js basket.spec.js --workers=1` after the build to exercise keyboard paging, access loss and collection. Measure the arrival sort with a peak-sized queue and MySQL EXPLAIN before release.
+
+### Changing an order
 
 `POST /api/v1/shop/queue` requires a session, matching origin, CSRF token, UUID request key, orderId and action. Only collect and damage take an extra field. A successful response includes the order ID and resulting state.
 
@@ -22,6 +34,14 @@ The API checks active campus staff membership on every request. A treasurer need
 A recorded arrival prevents a no-show refund. A buyer arriving late may still collect. Waiting time runs from arrival to completion, or to the current database time for an open order. The completed booking still counts against slot capacity.
 
 For damage, record the [physical count](counts.md) first. In **Pickup queue**, filter by **Stock on hold**. Review the affected orders and choose **Resolve stock loss** for each. Confirmation releases the whole order and its booking. A disputed batch stays paused. The treasurer reviews the loss separately in **Stock counts** after all holds are resolved. Recount instead if the discrepancy was a counting mistake.
+
+### Collection codes on shared devices
+
+Once staff record arrival for a ready order and the slot opens, check the order reference with the buyer. In **Pickup queue**, enter the ten digits in that order’s **Collection code** field. Tab to **Confirm collection** and press Enter, or tap the button. Wait for the server confirmation before handing over the goods.
+
+**Clear code** or Escape in the field erases the entry. The field also clears after one minute without edits, when focus moves outside the form, when the window loses focus or when the page is hidden. The form checks the deadline again at submission in case the browser delayed the timer. A cleared entry leaves the order unchanged. Ask the buyer to reopen the receipt if necessary. Submission clears the field before the response arrives. If the result is uncertain, check the queue before retrying.
+
+This change affects staff input only. It does not revoke the buyer’s code, cancel a request already sent or change the server’s handover rules. No migration is needed. Reverting the web change restores the former field behavior. Run the collection-privacy and basket browser specs against disposable fixtures. Only capture empty fields. Check focus, tab switching and password manager behavior on real shared devices before release.
 
 ## Atomicity and recovery
 

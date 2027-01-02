@@ -1,4 +1,5 @@
 "use client";
+import { SessionBoundary, notifySessionChange } from "./session-boundary";
 import { usePanelFocus } from "./use-panel-focus";
 import { useEffect, useState, useRef } from "react";
 import { Orders } from "./orders";
@@ -89,6 +90,7 @@ export default function Page() {
         fail(messages[issue?.code ?? ""] ?? offline);
         return;
       }
+      notifySessionChange();
       form?.reset();
       set(undefined);
       const updated = await profile();
@@ -160,7 +162,7 @@ export default function Page() {
     </form>
   );
   return (
-    <>
+    <SessionBoundary user={user}>
       <Header
         links={navigation}
         current={view}
@@ -325,6 +327,6 @@ export default function Page() {
           <a href="/check">Check connection</a>
         </footer>
       </main>
-    </>
+    </SessionBoundary>
   );
 }

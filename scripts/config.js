@@ -23,7 +23,10 @@ export function config(target, env = parseEnv(readFileSync(".env", "utf8"))) {
     !/^[0-9]+-[a-zA-Z0-9_-]+[.]apps[.]googleusercontent[.]com$/.test(GOOGLE_CLIENT_ID)
   )
     throw Error("Invalid Google web client ID");
+  const SOKO_BOARD_ACCESS = target === "demo" ? (env.SOKO_BOARD_ACCESS ?? "open") : "open";
+  if (!["open", "verified"].includes(SOKO_BOARD_ACCESS)) throw Error("Invalid board access");
   return {
+    SOKO_BOARD_ACCESS,
     GOOGLE_CLIENT_ID,
     DATABASE_URL:
       "mysql://soko:" +

@@ -1,6 +1,747 @@
 {
   "openapi": "3.0.0",
   "paths": {
+    "/api/v1/board": {
+      "get": {
+        "operationId": "listCampusPosts",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "in": "query",
+            "name": "review",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            },
+            "description": "Staff review of pending reports and appeals. Cannot be combined with thread or view."
+          },
+          {
+            "in": "query",
+            "name": "thread",
+            "description": "Root ID. Returns the original post once and visible replies, newest first. Cannot be combined with review. In savedCards and reviewCards, selects one saved card by ID without replies. Omit cursor for this lookup.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "in": "query",
+            "name": "view",
+            "description": "Incompatible with review. Only savedCards and reviewCards support thread. Audit is staff-only. Blocked accounts and decisions belong to the current buyer. The replies view lists other authors’ visible replies to the current buyer’s own visible original posts, newest first. unreadReplies filters that list to replies without a private read mark. Only cursor can accompany either replies view. mentions lists visible new public posts and replies that tagged the current buyer at publication, newest first. unreadMentions excludes their read marks. Only cursor may accompany either mentions view. The private activity view combines unread mentions, replies and saved event changes for the current buyer, once per visible post, newest publication first. Only topic and cursor may accompany activity. Topic filtering happens before pagination and retains cancelled events and closed discussions. Opening a post leaves all marks unchanged. Exact @handles in the message resolve once, ignoring case. Older posts are not backfilled. savedGigs lists other authors’ visible saved original Gigs including closed listings. appliedGigs restricts that list to privately marked applications. openGigs shows open unmarked listings. Only cursor can accompany these three buyer views. gigSummary accepts no other parameters and returns one row of counts for savedGigs, openGigs and appliedGigs across all pages, including zero counts. Closed unmarked listings count only toward savedCount. The mine view returns the current buyer’s visible posts and replies, newest first, including closed listings and past or cancelled events. Only topic and cursor can accompany mine. Saved posts are private to the current buyer and recheck visibility. Upcoming lists visible future activities in start order. savedUpcoming restricts that schedule to the current buyer’s bookmarks. Both exclude cancellations, accept only course and cursor, and leave unread changes untouched. eventUpdates lists the latest unread schedule change or cancellation per visible saved post for this buyer, newest post first. activityTopics accepts no other parameters and returns visible unread post counts for the current buyer, grouped by topic before pagination. Each post counts once across alert types. Only positive counts appear, highest first with ties by topic name. cardCourses accepts no other parameters and returns up to 12 course codes from the buyer’s visible saved revision cards, ordered by review count descending, saved count descending and code ascending. Cards without a course code remain available in all-course practice. savedCards returns one visible bookmarked Study question at a time, newest post first. reviewCards further limits practice to the current buyer’s marked cards. In either practice view, thread selects a single answer after a fresh access check.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "blocked",
+                "decisions",
+                "audit",
+                "saved",
+                "upcoming",
+                "savedUpcoming",
+                "eventUpdates",
+                "savedCards",
+                "reviewCards",
+                "cardCourses",
+                "replies",
+                "gigSummary",
+                "savedGigs",
+                "openGigs",
+                "appliedGigs",
+                "mentions",
+                "unreadMentions",
+                "activity",
+                "activityTopics",
+                "unreadReplies",
+                "mine"
+              ]
+            }
+          },
+          {
+            "name": "topic",
+            "in": "query",
+            "description": "With view mine or activity, filter personal posts and replies or unread activity by topic. Otherwise list visible original posts in this topic, newest first. Public topic browsing excludes closed listings and cancelled or started activities. Compatible with cursor. Public Study browsing also accepts course.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "Study",
+                "Events",
+                "Gigs",
+                "Exchange",
+                "Lost & found"
+              ]
+            }
+          },
+          {
+            "name": "course",
+            "in": "query",
+            "description": "Exact course filter for topic Study, views upcoming, savedUpcoming, savedCards and reviewCards including answer lookup. Ignores case and a single separator.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z]{2,8}[ -]?[0-9]{1,4}[A-Za-z]?$",
+              "maxLength": 14
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "items",
+                    "next",
+                    "verifiedOnly"
+                  ],
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "oneOf": [
+                          {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": ["savedCount", "openCount", "appliedCount"],
+                            "properties": {
+                              "savedCount": { "type": "integer", "minimum": 0 },
+                              "openCount": { "type": "integer", "minimum": 0 },
+                              "appliedCount": { "type": "integer", "minimum": 0 }
+                            }
+                          },
+                          {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": ["topic", "unreadCount"],
+                            "properties": {
+                              "topic": { "type": "string", "enum": ["Study", "Events", "Gigs", "Exchange", "Lost & found"] },
+                              "unreadCount": { "type": "integer", "minimum": 1 }
+                            }
+                          },
+                          {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": ["courseCode", "savedCount", "reviewCount"],
+                            "properties": {
+                              "courseCode": { "type": "string", "maxLength": 13 },
+                              "savedCount": { "type": "integer", "minimum": 1 },
+                              "reviewCount": { "type": "integer", "minimum": 0 }
+                            }
+                          },
+                          {
+                            "type": "object",
+                            "required": [
+                              "id",
+                              "author",
+                              "topic",
+                              "message",
+                              "mine",
+                              "createdAt",
+                              "parentId"
+                            ],
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "author": {
+                                "type": "string"
+                              },
+                              "topic": {
+                                "type": "string"
+                              },
+                              "message": {
+                                "type": "string"
+                              },
+                              "mine": {
+                                "type": "boolean"
+                              },
+                              "createdAt": {
+                                "type": "string",
+                                "format": "date-time"
+                              },
+                              "parentId": {
+                                "type": "string",
+                                "format": "uuid",
+                                "nullable": true
+                              },
+                              "gigApplied": {
+                                "type": "boolean",
+                                "description": "Private self-reported application mark in savedGigs, openGigs and appliedGigs only."
+                              },
+                              "pendingMention": {
+                                "type": "boolean",
+                                "description": "Unread mention for this buyer in activity only."
+                              },
+                              "pendingReply": {
+                                "type": "boolean",
+                                "description": "Unread reply to your post for this buyer in activity only."
+                              },
+                              "pendingEvent": {
+                                "type": "boolean",
+                                "description": "Unread saved event change for this buyer in activity only."
+                              },
+                              "mentionRead": {
+                                "type": "boolean",
+                                "description": "Private mark for the tagged buyer, only in mentions and unreadMentions."
+                              },
+                              "replyRead": {
+                                "type": "boolean",
+                                "description": "Private read mark for the original author in replies and unreadReplies only."
+                              },
+                              "rootPreview": {
+                                "type": "string",
+                                "maxLength": 120,
+                                "description": "First 120 characters of the viewer's visible original post, only in replies and unreadReplies."
+                              },
+                              "state": {
+                                "type": "string",
+                                "enum": [
+                                  "HIDDEN",
+                                  "APPEALED",
+                                  "UPHELD",
+                                  "VISIBLE",
+                                  "FLAGGED"
+                                ]
+                              },
+                              "reason": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "reportCount": {
+                                "type": "integer"
+                              },
+                              "categories": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "appeal": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "needsReview": {
+                                "type": "boolean",
+                                "description": "Private to the current buyer in savedCards and reviewCards only."
+                              },
+                              "saved": {
+                                "type": "boolean",
+                                "description": "Only the current viewer's bookmark status on ordinary reads."
+                              },
+                              "eventAt": {
+                                "type": "string",
+                                "format": "date-time",
+                                "description": "Scheduled start in UTC, omitted for unscheduled posts."
+                              },
+                              "eventRevision": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 2147483647
+                              },
+                              "cancelledAt": {
+                                "type": "string",
+                                "format": "date-time",
+                                "description": "Present when the organiser cancelled the activity."
+                              },
+                              "listingClosedAt": {
+                                "type": "string",
+                                "format": "date-time",
+                                "description": "Closure time on a listing and its replies in ordinary board reads. Closed discussions are read-only."
+                              },
+                              "cardAnswer": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 400,
+                                "description": "Answer to a shared revision question. Omitted from savedCards and reviewCards until explicitly revealed."
+                              },
+                              "courseCode": {
+                                "type": "string",
+                                "pattern": "^[A-Z]{2,8}[0-9]{1,4}[A-Z]?$",
+                                "description": "Optional public Study label supplied by the author."
+                              }
+                            },
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "required": [
+                              "id",
+                              "author"
+                            ],
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "author": {
+                                "type": "string"
+                              }
+                            },
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "required": [
+                              "id",
+                              "postId",
+                              "actor",
+                              "action",
+                              "previous",
+                              "outcome",
+                              "reason",
+                              "createdAt"
+                            ],
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "postId": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "actor": {
+                                "type": "string"
+                              },
+                              "action": {
+                                "type": "string"
+                              },
+                              "previous": {
+                                "type": "string"
+                              },
+                              "outcome": {
+                                "type": "string"
+                              },
+                              "reason": {
+                                "type": "string"
+                              },
+                              "createdAt": {
+                                "type": "string",
+                                "format": "date-time"
+                              }
+                            },
+                            "additionalProperties": false
+                          }
+                        ]
+                      }
+                    },
+                    "next": {
+                      "type": "string",
+                      "format": "uuid",
+                      "nullable": true
+                    },
+                    "verifiedOnly": {
+                      "type": "boolean"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Denied, invalid, throttled or unavailable"
+          }
+        }
+      },
+      "post": {
+        "operationId": "writeCampusPost",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-CSRF",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "required": [
+                      "action",
+                      "key",
+                      "topic",
+                      "message"
+                    ],
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "publish"
+                        ]
+                      },
+                      "key": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "topic": {
+                        "type": "string",
+                        "enum": [
+                          "Study",
+                          "Events",
+                          "Gigs",
+                          "Exchange",
+                          "Lost & found"
+                        ]
+                      },
+                      "message": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 600
+                      },
+                      "eventAt": {
+                        "type": "string",
+                        "format": "date-time",
+                        "description": "Optional on Study and Events roots. Future UTC minute ending in :00Z."
+                      },
+                      "cardAnswer": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 400,
+                        "description": "Creates a revision card on an unscheduled Study post only. Use message for the question, at most 180 characters."
+                      },
+                      "courseCode": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z]{2,8}[ -]?[0-9]{1,4}[A-Za-z]?$",
+                        "maxLength": 14,
+                        "description": "Optional on Study roots only. For example CSC 101 or CSC-101."
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "action",
+                      "key",
+                      "id"
+                    ],
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "withdraw",
+                          "block",
+                          "unblock",
+                          "unsave",
+                          "markApplied",
+                          "unmarkApplied",
+                          "readMention",
+                          "unreadMention",
+                          "readReply",
+                          "unreadReply",
+                          "markCard",
+                          "unmarkCard",
+                          "closeListing"
+                        ]
+                      },
+                      "key": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "id": {
+                        "type": "string",
+                        "format": "uuid"
+                      }
+                    },
+                    "additionalProperties": false,
+                    "description": "Block by visible post ID. Unblock by the ID from the caller’s blocked list. Unsave a post by ID for the current user. markApplied and unmarkApplied privately track an application on another author’s visible saved original gig, even after closure. Neither sends an application. Unsaving removes the mark. readMention and unreadMention set or clear only the current buyer’s private mention mark on a visible post. Reply marks remain independent. readReply and unreadReply set or clear a private read mark on another student’s visible reply to your own original post. markCard and unmarkCard set or clear a private review marker on an already saved visible revision card. Unsaving deletes the marker. Authors can permanently close a visible Gigs, Exchange or Lost & found original post."
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "action",
+                      "key",
+                      "parentId",
+                      "message"
+                    ],
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "reply"
+                        ]
+                      },
+                      "key": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "parentId": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "message": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 600
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "action",
+                      "key",
+                      "id",
+                      "category"
+                    ],
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "report"
+                        ]
+                      },
+                      "key": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "id": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "category": {
+                        "type": "string",
+                        "enum": [
+                          "Spam",
+                          "Harassment",
+                          "Scam",
+                          "Safety",
+                          "Other"
+                        ]
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "action",
+                      "key",
+                      "id",
+                      "reason"
+                    ],
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "remove",
+                          "restore",
+                          "appeal",
+                          "reinstate",
+                          "uphold"
+                        ]
+                      },
+                      "key": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "id": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "reason": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 300
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "action",
+                      "key"
+                    ],
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "clearSaved"
+                        ]
+                      },
+                      "key": {
+                        "type": "string",
+                        "format": "uuid"
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "action",
+                      "key",
+                      "id",
+                      "eventRevision"
+                    ],
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "cancelEvent",
+                          "readEvent"
+                        ]
+                      },
+                      "key": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "id": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "eventRevision": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 2147483647
+                      }
+                    },
+                    "additionalProperties": false,
+                    "description": "Cancel an owned event or acknowledge the exact current revision of a privately saved event."
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "action",
+                      "key",
+                      "id",
+                      "eventRevision",
+                      "eventAt"
+                    ],
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "reschedule"
+                        ]
+                      },
+                      "key": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "id": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "eventRevision": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 2147483647
+                      },
+                      "eventAt": {
+                        "type": "string",
+                        "format": "date-time",
+                        "description": "Different future UTC minute ending in :00Z"
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "action",
+                      "key",
+                      "id"
+                    ],
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "save"
+                        ]
+                      },
+                      "key": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "id": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "eventRevision": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 2147483647
+                      }
+                    },
+                    "additionalProperties": false,
+                    "description": "Privately save a visible post. Include the displayed event revision on scheduled posts to detect stale saves. Repeated saves preserve unread changes."
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "required": [
+                        "id"
+                      ],
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid"
+                        }
+                      },
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "required": [
+                        "cleared"
+                      ],
+                      "properties": {
+                        "cleared": {
+                          "type": "boolean"
+                        }
+                      },
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role, membership, CSRF or independent review required"
+          },
+          "409": {
+            "description": "Already reported, changed case or conflicting retry or stale, cancelled, started or unchanged event"
+          },
+          "429": {
+            "description": "REPORT_LIMIT or TRY_LATER"
+          },
+          "default": {
+            "description": "Denied, invalid, throttled or unavailable"
+          }
+        },
+        "description": "Three distinct reports per buyer per rolling ten minutes. Reports leave posts visible. Staff dismiss (restore) or remove. Only the author may appeal a removal. A different staff member can reinstate or uphold."
+      }
+    },
     "/api/v1/shop/products": {
       "get": {
         "operationId": "CatalogueController_products",
@@ -245,6 +986,11 @@
                     },
                     "username": {
                       "type": "string"
+                    },
+                    "deviceScope": {
+                      "type": "string",
+                      "pattern": "^[a-f0-9]{64}$",
+                      "description": "Signed-in account namespace for local planner and study data. Never used for authorisation."
                     },
                     "roles": {
                       "type": "array",
@@ -702,7 +1448,8 @@
         },
         "tags": [
           "Order"
-        ]
+        ],
+        "description": "Pay rechecks all reserved batches. STOCK_BLOCKED (409) keeps the unpaid hold until cancellation, resolution or expiry. Retry payment only after an explicit buyer action."
       }
     },
     "/api/v1/receipt": {
@@ -716,6 +1463,17 @@
             "schema": {
               "type": "string",
               "format": "uuid"
+            }
+          },
+          {
+            "name": "reveal",
+            "in": "query",
+            "description": "Set to 1 only when the buyer requests a fresh collection code display.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
             }
           }
         ],
@@ -739,6 +1497,7 @@
     "/api/v1/shop/queue": {
       "get": {
         "operationId": "QueueController_list",
+        "description": "Campus staff only. WAITING lists open paid, packing and ready orders with a recorded arrival, oldest arrival first. Other filters use pickup start time. Order ID breaks ties. Keep the same filters when following a cursor.",
         "parameters": [
           {
             "name": "cursor",
@@ -755,6 +1514,7 @@
               "type": "string",
               "enum": [
                 "ACTIVE",
+                "WAITING",
                 "PAID",
                 "PACKING",
                 "READY",
@@ -826,6 +1586,36 @@
         "tags": [
           "Queue"
         ]
+      }
+    },
+    "/api/v1/pickups": {
+      "get": {
+        "operationId": "OrderController_pickups",
+        "tags": [
+          "Order"
+        ],
+        "description": "Signed-in buyer’s open paid pickups. Checked-in orders come first by arrival, including after the window ends. Remaining current and future pickups follow by start time. Accepts no parameters. Do not persist.",
+        "responses": {
+          "200": {
+            "description": "Private pickup windows",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PickupSchedule"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Unexpected parameters"
+          },
+          "401": {
+            "description": "Sign in required"
+          },
+          "403": {
+            "description": "Buyer access required"
+          }
+        }
       }
     }
   },
@@ -1603,6 +2393,10 @@
               "remainingMs": {
                 "type": "integer",
                 "minimum": 0
+              },
+              "pickupPaused": {
+                "type": "boolean",
+                "description": "The shop is reviewing reserved stock. Payment is paused until the dispute clears or the hold ends."
               }
             },
             "required": [
@@ -1610,7 +2404,8 @@
               "startsAt",
               "endsAt",
               "expiresAt",
-              "remainingMs"
+              "remainingMs",
+              "pickupPaused"
             ],
             "additionalProperties": false
           }
@@ -1729,6 +2524,10 @@
                 },
                 "pickupOpen": {
                   "type": "boolean"
+                },
+                "pickupPaused": {
+                  "type": "boolean",
+                  "description": "Reserved stock is under review. Collection is paused."
                 }
               },
               "required": [
@@ -1740,7 +2539,8 @@
                 "refund",
                 "receiptId",
                 "createdAt",
-                "pickupOpen"
+                "pickupOpen",
+                "pickupPaused"
               ],
               "additionalProperties": false
             }
@@ -1807,7 +2607,8 @@
           },
           "code": {
             "type": "string",
-            "nullable": true
+            "nullable": true,
+            "description": "Null unless explicitly requested and available. Never persist or log this value."
           },
           "refundReference": {
             "type": "string",
@@ -1859,6 +2660,14 @@
               ],
               "additionalProperties": false
             }
+          },
+          "pickupPaused": {
+            "type": "boolean",
+            "description": "Reserved stock is under review. Collection is paused."
+          },
+          "codeAvailable": {
+            "type": "boolean",
+            "description": "The owner may request the code now."
           }
         },
         "required": [
@@ -1873,7 +2682,9 @@
           "reference",
           "code",
           "refundReference",
-          "items"
+          "items",
+          "pickupPaused",
+          "codeAvailable"
         ],
         "additionalProperties": false
       },
@@ -2082,6 +2893,68 @@
           "next"
         ],
         "additionalProperties": false
+      },
+      "PickupSchedule": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "items",
+          "more"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "startsAt",
+                "endsAt",
+                "state",
+                "arrived",
+                "waitMinutes",
+                "windowEnded"
+              ],
+              "properties": {
+                "startsAt": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "endsAt": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "PAID",
+                    "PACKING",
+                    "READY",
+                    "PAUSED"
+                  ]
+                },
+                "arrived": {
+                  "type": "boolean"
+                },
+                "waitMinutes": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "nullable": true,
+                  "description": "Whole minutes since this buyer checked in, measured at the time of the request. Null before arrival."
+                },
+                "windowEnded": {
+                  "type": "boolean",
+                  "description": "The server clock has reached the scheduled end. Only checked-in pickups remain visible after that point."
+                }
+              }
+            }
+          },
+          "more": {
+            "type": "boolean",
+            "description": "Additional pickups are available in My orders."
+          }
+        }
       }
     }
   }

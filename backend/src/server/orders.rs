@@ -92,6 +92,38 @@ async fn event(
     Ok(payment)
 }
 
+// The scoped order is locked. Follow reservation/release lock order so a
+// concurrent count cannot change a batch between this check and the deposit.
+async fn lock_stock(db: &mut Db, order: &str, slot: &str) -> Result<bool> {
+    let review = || conflict("REVIEW_REQUIRED");
+    q("SELECT id FROM PickupSlot WHERE cooperativeId='campus' AND id=? AND committed>0 FOR UPDATE")
+        .bind(slot)
+        .fetch_optional(&mut *db)
+        .await?
+        .ok_or_else(review)?;
+
+    let rows = crate::outbox::reserved_allocations(db, order)
+        .await?
+        .ok_or_else(review)?;
+    let mut batches = std::collections::BTreeMap::new();
+    for row in rows {
+        *batches.entry(row.batch).or_insert(0_i64) += i64::from(row.quantity);
+    }
+    for (batch, units) in batches {
+        let row = q("SELECT blocked FROM Batch WHERE cooperativeId='campus' AND id=?
+            AND reserved>=? AND onHand>=reserved FOR UPDATE")
+            .bind(batch)
+            .bind(units)
+            .fetch_optional(&mut *db)
+            .await?
+            .ok_or_else(review)?;
+        if row.try_get::<bool, _>(0)? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 pub(super) async fn save(db: &mut Db, cmd: &shop::Command<'_>, b: &V, key: &[u8; 32]) -> Result<V> {
     let order = text(b, "orderId")?;
     let action = text(b, "action")?;
@@ -109,7 +141,8 @@ pub(super) async fn save(db: &mut Db, cmd: &shop::Command<'_>, b: &V, key: &[u8;
     let slot = row.try_get::<String, _>(2)?;
     let total = row.try_get::<String, _>(3)?;
     let amount = cents(&total).ok_or_else(invalid)?;
-    // Take the clock reading in a new statement after any waits for the order lock.
+    let paused = state == "HELD" && action == "pay" && lock_stock(db, &order, &slot).await?;
+    // A count may have held a batch lock until after the deadline.
     let due: i64 = scalar(
         "SELECT CAST(expiresAt<=UTC_TIMESTAMP(3) AS SIGNED) FROM CustomerOrder
     WHERE cooperativeId='campus' AND id=? AND buyerId=?",
@@ -118,7 +151,7 @@ pub(super) async fn save(db: &mut Db, cmd: &shop::Command<'_>, b: &V, key: &[u8;
     .bind(cmd.actor)
     .fetch_one(&mut *db)
     .await?;
-    let outcome = decide(&state, action, due == 1).map_err(conflict)?;
+    let outcome = decide(&state, action, due == 1, paused).map_err(conflict)?;
     let next = match outcome {
         Outcome::Paid => {
             let changed = q("UPDATE CustomerOrder SET state='PAID'
@@ -204,13 +237,71 @@ pub(super) async fn refund(
     }
     Ok(())
 }
+
+// Resolve the pause in the same snapshot as the buyer's order. Keep staff evidence private.
+macro_rules! with_pickup_pause {
+    ($before:literal, $after:literal) => {
+        concat!(
+            $before,
+            "CAST(EXISTS(
+    SELECT 1 FROM OrderLine l
+    JOIN Allocation a ON a.cooperativeId=l.cooperativeId AND a.lineId=l.id
+    JOIN Batch b ON b.cooperativeId=a.cooperativeId AND b.id=a.batchId
+    WHERE l.cooperativeId=o.cooperativeId AND l.orderId=o.id
+    AND a.state='RESERVED' AND b.blocked=1
+) AS SIGNED)",
+            $after
+        )
+    };
+}
+
+pub(super) use with_pickup_pause;
+
+// The planner only needs a short schedule. Keep order and receipt identifiers,
+// amounts, stock evidence and collection codes out of this response.
+pub(super) async fn pickups(db: &mut Db, buyer: &str) -> Result<V> {
+    let rows = q(with_pickup_pause!(
+        "SELECT DATE_FORMAT(s.startsAt,'%Y-%m-%dT%H:%i:%sZ'),
+            DATE_FORMAT(s.endsAt,'%Y-%m-%dT%H:%i:%sZ'),o.state,
+            TIMESTAMPDIFF(MINUTE,o.arrivedAt,UTC_TIMESTAMP(3)),
+            CAST(s.endsAt<=UTC_TIMESTAMP(3) AS SIGNED),",
+        " FROM CustomerOrder o JOIN PickupSlot s
+            ON s.cooperativeId=o.cooperativeId AND s.id=o.slotId
+          WHERE o.cooperativeId='campus' AND o.buyerId=?
+            AND o.state IN ('PAID','PACKING','READY')
+            AND (s.endsAt>UTC_TIMESTAMP(3) OR o.arrivedAt IS NOT NULL)
+          ORDER BY o.arrivedAt IS NULL,o.arrivedAt,s.startsAt,o.id LIMIT 21"
+    ))
+    .bind(buyer)
+    .fetch_all(db)
+    .await?;
+    let mut items = vec![];
+    for row in rows.iter().take(20) {
+        let wait = row.try_get::<Option<i64>, _>(3)?;
+        let state = if row.try_get::<i64, _>(5)? == 1 {
+            "PAUSED"
+        } else {
+            row.try_get::<&str, _>(2)?
+        };
+        items.push(json!({
+            "startsAt": row.try_get::<String, _>(0)?,
+            "endsAt": row.try_get::<String, _>(1)?,
+            "state": state,
+            "arrived": wait.is_some(),
+            "waitMinutes": wait.map(|minutes| minutes.max(0)),
+            "windowEnded": row.try_get::<i64, _>(4)? == 1
+        }));
+    }
+    Ok(json!({"items":items,"more":rows.len()>20}))
+}
+
 pub(super) async fn list(db: &mut Db, buyer: &str, cursor: Option<&str>) -> Result<V> {
-    let rows = q("SELECT o.id,o.state,CAST(o.total AS CHAR),
+    let rows = q(with_pickup_pause!("SELECT o.id,o.state,CAST(o.total AS CHAR),
     DATE_FORMAT(o.createdAt,'%Y-%m-%dT%H:%i:%s.%fZ'),
     DATE_FORMAT(s.startsAt,'%Y-%m-%dT%H:%i:%sZ'),DATE_FORMAT(s.endsAt,'%Y-%m-%dT%H:%i:%sZ'),
     r.id,CAST(f.amount AS CHAR),
     CAST(n.id IS NOT NULL AND o.state IN ('PAID','PACKING','READY')
-         AND UTC_TIMESTAMP(3)>=s.startsAt AND UTC_TIMESTAMP(3)<s.endsAt AS SIGNED)
+         AND UTC_TIMESTAMP(3)>=s.startsAt AND UTC_TIMESTAMP(3)<s.endsAt AS SIGNED),", "
     FROM CustomerOrder o JOIN PickupSlot s ON s.cooperativeId=o.cooperativeId AND s.id=o.slotId
     LEFT JOIN OutboxJob n ON n.cooperativeId=o.cooperativeId AND n.source=o.id
         AND n.operation='pickup-open' AND n.state='DONE'
@@ -220,7 +311,7 @@ pub(super) async fn list(db: &mut Db, buyer: &str, cursor: Option<&str>) -> Resu
     WHERE o.cooperativeId='campus' AND o.buyerId=?
     AND (? IS NULL OR (o.createdAt,o.id)<(SELECT createdAt,id FROM CustomerOrder
        WHERE cooperativeId='campus' AND buyerId=? AND id=?))
-    ORDER BY o.createdAt DESC,o.id DESC LIMIT 21")
+    ORDER BY o.createdAt DESC,o.id DESC LIMIT 21"))
     .bind(buyer)
     .bind(cursor)
     .bind(buyer)
@@ -229,11 +320,12 @@ pub(super) async fn list(db: &mut Db, buyer: &str, cursor: Option<&str>) -> Resu
     .await?;
     let mut items = vec![];
     for r in rows.iter().take(20) {
+        let paused = r.try_get::<i64, _>(9)? == 1;
         items.push(json!({
         "orderId":r.try_get::<String,_>(0)?,"state":r.try_get::<String,_>(1)?,
         "total":r.try_get::<String,_>(2)?,"createdAt":r.try_get::<String,_>(3)?,
         "startsAt":r.try_get::<String,_>(4)?,"endsAt":r.try_get::<String,_>(5)?,
-        "pickupOpen":r.try_get::<i64,_>(8)?==1,
+        "pickupPaused":paused,"pickupOpen":!paused && r.try_get::<i64,_>(8)?==1,
         "receiptId":r.try_get::<Option<String>,_>(6)?,"refund":r.try_get::<Option<String>,_>(7)?
         }));
     }
@@ -241,35 +333,47 @@ pub(super) async fn list(db: &mut Db, buyer: &str, cursor: Option<&str>) -> Resu
     Ok(json!({"items":items,"next":next}))
 }
 
-pub(super) async fn receipt(db: &mut Db, buyer: &str, order: &str, key: &[u8; 32]) -> Result<V> {
-    let r = q("SELECT o.id,o.state,CAST(o.total AS CHAR),r.id,p.reference,
+pub(super) async fn receipt(
+    db: &mut Db,
+    buyer: &str,
+    order: &str,
+    show: bool,
+    key: &[u8; 32],
+) -> Result<V> {
+    let r = q(with_pickup_pause!("SELECT o.id,o.state,CAST(o.total AS CHAR),r.id,p.reference,
     DATE_FORMAT(r.createdAt,'%Y-%m-%dT%H:%i:%s.%fZ'),
     DATE_FORMAT(s.startsAt,'%Y-%m-%dT%H:%i:%sZ'),DATE_FORMAT(s.endsAt,'%Y-%m-%dT%H:%i:%sZ'),
-    IF(r.invalidatedAt IS NULL AND o.state IN ('PAID','PACKING','READY'),
-       r.encryptedCode,NULL),
-    CAST(f.amount AS CHAR),f.reference
+    IF(?,r.encryptedCode,NULL),
+    CAST(f.amount AS CHAR),f.reference,", ",
+    CAST(r.invalidatedAt IS NULL AND o.state IN ('PAID','PACKING','READY')
+        AND f.id IS NULL AS SIGNED)
     FROM CustomerOrder o JOIN PickupSlot s ON s.cooperativeId=o.cooperativeId AND s.id=o.slotId
     JOIN Receipt r ON r.cooperativeId=o.cooperativeId AND r.orderId=o.id
     JOIN PaymentEvent p ON p.cooperativeId=o.cooperativeId
         AND p.id=r.paymentId AND p.kind='SUCCESS'
     LEFT JOIN PaymentEvent f ON f.cooperativeId=o.cooperativeId
         AND f.orderId=o.id AND f.kind='REFUND'
-    WHERE o.cooperativeId='campus' AND o.buyerId=? AND o.id=?")
+    WHERE o.cooperativeId='campus' AND o.buyerId=? AND o.id=?"))
+    .bind(show)
     .bind(buyer)
     .bind(order)
     .fetch_optional(&mut *db)
     .await?
     .ok_or_else(|| err(404, "RECEIPT_NOT_FOUND"))?;
     let order = r.try_get::<String, _>(0)?;
-    let code = r
-        .try_get::<Option<String>, _>(8)?
-        .map(|s| reveal(key, &order, &s))
-        .transpose()?;
+    let paused = r.try_get::<i64, _>(11)? == 1;
+    let available = !paused && r.try_get::<i64, _>(12)? == 1;
+    let code = if show && available {
+        Some(reveal(key, &order, &r.try_get::<String, _>(8)?)?)
+    } else {
+        None
+    };
     let lines = basket::lines(db, buyer, Some(&order)).await?;
     Ok(json!({"orderId":order,"state":r.try_get::<String,_>(1)?,
  "total":r.try_get::<String,_>(2)?,"receiptId":r.try_get::<String,_>(3)?,
  "reference":r.try_get::<String,_>(4)?,"paidAt":r.try_get::<String,_>(5)?,
  "startsAt":r.try_get::<String,_>(6)?,"endsAt":r.try_get::<String,_>(7)?,
+ "pickupPaused":paused,"codeAvailable":available,
  "code":code,"refund":r.try_get::<Option<String>,_>(9)?,"refundReference":r.try_get::<Option<String>,_>(10)?,
  "items":lines["items"]}))
 }

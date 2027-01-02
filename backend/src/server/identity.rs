@@ -120,6 +120,9 @@ impl Browser {
         };
         let mut profile = json!({"csrf":digest(format!("{}:{}",nonce,self.raw)),"roles":[]});
         if let Some(a) = actor {
+            // Keep local copies separate even if a username is later reused.
+            let scope = digest(format!("campus:personal:v2:{}", a.id));
+            profile["deviceScope"] = json!(scope);
             profile["username"] = json!(a.username);
             profile["roles"] = json!(a.roles)
         } else if !app.google.is_empty() {

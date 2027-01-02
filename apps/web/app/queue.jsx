@@ -1,11 +1,12 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { api } from "@soko/client";
 import { Alert, Button, Empty, Field, Money, Status } from "@soko/ui";
 
 const path = "/api/v1/shop/queue";
 const labels = {
   ACTIVE: "Active orders",
+  WAITING: "Waiting buyers",
   PAID: "Paid",
   PACKING: "Packing",
   READY: "Ready",
@@ -32,6 +33,7 @@ export function Queue({ access }) {
   const [filters, apply] = useState({ status: "ACTIVE" });
   const [pages, navigate] = useState([]);
   const [result, set] = useState();
+  const waiting = filters.status === "WAITING";
   const header = useRef();
   useEffect(() => {
     const controller = new AbortController();
@@ -95,19 +97,38 @@ export function Queue({ access }) {
         </button>
       </form>
       <p>
-        Campus cooperative shop · Nairobi time (EAT). Refresh to update waiting times and reapply
-        filters.
+        Campus cooperative shop · Nairobi time (EAT).{" "}
+        {waiting ? "Longest wait first. Times shown are pickup windows. " : ""}
+        Refresh to update waiting times.
       </p>
+      {waiting && result && (
+        <output>
+          {result.items.length === 0
+            ? "No waiting buyers on this page."
+            : `${result.items.length} waiting on this page at last refresh.`}
+        </output>
+      )}
       {result === null ? (
         <Alert error>Unable to load pickups. Refresh or sign in again.</Alert>
       ) : !result ? (
         <output>Loading pickups…</output>
       ) : !result.items.length ? (
-        <Empty>No matching pickups. Check the reference or change the status filter.</Empty>
+        <Empty>
+          {waiting
+            ? pages.length
+              ? "Use Previous pickups to check earlier arrivals."
+              : "Check the reference or record arrivals under Active orders."
+            : "No matching pickups. Check the reference or change the status filter."}
+        </Empty>
       ) : (
         result.items.map((row) => <Pickup key={row.orderId} initial={row} csrf={access.csrf} />)
       )}
       <div className="actions">
+        {waiting && pages.length > 1 && (
+          <button type="button" className="quiet" onClick={() => page([])}>
+            First waiting buyers
+          </button>
+        )}
         {!!pages.length && (
           <button type="button" className="quiet" onClick={() => page(pages.slice(0, -1))}>
             Previous pickups
@@ -217,7 +238,13 @@ function Pickup({ initial, csrf }) {
           </p>
         )}
         {!closed && blocked && <p>Stock on hold. Check Stock counts before release.</p>}
-        {!closed && ended && !unpaid && <p>Pickup time passed · Review order</p>}
+        {!closed && ended && !unpaid && (
+          <p>
+            {arrivedAt
+              ? "Pickup window ended · Buyer checked in"
+              : "Pickup time passed · Review order"}
+          </p>
+        )}
         {!closed && state === "READY" && !started && <p>Collection opens at pickup time.</p>}
         {notice && <Alert>{notice}</Alert>}
         {issue && <Alert error>{issue}</Alert>}
@@ -274,30 +301,7 @@ function Pickup({ initial, csrf }) {
                 </button>
               )}
               {!blocked && state === "READY" && arrivedAt && started && (
-                <form
-                  className="stack"
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    const code = new FormData(e.currentTarget).get("code");
-                    e.currentTarget.reset();
-                    save("collect", code);
-                  }}
-                >
-                  <Field
-                    label="Collection code"
-                    name="code"
-                    type="password"
-                    autoComplete="off"
-                    inputMode="numeric"
-                    pattern="[0-9]{10}"
-                    maxLength={10}
-                    required
-                    title="Enter the buyer’s ten digits"
-                  />
-                  <Button type="submit" disabled={busy}>
-                    Confirm collection
-                  </Button>
-                </form>
+                <CollectionForm orderId={orderId} busy={busy} save={save} />
               )}
               {(damage || missed) && (
                 <button
@@ -314,5 +318,104 @@ function Pickup({ initial, csrf }) {
         </div>
       )}
     </article>
+  );
+}
+
+const idleLimit = 60000;
+
+function CollectionForm({ orderId, busy, save }) {
+  const hint = useId();
+  const input = useRef(null);
+  const timer = useRef(null);
+  const expires = useRef(0);
+  const [notice, announce] = useState("");
+
+  // Only the uncontrolled field holds the digits until explicit submission.
+  const clear = useCallback((message) => {
+    clearTimeout(timer.current);
+    expires.current = 0;
+    if (input.current?.value) {
+      input.current.value = "";
+      announce(message);
+    }
+  }, []);
+
+  useEffect(() => {
+    function leave() {
+      clear("Code cleared for privacy.");
+    }
+    function moved(event) {
+      if (!input.current?.form?.contains(event.target)) leave();
+    }
+    window.addEventListener("blur", leave);
+    window.addEventListener("pagehide", leave);
+    document.addEventListener("visibilitychange", leave);
+    document.addEventListener("focusin", moved);
+    return () => {
+      clearTimeout(timer.current);
+      window.removeEventListener("blur", leave);
+      window.removeEventListener("pagehide", leave);
+      document.removeEventListener("visibilitychange", leave);
+      document.removeEventListener("focusin", moved);
+    };
+  }, [clear]);
+
+  function erase() {
+    clear("Code cleared.");
+    input.current?.focus();
+  }
+
+  function expire() {
+    clear("Code cleared after one minute of inactivity.");
+  }
+
+  function edit() {
+    clearTimeout(timer.current);
+    announce("");
+    expires.current = Date.now() + idleLimit;
+    if (input.current.value) timer.current = setTimeout(expire, idleLimit);
+  }
+
+  function submit(event) {
+    event.preventDefault();
+    // Background tabs can delay timers. Recheck before sending anything.
+    if (busy || document.hidden || Date.now() >= expires.current) return expire();
+    const code = input.current.value;
+    clear("");
+    save("collect", code);
+  }
+
+  return (
+    <form aria-label={`Collect order ${orderId}`} className="stack" onSubmit={submit}>
+      <Field
+        ref={input}
+        label="Collection code"
+        name="code"
+        type="password"
+        autoComplete="off"
+        inputMode="numeric"
+        pattern="[0-9]{10}"
+        maxLength={10}
+        required
+        disabled={busy}
+        aria-describedby={hint}
+        title="Enter the buyer’s ten digits"
+        onInput={edit}
+        onKeyDown={(event) => {
+          if (event.key === "Escape") erase();
+        }}
+      />
+      <small id={hint}>
+        Enter 10 digits. The code clears after one minute without edits or when you switch orders or
+        windows.
+      </small>
+      {notice && <output>{notice}</output>}
+      <Button type="submit" disabled={busy}>
+        Confirm collection
+      </Button>
+      <button type="button" className="quiet" disabled={busy} onClick={erase}>
+        Clear code
+      </button>
+    </form>
   );
 }

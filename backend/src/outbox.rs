@@ -4,11 +4,15 @@ use sqlx::{
 use std::time::Instant;
 use uuid::Uuid;
 
+fn inconsistent() -> Error {
+    Error::Protocol("inconsistent pickup records".into())
+}
+
 fn require(ok: bool) -> Result<()> {
     if ok {
         Ok(())
     } else {
-        Err(Error::Protocol("inconsistent pickup records".into()))
+        Err(inconsistent())
     }
 }
 
@@ -38,6 +42,44 @@ pub(crate) async fn expire(db: &mut Db, source: &str) -> Result<()> {
     release(db, source, &buyer, &slot, "HELD", "EXPIRED").await
 }
 
+pub(crate) struct ReservedAllocation {
+    pub(crate) id: String,
+    pub(crate) batch: String,
+    pub(crate) quantity: i32,
+}
+
+// All allocation writers lock the parent order first. Include lines with no
+// reservations and validate split lines before locking batches in stable order.
+pub(crate) async fn reserved_allocations(
+    db: &mut Db,
+    order: &str,
+) -> Result<Option<Vec<ReservedAllocation>>> {
+    let rows = q("SELECT a.id,a.batchId,a.quantity,l.quantity,
+        CAST(SUM(a.quantity) OVER(PARTITION BY l.id) AS SIGNED)
+        FROM OrderLine l LEFT JOIN Allocation a ON a.cooperativeId=l.cooperativeId
+        AND a.lineId=l.id AND a.state='RESERVED'
+        WHERE l.cooperativeId='campus' AND l.orderId=?
+        ORDER BY a.batchId,a.id")
+        .bind(order)
+        .fetch_all(db)
+        .await?;
+    if rows.is_empty() {
+        return Ok(None);
+    }
+    let mut allocations = Vec::with_capacity(rows.len());
+    for row in rows {
+        if row.try_get::<Option<i64>, _>(4)? != Some(row.try_get::<i64, _>(3)?) {
+            return Ok(None);
+        }
+        allocations.push(ReservedAllocation {
+            id: row.try_get(0)?,
+            batch: row.try_get(1)?,
+            quantity: row.try_get(2)?,
+        });
+    }
+    Ok(Some(allocations))
+}
+
 // Caller holds the order lock and has validated the state transition.
 pub(crate) async fn release(
     db: &mut Db,
@@ -57,23 +99,17 @@ pub(crate) async fn release(
         .rows_affected()
             == 1,
     )?;
-    // All allocation writers must first lock the parent order.
-    let allocations = q("SELECT a.id,a.batchId,a.quantity
-         FROM Allocation a
-         JOIN OrderLine l ON l.cooperativeId=a.cooperativeId AND l.id=a.lineId
-         WHERE l.cooperativeId='campus' AND l.orderId=? AND a.state='RESERVED'
-         ORDER BY a.batchId,a.id")
-    .bind(source)
-    .fetch_all(&mut *db)
-    .await?;
+    let allocations = reserved_allocations(db, source)
+        .await?
+        .ok_or_else(inconsistent)?;
     for a in &allocations {
-        let quantity = a.get::<i32, _>(2);
+        let quantity = a.quantity;
         require(
             q("UPDATE Batch
              SET reserved=reserved-?
              WHERE cooperativeId='campus' AND id=? AND reserved>=?")
             .bind(quantity)
-            .bind(a.get::<String, _>(1))
+            .bind(&a.batch)
             .bind(quantity)
             .execute(&mut *db)
             .await?
@@ -82,7 +118,7 @@ pub(crate) async fn release(
         )?;
     }
     for a in allocations {
-        let id = a.get::<String, _>(0);
+        let id = a.id;
         require(
             q("UPDATE Allocation
              SET state='RELEASED'

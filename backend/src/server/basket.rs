@@ -83,20 +83,22 @@ pub(super) async fn lines(db: &mut Db, buyer: &str, order: Option<&str>) -> Resu
 }
 
 pub(super) async fn read(db: &mut Db, buyer: &str, cursor: Option<&str>) -> Result<V> {
-    let held = q(
+    let held = q(orders::with_pickup_pause!(
         "SELECT o.id,DATE_FORMAT(o.expiresAt,'%Y-%m-%dT%H:%i:%s.%fZ'),
  DATE_FORMAT(s.startsAt,'%Y-%m-%dT%H:%i:%sZ'),DATE_FORMAT(s.endsAt,'%Y-%m-%dT%H:%i:%sZ'),
- CAST(TIMESTAMPDIFF(MICROSECOND,UTC_TIMESTAMP(3),o.expiresAt) DIV 1000 AS SIGNED)
+ CAST(TIMESTAMPDIFF(MICROSECOND,UTC_TIMESTAMP(3),o.expiresAt) DIV 1000 AS SIGNED),",
+        "
  FROM CustomerOrder o JOIN PickupSlot s ON s.cooperativeId=o.cooperativeId AND s.id=o.slotId
- WHERE o.cooperativeId='campus' AND o.buyerId=? AND o.state='HELD' LIMIT 1",
-    )
+ WHERE o.cooperativeId='campus' AND o.buyerId=? AND o.state='HELD' LIMIT 1"
+    ))
     .bind(buyer)
     .fetch_optional(&mut *db)
     .await?;
     if let Some(r) = held {
         let order = r.try_get::<String, _>(0)?;
         let mut view = lines(db, buyer, Some(&order)).await?;
-        view["hold"] = json!({"orderId":order,"expiresAt":r.try_get::<String,_>(1)?,"startsAt":r.try_get::<String,_>(2)?,"endsAt":r.try_get::<String,_>(3)?,"remainingMs":r.try_get::<i64,_>(4)?.max(0)});
+        view["hold"] = json!({"orderId":order,"pickupPaused":r.try_get::<i64,_>(5)?==1,
+            "expiresAt":r.try_get::<String,_>(1)?,"startsAt":r.try_get::<String,_>(2)?,"endsAt":r.try_get::<String,_>(3)?,"remainingMs":r.try_get::<i64,_>(4)?.max(0)});
         return Ok(view);
     }
     let mut view = lines(db, buyer, None).await?;

@@ -26,7 +26,7 @@ const formatter = new Intl.DateTimeFormat("en-KE", {
 function windowLabel(slot) {
   return formatter.formatRange(new Date(slot.startsAt), new Date(slot.endsAt));
 }
-function Hold({ hold, deadline, send, busy, csrf, complete, total }) {
+function Hold({ hold, deadline, send, busy, csrf, complete, total, recheck }) {
   const [now, tick] = useState(Date.now);
   useEffect(() => {
     const timer = setInterval(() => tick(Date.now()), 1000);
@@ -45,7 +45,15 @@ function Hold({ hold, deadline, send, busy, csrf, complete, total }) {
               {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")} remaining
             </strong>
           </div>
-          <Checkout csrf={csrf} orderId={hold.orderId} total={total} complete={complete} />
+          <Checkout
+            key={hold.orderId}
+            pickupPaused={hold.pickupPaused}
+            recheck={recheck}
+            csrf={csrf}
+            orderId={hold.orderId}
+            total={total}
+            complete={complete}
+          />
         </>
       ) : (
         <>
@@ -238,6 +246,12 @@ export function BuyerMarket({ csrf }) {
     navigate([]);
     refresh((n) => n + 1);
   }
+  function refreshBasket() {
+    heading.current.focus();
+    fail("");
+    announce("");
+    reload();
+  }
   function complete({ orderId, state }) {
     heading.current.focus();
     fail("");
@@ -305,16 +319,7 @@ export function BuyerMarket({ csrf }) {
           <h2 id="basket-title" tabIndex={-1} ref={heading}>
             Your basket
           </h2>
-          <button
-            type="button"
-            disabled={busy}
-            className="quiet"
-            onClick={() => {
-              fail("");
-              announce("");
-              reload();
-            }}
-          >
+          <button type="button" disabled={busy} className="quiet" onClick={refreshBasket}>
             Refresh basket
           </button>
         </div>
@@ -353,6 +358,7 @@ export function BuyerMarket({ csrf }) {
                 csrf={csrf}
                 complete={complete}
                 total={view.total}
+                recheck={refreshBasket}
                 hold={view.hold}
                 deadline={view.deadline}
                 send={send}

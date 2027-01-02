@@ -120,6 +120,17 @@ test("buyer recovers, pays and refunds, then collects a second order", async ({
       await expect(basket.getByRole("timer")).toBeVisible();
     }
     await reserve();
+    // Simulate a count arriving while the buyer still sees the payment button.
+    await db.batch.update({ where: key(batch.id), data: { blocked: true } });
+    await basket.getByRole("button", { name: /Simulate payment of/ }).press("Enter");
+    await expect(basket.getByRole("alert")).toContainText("Payment paused");
+    await page.reload();
+    await expect(basket.getByText("Check stock again")).toBeVisible();
+    await expect(basket.getByRole("button", { name: /Simulate payment of/ })).toHaveCount(0);
+    await basket.screenshot({ path: info.outputPath("stock-pause.png") });
+    await db.batch.update({ where: key(batch.id), data: { blocked: false } });
+    await basket.getByText("Check stock again").click();
+    await expect(basket.getByRole("button", { name: /Simulate payment of/ })).toBeEnabled();
     await basket.getByText("Cancel hold", { exact: true }).click();
     await basket.getByText("Confirm cancellation").click();
     await expect(basket.getByText(/Hold cancelled/)).toBeVisible();
@@ -142,15 +153,20 @@ test("buyer recovers, pays and refunds, then collects a second order", async ({
     );
     await pay.click();
     await expect(basket.getByRole("alert")).toContainText("Result unknown");
+    const summary = page.waitForResponse((response) => {
+      const url = new URL(response.url());
+      return url.pathname === "/api/v1/receipt" && !url.searchParams.has("reveal");
+    });
     await pay.press("Enter");
+    expect((await (await summary).json()).code === null).toBe(true);
     const receipt = page.getByRole("region", { name: "Payment receipt" });
     await expect(receipt.getByText("Simulated M-Pesa receipt")).toBeVisible();
     await expect(receipt.getByText("Show collection code")).toBeVisible();
     await receipt.screenshot({ path: info.outputPath("receipt.png") });
     await receipt.getByText("Show collection code").click();
-    const shown = await receipt.getByLabel("Private collection code").count();
+    await expect(receipt.getByLabel("Private collection code")).toBeVisible();
     await receipt.getByText("Hide collection code").click();
-    expect(shown).toBe(1);
+    await expect(receipt.getByLabel("Private collection code")).toHaveCount(0);
     await receipt.getByText("View my order").click();
     await expect(page.getByRole("heading", { name: "My orders" })).toBeVisible();
     await expect(receipt.getByText("Show collection code")).toBeVisible();
@@ -182,7 +198,7 @@ test("buyer recovers, pays and refunds, then collects a second order", async ({
     const paid = await db.customerOrder.findFirstOrThrow({
       where: { ...scope, slotId: slot.id, state: "PAID" },
     });
-    await db.pickupSlot.update({
+    const activeSlot = await db.pickupSlot.update({
       where: key(slot.id),
       data: { startsAt: new Date(Date.now() - 60000), endsAt: new Date(Date.now() + 3540000) },
     });
@@ -219,20 +235,68 @@ test("buyer recovers, pays and refunds, then collects a second order", async ({
       await queue.getByRole("button", { name: "Mark ready", exact: true }).click();
       await expect(queue.locator(".badge")).toHaveText("Ready");
       await queue.getByRole("button", { name: "Record arrival", exact: true }).click();
-      await expect(queue.getByLabel("Collection code")).toBeVisible();
+      await expect(
+        queue.getByRole("button", { name: "Confirm collection", exact: true }),
+      ).toBeEnabled();
+      await queue.getByLabel("Order status").selectOption({ label: "Waiting buyers" });
+      await queue.getByRole("button", { name: "Apply filters", exact: true }).press("Enter");
+      await expect(queue.getByText(/Longest wait first/)).toBeVisible();
+      await expect(queue.locator(".queue-row")).toContainText(paid.id);
+      await expect(queue.getByText(/^Waiting \d+ min/)).toBeVisible();
+      await expect(queue.getByLabel("Collection code")).toHaveValue("");
       await queue.screenshot({ path: info.outputPath("ready.png") });
       expect(await shop.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
         true,
       );
-      await queue.getByLabel("Collection code").fill(code);
+      const ordersPage = page.url();
+      await page.goto("/campus#planner");
+      const pickups = page.getByRole("region", { name: "Market pickups" });
+      await expect(pickups).toBeVisible();
+      // Plan a class starting 30 minutes before the real buyer's window, in EAT.
+      const classStart = new Date(activeSlot.startsAt.getTime() + (180 - 30) * 60000);
+      await page.getByLabel("Class, event or deadline").fill("Chemistry tutorial");
+      await page.getByLabel("Date and time (EAT)").fill(classStart.toISOString().slice(0, 16));
+      await page.getByLabel("Duration (minutes)").fill("60");
+      await page.getByRole("button", { name: "Add to planner" }).click();
+      await pickups.getByText("Check my pickups").click();
+      await expect(pickups.getByText(/Chemistry tutorial/)).toBeVisible();
+      await expect(pickups.getByText(/Ready for pickup · Arrival recorded/)).toBeVisible();
+      await expect(pickups.getByText(/since check-in/)).toBeVisible();
+      await pickups.screenshot({ path: info.outputPath("planner-ready.png") });
+      // End this fictional window while staff still have the order ready.
+      await db.pickupSlot.update({
+        where: key(slot.id),
+        data: { endsAt: new Date(Date.now() - 1000) },
+      });
+      await pickups.getByText("Refresh pickups").click();
+      await expect(pickups.getByText("Pickup window ended")).toBeVisible();
+      await expect(pickups.getByText(/Chemistry tutorial/)).toHaveCount(0);
+      await expect(pickups.getByText(/Arrival recorded/)).toBeVisible();
+      await page.goto(ordersPage);
+      await expect(receipt.getByText("Show collection code")).toBeVisible();
+      const entry = queue.getByLabel("Collection code");
+      await entry.fill(code);
+      await shop.evaluate(() => window.dispatchEvent(new Event("blur")));
+      expect(await entry.evaluate((input) => input.value.length)).toBe(0);
+      await expect(queue.locator(".badge")).toHaveText("Ready");
+      await entry.fill(code);
       await queue.getByRole("button", { name: "Confirm collection", exact: true }).press("Enter");
       await expect(queue.getByText(/Collection confirmed/)).toBeVisible();
       await expect(queue.getByText(/Waited/)).toBeVisible();
       await queue.screenshot({ path: info.outputPath("collected.png") });
+      await queue.getByRole("button", { name: "Refresh queue" }).click();
+      await expect(queue.getByText(/No waiting buyers/)).toBeVisible();
+      // The receipt was open before staff collected. Recheck without refreshing the page.
+      await receipt.getByText("Show collection code").click();
+      await expect(receipt.getByText("Collection code no longer active.")).toBeVisible();
+      await expect(receipt.getByLabel("Private collection code")).toHaveCount(0);
       await page.getByText("Refresh orders").click();
       await expect(latest.getByText("Collected", { exact: true }).first()).toBeVisible();
       await expect(latest.getByText("Show collection code")).toHaveCount(0);
       await expect(latest.getByText("Cancel order")).toHaveCount(0);
+      await page.goto("/campus#planner");
+      await pickups.getByText("Check my pickups").click();
+      await expect(pickups.getByText(/No current or upcoming/)).toBeVisible();
     } finally {
       await shop.close();
     }
